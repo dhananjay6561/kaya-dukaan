@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css">
 </head>
-<body>
+<body class="booting">
 <header class="top">
   <div class="brand">
     <span class="wordmark">kaya dukaan<span class="dot">.</span></span>
@@ -54,11 +54,12 @@
 
     <div class="sheet" id="sheet" hidden></div>
 
+    <div class="live" id="live" hidden>
+      <canvas id="wave" width="600" height="48" aria-hidden="true"></canvas>
+      <p id="liveText" class="live-text"></p>
+    </div>
+
     <div class="mic-zone">
-      <div class="live" id="live" hidden>
-        <canvas id="wave" width="600" height="48" aria-hidden="true"></canvas>
-        <p id="liveText" class="live-text"></p>
-      </div>
       <div class="mic-row">
         <button class="mic" id="micBtn" aria-label="Hold to speak">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z"/><path d="M18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3.2" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -82,6 +83,11 @@
   </section>
 
   <aside class="board" aria-label="Khata">
+    <button class="wa-banner" id="waBanner" hidden>
+      <span class="wa-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5a9.5 9.5 0 0 0-8.2 14.3L2.5 21.5l4.8-1.3A9.5 9.5 0 1 0 12 2.5Z"/></svg></span>
+      <span><b>Link WhatsApp</b><span class="muted"> so owners can just send voice notes</span></span>
+      <span class="go">Show QR →</span>
+    </button>
     <div class="stats" id="stats"></div>
     <div class="tabs" role="tablist" id="tabs">
       <button role="tab" data-tab="khata" aria-selected="true">Khata <span class="count" id="tabKhata"></span></button>
@@ -90,7 +96,7 @@
       <button role="tab" data-tab="whatsapp" aria-selected="false">WhatsApp <span class="led" id="tabWa"></span></button>
     </div>
     <div class="panel" id="panel-khata" role="tabpanel">
-      <div class="panel-note" id="overdueNote"></div>
+      <div class="panel-bar"><span id="overdueNote"></span><button class="small" data-say="Aaj ka hisaab sunao">▶ Aaj ka hisaab</button></div>
       <ul class="customers" id="customers"></ul>
       <div id="remindersWrap" hidden>
         <h3>Reminders</h3>
