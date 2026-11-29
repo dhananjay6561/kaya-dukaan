@@ -1,0 +1,122 @@
+package nlu
+
+import (
+	"context"
+	"strings"
+)
+
+const (
+	AddCredit = "add_credit"
+	Payment   = "payment"
+	Balance   = "balance"
+	Reorder   = "reorder"
+	Summary   = "summary"
+	Dues      = "dues"
+	Remind    = "remind"
+	Undo      = "undo"
+	Pause     = "pause"
+	Resume    = "resume"
+	Status    = "status"
+	Yes       = "yes"
+	No        = "no"
+	Greeting  = "greeting"
+	Help      = "help"
+	Unknown   = "unknown"
+	Onboard   = "onboard"
+)
+
+type Intent struct {
+	Type       string  `json:"intent"`
+	Customer   string  `json:"customer,omitempty"`
+	Amount     int64   `json:"amount,omitempty"`
+	AmountSaid string  `json:"amount_words,omitempty"`
+	Items      string  `json:"items,omitempty"`
+	Product    string  `json:"product,omitempty"`
+	Qty        int     `json:"qty,omitempty"`
+	Unit       string  `json:"unit,omitempty"`
+	Lang       string  `json:"lang,omitempty"`
+	Confidence float64 `json:"confidence"`
+	ShopName   string  `json:"shop_name,omitempty"`
+	Choice     int     `json:"choice,omitempty"`
+	Engine     string  `json:"engine"`
+}
+
+// Context is what the parser knows about the shop.
+type Context struct {
+	Customers    []Candidate
+	Products     []Candidate
+	Distributors []string
+	Asking       string // the question Kaya is waiting on, if any
+	Onboarding   bool
+}
+
+type Parser interface {
+	Parse(ctx context.Context, text, langHint string, c Context) (Intent, error)
+	Name() string
+}
+
+// DetectLang guesses the language from script and common Hindi words.
+func DetectLang(text string) string {
+	for _, r := range text {
+		switch {
+		case r >= 0x0900 && r <= 0x097F:
+			return "hi"
+		case r >= 0x0C80 && r <= 0x0CFF:
+			return "kn"
+		case r >= 0x0B80 && r <= 0x0BFF:
+			return "ta"
+		case r >= 0x0C00 && r <= 0x0C7F:
+			return "te"
+		case r >= 0x0980 && r <= 0x09FF:
+			return "bn"
+		case r >= 0x0A80 && r <= 0x0AFF:
+			return "gu"
+		}
+	}
+	hindi, english := 0, 0
+	for _, t := range Tokens(text) {
+		c := Canon(t)
+		if hindiMarkers[c] {
+			hindi++
+		}
+		if englishMarkers[strings.ToLower(t)] {
+			english++
+		}
+	}
+	switch {
+	case hindi > 0 && hindi >= english:
+		return "hi"
+	case english > 0:
+		return "en"
+	}
+	return ""
+}
+
+// LangOr is DetectLang with a fallback for utterances that carry no language signal ("Ramesh Kumar", "260").
+func LangOr(text, fallback string) string {
+	if l := DetectLang(text); l != "" {
+		return l
+	}
+	if fallback == "" {
+		return "hi"
+	}
+	return fallback
+}
+
+var englishMarkers = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields("the a an to of is was took take paid pay gave give how much does did owe owes on credit today summary order send remove wrong that it yes no please what who whom has have stock running low bags bag rupees remind reminder status pause resume stop start help and for from with my shop name language hello hi okay") {
+		englishMarkers[w] = true
+	}
+}
+
+var hindiMarkers = set("ruk jao ruko chalu shuru galat hata hatao sunao batao bhejo khatam mangwa de diye mile wapas kaun kis sab sabse yaad dilao dilaun theek nahin ne ka ki ke ko hai hain likh likho diye diya kitna kitne baki baaki udhar udhaar jama haan han nahi kya aaj bhej bhejo mein aur bhaiya ji karo kar raha rahi gaye gaya liya hisab hisaab namaste dukaan dukan bolo bataiye batao")
+
+func set(words string) map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		m[Canon(w)] = true
+	}
+	return m
+}
