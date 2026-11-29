@@ -269,7 +269,7 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 		hint = shop.Lang
 	}
 	intent := a.parse(ctx, text, hint, pc)
-	if detected := nlu.DetectLang(text); detected != "" && (intent.Engine != "groq-llm" || intent.Lang == "") {
+	if detected := nlu.DetectLang(text); detected != "" && (intent.Engine != "groq-llm" || intent.Lang == "" || nativeScript[detected]) {
 		intent.Lang = detected
 	}
 	if intent.Lang == "" {
@@ -293,6 +293,9 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 	r, err := t.dispatch(ctx)
 	return t.tag(r), err
 }
+
+// nativeScript languages are recognised from their own script, which is more certain than any guess.
+var nativeScript = map[string]bool{"kn": true, "ta": true, "te": true, "bn": true, "gu": true, "ml": true}
 
 func replyLang(lang, text string) string {
 	return nlu.LangOr(text, lang)
