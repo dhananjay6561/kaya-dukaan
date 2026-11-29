@@ -72,15 +72,75 @@ Every day at 9 pm IST (set by `SUMMARY_TIME`) Kaya speaks the day's summary. The
 
 One Go binary and one Postgres database. The binary serves the API, the live updates and the dashboard (plain HTML, CSS and JavaScript).
 
+```mermaid
+flowchart TD
+    MIC["Browser mic: hold to talk"] --> STT
+    WAIN["WhatsApp voice note"] --> STT
+    STT["Speech to text: Groq Whisper, or the browser recognizer with no key"] --> NLU
+    NLU["Understanding: LLM to strict JSON plus amount check, or the built-in parser"] --> GATE
+    GATE{"Heard clearly and sure?"}
+    GATE -- "no" --> AGAIN["Ask again, nothing saved"]
+    GATE -- "yes" --> AGENT
+    AGENT["Agent: confirmations, undo, pause, onboarding"] --> DB
+    DB[("Postgres khata: entries, transcripts, voice notes, orders")] --> REPLY
+    REPLY["Reply: text plus voice, from ElevenLabs or the browser voice"] --> OWNER["Owner hears the amount read back"]
+    REPLY --> WAOUT["WhatsApp reply, with a voice note when ElevenLabs is set"]
+    DB --> SSE["Live dashboard over server-sent events"]
+
+    style DB fill:#F5D90A,stroke:#22211D,color:#22211D
+    style AGAIN fill:#F0EFEA,stroke:#A8462C,color:#A8462C
+    style OWNER fill:#F0EFEA,stroke:#2E6F48,color:#2E6F48
 ```
-voice note (browser mic or WhatsApp)
-  → speech to text        Groq Whisper, or the browser's recognizer
-  → understanding         LLM to strict JSON + checks, or the built-in parser
-  → agent                 confirmations, undo window, pause, onboarding, safety rules
-  → khata                 Postgres: shops, customers + aliases, entries + source audio,
-                          products + reorder levels, distributors, orders, reminders, actions
-  → reply                 text + spoken voice, in the owner's language
-  → dashboard             live over server-sent events
+
+**One credit entry, end to end.**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant B as Dashboard
+    participant S as Go server
+    participant A as Agent
+    participant P as Postgres
+    O->>B: Holds the mic: "Ramesh bhaiya ne do sau saath udhaar likh do"
+    B->>S: Voice note, plus the browser transcript when there is no key
+    S->>S: Groq Whisper transcript when GROQ_API_KEY is set
+    S->>A: Transcript and its confidence
+    A->>A: Parse: credit, "Ramesh bhaiya", 260
+    A->>A: Fuzzy-match the name to Ramesh Yadav
+    A->>P: Save the entry with its transcript and voice note
+    P-->>A: New balance
+    A-->>B: "Ramesh bhaiya ke khaate mein ₹260 likh diya. Ab total baaki ... hai."
+    B-->>O: Speaks the reply
+    S-->>B: Server-sent event: the ledger refreshes
+```
+
+**A reorder waits for "haan" before anything goes to another person.**
+
+```mermaid
+sequenceDiagram
+    actor O as Owner
+    participant A as Agent
+    participant P as Postgres
+    participant W as WhatsApp
+    actor D as Gupta Traders
+    O->>A: "Aata khatam hone wala hai, 10 bori order bhej do"
+    A->>P: Find Aata and its distributor
+    A->>P: Keep the order as pending, nothing sent yet
+    A-->>O: "Gupta Traders ko 10 bori Aata ka order bhejun?"
+    alt Owner says yes
+        O->>A: "Haan, bhej do"
+        A->>P: Create the order and log the action
+        opt WhatsApp is linked
+            A->>W: Order message for Gupta Traders
+            W->>D: "Namaste Gupta Traders ji, ... se naya order"
+        end
+        A-->>O: "Order bhej diya" or "Order pakka ho gaya"
+    else Owner says no
+        O->>A: "Nahi"
+        A-->>O: "Theek hai, cancel kar diya."
+    end
+    Note over O,A: "Galat hai, hata do" within 10 minutes undoes the order
 ```
 
 Payment reminders follow the same rule: Kaya asks "Inko yaad dilaun?" and sends nothing until the owner says yes.
