@@ -112,34 +112,78 @@ async function loadState(first) {
   try {
     S.data = await api(`/api/shops/${S.shopId}/state`);
   } catch (e) {
+    if (e.status === 404 && !loadState.retried) {
+      loadState.retried = true;
+      await resync();
+      loadState.retried = false;
+      return;
+    }
     toast("Couldn't load the khata: " + e.message);
     return;
   }
   render(first);
 }
 
+let es = null;
+let opened = 0;
+
 function listen() {
-  const es = new EventSource("/api/events");
+  if (es) es.close();
+  es = new EventSource("/api/events");
   es.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === "hello") {
+      // Every (re)connection resyncs, so nothing that happened while we were away is missed.
+      if (opened++ > 0) resync();
+      return;
+    }
     if (m.type === "shop") {
       if (m.shop_id === S.shopId) scheduleLoad();
-      else if (!S.shops.some((s) => s.id === m.shop_id)) loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
-    }
-    if (m.type === "whatsapp") {
-      const was = S.cfg.whatsapp.status?.state;
-      if (m.status.state === "connected") {
-        S.pairCode = null;
-        if (was !== "connected") { toast("WhatsApp linked. Send a voice note to +" + m.status.phone); showTab("khata"); }
+      else if (!S.shops.some((s) => s.id === m.shop_id)) {
+        loadShops().then(() => {
+          if (!S.shops.some((s) => s.id === S.shopId)) return resync();
+          $("#shopSelect").value = String(S.shopId);
+        });
       }
-      S.cfg.whatsapp.status = m.status;
-      renderStatus();
-      renderWhatsApp();
-      if (m.status.state === "connected") loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
     }
+    if (m.type === "whatsapp") onWhatsApp(m.status);
   };
 }
+
+function onWhatsApp(status) {
+  if (!S.cfg.whatsapp) S.cfg.whatsapp = {};
+  const was = S.cfg.whatsapp.status?.state;
+  S.cfg.whatsapp.status = status;
+  if (status.state === "connected") {
+    S.pairCode = null;
+    if (was && was !== "connected") {
+      toast("WhatsApp linked. Send a voice note to +" + status.phone);
+      showTab("khata");
+      loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
+    }
+  }
+  renderStatus();
+  renderWhatsApp();
+}
+
+async function resync() {
+  try {
+    S.cfg = await api("/api/config");
+  } catch { return; }
+  renderStatus();
+  await loadShops();
+  if (!S.shops.some((s) => s.id === S.shopId)) {
+    const demo = S.shops.find((s) => s.is_demo) || S.shops[0];
+    if (demo) S.shopId = demo.id;
+  }
+  $("#shopSelect").value = String(S.shopId);
+  await loadState(false);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && S.cfg) resync();
+});
 
 /* ---------- render ---------- */
 
