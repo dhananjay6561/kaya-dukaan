@@ -1000,7 +1000,7 @@ func (a *Agent) finish(ctx context.Context, r *Reply) {
 	switch r.Lang {
 	case "hi", "":
 		r.Lang = "hi"
-		r.Speak = strings.ReplaceAll(r.Speak, "₹", "")
+		r.Speak = spellNumbersHindi(strings.ReplaceAll(r.Speak, "₹", ""))
 	case "en":
 		r.Speak = rupeeRe.ReplaceAllString(r.Speak, "$1 rupees")
 	default:
@@ -1011,7 +1011,7 @@ func (a *Agent) finish(ctx context.Context, r *Reply) {
 			}
 		}
 		r.Lang = "hi"
-		r.Speak = strings.ReplaceAll(r.Speak, "₹", "")
+		r.Speak = spellNumbersHindi(strings.ReplaceAll(r.Speak, "₹", ""))
 	}
 }
 
