@@ -1,5 +1,5 @@
 <p align="center">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.svg"/><source media="(prefers-color-scheme: light)" srcset="docs/header-light.svg"/><img src="docs/header-light.svg" width="100%" alt="Kaya Dukaan: a voice-first khata and reorder assistant for kirana shops. Khata aur reorder, bas bolke."/></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.svg"/><source media="(prefers-color-scheme: light)" srcset="docs/header-light.svg"/><img src="docs/header-light.svg" width="100%" alt="Kaya Dukaan: a voice-first khata (udhaar ledger) and reorder assistant for kirana shops in India. Khata aur reorder, bas bolke."/></picture>
 </p>
 
 <p align="center">
@@ -15,15 +15,28 @@
 <img src="https://img.shields.io/badge/India_Runs_on_Voice-Round_2-F0EFEA?style=flat-square&labelColor=22211D" alt="India Runs on Voice, Round 2"/>
 </p>
 
-**Kaya Dukaan is a voice-first khata (credit ledger) and reorder assistant for India's kirana shops.** The owner says one sentence mid-sale, in Hindi, English or a mix, and Kaya writes it down and reads the amount back. No forms, no menus, no typing.
+# Kaya Dukaan
+
+**Kaya Dukaan is a voice-first khata (credit ledger) and reorder assistant for India's kirana shops.** It is an open-source digital udhaar book that the shop owner runs by speaking. The owner says one sentence mid-sale, in Hindi, English or Hinglish, and Kaya writes the credit or payment into the khata and reads the amount back. No forms, no menus, no typing.
 
 > **Owner:** "Ramesh bhaiya ne do kilo chawal aur ek tel liya, 260 udhaar likh do."
 >
 > **Kaya:** "Ramesh bhaiya ke khaate mein ₹260 likh diya. Ab total baaki ₹1,140 hai."
 
-It works on a web page with a mic button, and over WhatsApp with plain voice notes.
+It works on a web page with a mic button, and as a WhatsApp bot that takes plain voice notes. Speech to text runs on Groq Whisper, or on the browser's own recognizer when there is no key, so the whole app starts with one `docker compose up --build` and no API keys.
 
-![Kaya Dukaan dashboard](docs/dashboard.png)
+![Kaya Dukaan dashboard: a Hinglish voice conversation recording a payment and a balance check on the left, and the shop's khata on the right with total baaki, today's udhaar and jama, and each customer's balance](docs/dashboard.png)
+
+**Contents:** [Who it's for](#-who-its-for) · [Quick start](#-quick-start) · [Try saying](#️-try-saying) · [Built for noisy shops](#-built-for-noisy-shops-and-real-speech) · [How it works](#-how-it-works) · [Keys](#-works-with-no-keys-gets-better-with-keys) · [WhatsApp](#-whatsapp) · [Settings](#️-settings) · [Project layout](#️-project-layout) · [License](#-license)
+
+## 🏪 Who it's for
+
+Small shops in India where customers buy on credit and the owner's hands are busy at the counter:
+
+- **Kirana and general stores** that keep an udhaar khata for regular customers and families.
+- **Sabzi vendors, tea stalls and medical stores**, or any counter where typing into an app mid-sale is not practical.
+- **Shops that restock from a few distributors.** Each item is linked to its distributor, so "aata khatam hone wala hai" becomes a ready order, and the distributor gets it on WhatsApp once the owner says yes.
+- **Family members** who help run the shop and want to see the khata. The dashboard updates live.
 
 ## 🚀 Quick start
 
