@@ -364,6 +364,32 @@ FROM actions WHERE shop_id = $1 ORDER BY id DESC LIMIT $2`, shopID, limit)
 	})
 }
 
+// MoveStock adds delta to a product's stock (never below zero) and records the move so it can be undone.
+func (s *Store) MoveStock(ctx context.Context, shopID, productID int64, delta int, transcript string) (moveID int64, stock int, err error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback(ctx)
+	var before int
+	if err = tx.QueryRow(ctx, `SELECT stock FROM products WHERE id = $1 AND shop_id = $2 FOR UPDATE`, productID, shopID).Scan(&before); err != nil {
+		return 0, 0, err
+	}
+	stock = before + delta
+	if stock < 0 {
+		stock, delta = 0, -before
+	}
+	if _, err = tx.Exec(ctx, `UPDATE products SET stock = $2 WHERE id = $1`, productID, stock); err != nil {
+		return 0, 0, err
+	}
+	if err = tx.QueryRow(ctx, `
+INSERT INTO stock_moves (shop_id, product_id, delta, transcript) VALUES ($1, $2, $3, $4) RETURNING id`,
+		shopID, productID, delta, transcript).Scan(&moveID); err != nil {
+		return 0, 0, err
+	}
+	return moveID, stock, tx.Commit(ctx)
+}
+
 var ErrNothingToUndo = errors.New("nothing to undo")
 
 // UndoLast reverses the newest undoable action made within the window.
@@ -378,7 +404,7 @@ func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration
 	err = tx.QueryRow(ctx, `
 SELECT id, kind, summary, ref_table, ref_id, created_at
 FROM actions
-WHERE shop_id = $1 AND undone_at IS NULL AND ref_table IN ('entries', 'orders')
+WHERE shop_id = $1 AND undone_at IS NULL AND ref_table IN ('entries', 'orders', 'stock_moves')
   AND created_at > now() - make_interval(secs => $2)
 ORDER BY id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds()).Scan(&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -392,6 +418,13 @@ ORDER BY id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds()).Scan(&a.ID, &a.K
 		_, err = tx.Exec(ctx, `UPDATE entries SET undone_at = now() WHERE id = $1`, a.RefID)
 	case "orders":
 		_, err = tx.Exec(ctx, `UPDATE orders SET undone_at = now() WHERE id = $1`, a.RefID)
+	case "stock_moves":
+		_, err = tx.Exec(ctx, `
+UPDATE products p SET stock = GREATEST(0, p.stock - m.delta)
+FROM stock_moves m WHERE m.id = $1 AND p.id = m.product_id AND m.undone_at IS NULL`, a.RefID)
+		if err == nil {
+			_, err = tx.Exec(ctx, `UPDATE stock_moves SET undone_at = now() WHERE id = $1`, a.RefID)
+		}
 	}
 	if err != nil {
 		return nil, err

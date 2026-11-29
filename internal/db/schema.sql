@@ -114,3 +114,13 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS messages_shop ON messages (shop_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS stock_moves (
+    id          BIGSERIAL PRIMARY KEY,
+    shop_id     BIGINT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    product_id  BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    delta       INT NOT NULL,
+    transcript  TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    undone_at   TIMESTAMPTZ
+);
