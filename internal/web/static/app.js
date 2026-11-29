@@ -1,0 +1,687 @@
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const inr = new Intl.NumberFormat("en-IN");
+const rs = (n) => (n < 0 ? "-₹" : "₹") + inr.format(Math.abs(n || 0));
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+
+const S = {
+  cfg: null,
+  shops: [],
+  shopId: null,
+  data: null,
+  lang: store.get("kd.lang") || "hi-IN",
+  lastMsgId: 0,
+  busy: false,
+  openCustomer: null,
+  flashCustomer: null,
+  flashEntry: null,
+};
+
+const ICON = {
+  play: '<svg viewBox="0 0 12 12"><path d="M3 1.8v8.4L10 6z"/></svg>',
+  speak: '<svg viewBox="0 0 12 12"><path d="M1.5 4.2h2L6.6 1.6v8.8L3.5 7.8h-2zM8.2 3.4a3.6 3.6 0 0 1 0 5.2l-.7-.7a2.6 2.6 0 0 0 0-3.8z"/></svg>',
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  const isJSON = (res.headers.get("content-type") || "").includes("application/json");
+  const body = isJSON ? await res.json() : null;
+  if (!res.ok) {
+    const err = new Error((body && body.message) || res.statusText);
+    err.code = body && body.error;
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+function toast(msg, ms = 3800) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.hidden = true), ms);
+}
+
+function ago(ts) {
+  const d = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (d < 60) return "just now";
+  if (d < 3600) return Math.floor(d / 60) + " min ago";
+  if (d < 86400) return Math.floor(d / 3600) + " h ago";
+  const days = Math.floor(d / 86400);
+  return days === 1 ? "yesterday" : days + " days ago";
+}
+const shortDate = (ts) => new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+const clock = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+/* ---------- boot ---------- */
+
+async function boot() {
+  S.cfg = await api("/api/config");
+  renderPipeline();
+  setLang(S.lang);
+  await loadShops();
+  const remembered = Number(store.get("kd.shop"));
+  const demo = S.shops.find((s) => s.is_demo);
+  S.shopId = S.shops.some((s) => s.id === remembered) ? remembered : demo ? demo.id : S.shops[0]?.id;
+  $("#shopSelect").value = String(S.shopId);
+  await loadState(true);
+  listen();
+  bindMic();
+  bindUI();
+}
+
+async function loadShops() {
+  S.shops = await api("/api/shops");
+  $("#shopSelect").innerHTML = S.shops
+    .map((s) => `<option value="${s.id}">${esc(s.name || "New shop (not set up)")}${s.is_demo ? " · demo" : ""}${s.phone && !s.phone.startsWith("web-") ? " · WhatsApp" : ""}</option>`)
+    .join("");
+}
+
+let loadTimer = null;
+function scheduleLoad() {
+  clearTimeout(loadTimer);
+  loadTimer = setTimeout(() => loadState(false), 120);
+}
+
+async function loadState(first) {
+  if (!S.shopId) return;
+  try {
+    S.data = await api(`/api/shops/${S.shopId}/state`);
+  } catch (e) {
+    toast("Couldn't load the khata: " + e.message);
+    return;
+  }
+  render(first);
+}
+
+function listen() {
+  const es = new EventSource("/api/events");
+  es.onmessage = (ev) => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === "shop") {
+      if (m.shop_id === S.shopId) scheduleLoad();
+      else if (!S.shops.some((s) => s.id === m.shop_id)) loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
+    }
+    if (m.type === "whatsapp") {
+      S.cfg.whatsapp.status = m.status;
+      renderPipeline();
+      renderWhatsApp();
+      if (m.status.state === "connected") loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
+    }
+  };
+}
+
+/* ---------- render ---------- */
+
+function renderPipeline() {
+  const c = S.cfg;
+  const wa = c.whatsapp || {};
+  const waState = wa.status?.state;
+  const waText = !wa.enabled ? "off" : waState === "connected" ? "connected" : waState === "qr" ? "scan QR to link" : waState || "starting";
+  const items = [
+    ["Speech", c.stt === "groq-whisper" ? "Groq Whisper" : "browser speech", c.stt === "groq-whisper" ? "" : "wait"],
+    ["Understanding", c.nlu === "groq-llm" ? "Groq LLM + amount check" : "built-in Hindi/English parser", c.nlu === "groq-llm" ? "" : "wait"],
+    ["Khata", "Postgres", ""],
+    ["Reply voice", c.tts === "elevenlabs" ? "ElevenLabs" : "browser voice", c.tts === "elevenlabs" ? "" : "wait"],
+    ["WhatsApp", waText, !wa.enabled ? "off" : waState === "connected" ? "" : "wait"],
+  ];
+  $("#pipeline").innerHTML = items
+    .map(([k, v, st]) => `<span class="pipe" title="${st === "wait" ? "Works without a key; add one in .env for the full version" : ""}"><span class="state ${st}"></span>${k}: <b>${esc(v)}</b></span>`)
+    .join("");
+}
+
+function render(first) {
+  const d = S.data;
+  const shop = d.shop;
+  $("#shopName").textContent = shop.name || "New shop";
+  $("#shopSub").textContent = shop.onboarded
+    ? shop.paused ? "Kaya is paused. Say “chalu karo” to resume." : "Speak like you would to a helper at the counter."
+    : "Not set up yet. Say “namaste” to start onboarding.";
+  $("#resetBtn").hidden = !shop.is_demo;
+  renderStats(d.today);
+  renderCustomers(d.customers);
+  renderLedger(d.entries);
+  renderStock(d.products, d.orders);
+  renderReminders(d.reminders);
+  renderChat(d.messages, first);
+  renderTry(shop);
+  renderWhatsApp();
+}
+
+function renderStats(t) {
+  const overdue = (t.overdue || []).length;
+  $("#stats").innerHTML = `
+    <div class="stat"><div class="k">Udhaar today</div><div class="v credit">${rs(t.credit_given)}</div><div class="n">${t.credit_count} entries</div></div>
+    <div class="stat"><div class="k">Received today</div><div class="v payment">${rs(t.payments_received)}</div><div class="n">${t.payment_count} payments</div></div>
+    <div class="stat"><div class="k">Total baaki</div><div class="v">${rs(t.outstanding)}</div><div class="n">${t.customers_owing} customers</div></div>
+    <div class="stat"><div class="k">Unpaid 14+ days</div><div class="v">${overdue}</div><div class="n">${overdue ? "worth a reminder" : "all good"}</div></div>`;
+}
+
+function renderCustomers(list) {
+  $("#custCount").textContent = `${list.length} customers`;
+  if (!list.length) {
+    $("#customers").innerHTML = `<li class="muted small-p" style="padding:8px 2px">No customers yet. Say “Ramesh ne 200 udhaar liya” and Kaya opens the khata.</li>`;
+    return;
+  }
+  $("#customers").innerHTML = list
+    .map((c) => {
+      const overdue = c.overdue;
+      const alias = (c.aliases || []).find((a) => /ji|bhaiya|didi|akka|uncle|aunty/i.test(a)) || "";
+      const open = S.openCustomer === c.id;
+      return `<li>
+        <button class="cust ${S.flashCustomer === c.id ? "flash" : ""}" data-cust="${c.id}" aria-expanded="${open}">
+          <span><span class="name">${esc(c.name)}</span> ${overdue ? '<span class="chip warn">14+ days</span>' : ""}<br><span class="alias">${esc(alias)}</span></span>
+          <span><div class="bal ${c.balance <= 0 ? "zero" : ""}">${c.balance > 0 ? rs(c.balance) : c.balance < 0 ? rs(-c.balance) + " adv" : "clear"}</div>
+          <div class="when">${c.last_entry ? ago(c.last_entry) : ""}</div></span>
+        </button>
+        ${open ? `<div class="cust-more">${customerEntries(c.id)}</div>` : ""}
+      </li>`;
+    })
+    .join("");
+}
+
+function customerEntries(id) {
+  const es = S.data.entries.filter((e) => e.customer_id === id && !e.undone_at).slice(0, 5);
+  if (!es.length) return `<span class="muted">No recent entries.</span>`;
+  return `<ul>${es.map((e) => `<li><span>${shortDate(e.created_at)} · <span class="chip ${e.kind}">${e.kind === "credit" ? "udhaar" : "jama"}</span> ${esc(e.items || "")}</span><b>${rs(e.amount)}</b></li>`).join("")}</ul>`;
+}
+
+function renderLedger(list) {
+  if (!list.length) {
+    $("#ledger").innerHTML = `<li class="muted small-p">Nothing yet.</li>`;
+    return;
+  }
+  $("#ledger").innerHTML = list
+    .map(
+      (e) => `<li class="${e.undone_at ? "undone" : ""} ${S.flashEntry === e.id ? "flash" : ""}">
+      <span class="chip ${e.kind}">${e.kind === "credit" ? "udhaar" : "jama"}</span>
+      <span class="who">${esc(e.customer_name)} <span class="ts">· ${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · undone" : ""}</span></span>
+      <span class="amt ${e.kind}">${rs(e.amount)}</span>
+      ${e.transcript ? `<span class="said">${e.audio_id ? `<button class="iconbtn" data-audio="${e.audio_id}" title="Play the original voice note">${ICON.play}</button>` : ""}“${esc(e.transcript)}”</span>` : ""}
+    </li>`
+    )
+    .join("");
+}
+
+function renderStock(products, orders) {
+  $("#stock").innerHTML = products
+    .map((p) => {
+      const low = p.stock <= p.reorder_level;
+      const pct = Math.min(100, Math.round((p.stock / Math.max(1, p.reorder_level * 2)) * 100));
+      return `<li><span>${esc(p.name)} ${low ? '<span class="chip warn">low</span>' : ""}<br><span class="muted" style="font-size:12px">${esc(p.distributor_name)}</span></span>
+        <span class="right"><span class="bar"><i class="${low ? "low" : ""}" style="width:${pct}%"></i></span><span>${p.stock} ${esc(p.unit)}</span></span></li>`;
+    })
+    .join("");
+  $("#orders").innerHTML = orders
+    .map(
+      (o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product_name)} → ${esc(o.distributor_name)}<br><span class="muted" style="font-size:12px">${ago(o.created_at)}</span></span>
+      <span class="chip ${o.status === "sent" ? "ok" : o.status === "cancelled" ? "grey" : "warn"}">${o.status === "sent" ? "sent on WhatsApp" : o.status}</span></li>`
+    )
+    .join("");
+}
+
+function renderReminders(list) {
+  $("#reminders").innerHTML = list
+    .map((r) => `<li><span>${esc(r.customer_name)} · ${rs(r.amount)}</span><span class="chip ${r.status === "sent" ? "ok" : "warn"}">${r.status === "sent" ? "sent" : "ready"}</span></li>`)
+    .join("");
+}
+
+function renderTry(shop) {
+  let lines;
+  if (!shop.onboarded) lines = ["Namaste", "Meri dukaan ka naam Shree Ganesh Kirana hai, bhasha Hindi"];
+  else if (S.lang === "en-IN") lines = ["Ramesh bhaiya took 260 on credit", "Sharma paid 500", "How much does Sharma owe?", "Order 10 bags of atta", "Today's summary", "That's wrong, remove it"];
+  else lines = ["Ramesh bhaiya ne do kilo chawal aur ek tel liya, 260 udhaar likh do", "Sharma ji ne 500 de diye", "Sharma ji ka kitna baaki hai?", "Aata khatam hone wala hai, 10 bori order bhej do", "Aaj ka hisaab sunao", "Galat hai, hata do"];
+  $("#try").innerHTML = `<span class="lead">Try saying</span>` + lines.map((l) => `<button class="say" data-say="${esc(l)}">“${esc(l)}”</button>`).join("");
+}
+
+function renderChat(messages, first) {
+  const chat = $("#chat");
+  if (!messages.length) {
+    chat.innerHTML = `<div class="empty"><div class="big">Hold the mic and speak.</div>Kaya writes the khata, reads every amount back, and asks before anything goes to another person.</div>`;
+    S.lastMsgId = 0;
+    return;
+  }
+  const lastSeen = S.lastMsgId;
+  chat.innerHTML = messages.map((m) => messageHTML(m, !first && m.id > lastSeen)).join("");
+  S.lastMsgId = messages[messages.length - 1].id;
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function messageHTML(m, isNew) {
+  const meta = m.meta || {};
+  const via = m.source === "whatsapp" ? '<span class="via wa">WhatsApp</span>' : m.source === "scheduled" ? '<span class="via">9 pm summary</span>' : "";
+  if (m.role === "owner") {
+    return `<div class="msg owner" style="${isNew ? "" : "animation:none"}">
+      <div class="bubble">${esc(m.text)}</div>
+      <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="Play what was said">${ICON.play}</button>` : ""}<span>${clock(m.created_at)}</span></div>
+    </div>`;
+  }
+  const card = meta.card ? cardHTML(meta.card) : "";
+  const opts = isLatest(m) && meta.options && meta.options.length ? `<div class="opts">${meta.options.map((o) => `<button class="opt" data-say="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : "";
+  return `<div class="msg kaya" style="${isNew ? "" : "animation:none"}">
+    <div class="bubble">${esc(m.text)}</div>
+    ${card}
+    ${opts}
+    <div class="meta">${via}<button class="iconbtn" data-speak="${m.id}" title="Hear it again">${ICON.speak}</button><span>Kaya · ${clock(m.created_at)}</span></div>
+  </div>`;
+}
+
+function isLatest(m) {
+  const msgs = S.data.messages;
+  return msgs.length && msgs[msgs.length - 1].id === m.id;
+}
+
+function cardHTML(card) {
+  const d = card.data;
+  switch (card.type) {
+    case "entry":
+      return `<div class="rc"><div class="rc-row"><span class="lbl">${d.kind === "credit" ? "Udhaar likha" : "Jama hua"} · ${esc(d.customer)}</span><span class="chip ${d.kind}">${d.kind === "credit" ? "udhaar" : "jama"}</span></div>
+        <div class="rc-row"><span class="amt ${d.kind}">${rs(d.amount)}</span><span>baaki <b>${rs(d.balance)}</b></span></div>
+        ${d.items ? `<div class="said">${esc(d.items)}</div>` : ""}</div>`;
+    case "balance":
+      return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.customer)}</span><span class="amt">${rs(d.balance)}</span></div>
+        <ul>${(d.entries || []).map((e) => `<li><span>${shortDate(e.created_at)} <span class="chip ${e.kind}">${e.kind === "credit" ? "udhaar" : "jama"}</span></span><b>${rs(e.amount)}</b></li>`).join("")}</ul></div>`;
+    case "summary":
+      return `<div class="rc"><div class="rc-row"><span class="lbl">Aaj ka hisaab</span></div>
+        <ul><li><span>Udhaar diya</span><b class="credit">${rs(d.credit_given)}</b></li><li><span>Wapas aaye</span><b class="payment">${rs(d.payments_received)}</b></li><li><span>Kul baaki</span><b>${rs(d.outstanding)}</b></li>
+        ${(d.overdue || []).map((c) => `<li><span>${esc(c.name)} <span class="chip warn">14+ days</span></span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>`;
+    case "dues":
+      return d && d.length ? `<div class="rc"><ul>${d.slice(0, 6).map((c) => `<li><span>${esc(c.name)}</span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>` : "";
+    case "order_confirm":
+      return `<div class="rc"><div class="lbl">Order draft · waiting for your “haan”</div><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)}</span><span class="muted">${esc(o.distributor)}</span></li>`).join("")}</ul></div>`;
+    case "order_placed":
+      return `<div class="rc"><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)} → ${esc(o.distributor)}</span><span class="chip ${o.sent ? "ok" : "warn"}">${o.sent ? "sent" : "confirmed"}</span></li>`).join("")}</ul></div>`;
+    case "reminders":
+      return d && d.length ? `<div class="rc"><ul>${d.map((r) => `<li><span>${esc(r.customer)} · ${rs(r.amount)}</span><span class="chip ${r.status === "sent" ? "ok" : "warn"}">${r.status === "sent" ? "sent" : "ready"}</span></li>`).join("")}</ul></div>` : "";
+    case "undo":
+      return d ? `<div class="rc"><span class="lbl">Undone</span><div style="text-decoration:line-through">${esc(d.summary)}</div></div>` : "";
+    case "status":
+      return d && d.length ? `<div class="rc"><ul>${d.map((a) => `<li><span style="${a.undone_at ? "text-decoration:line-through" : ""}">${esc(a.summary)}</span><span class="muted">${ago(a.created_at)}</span></li>`).join("")}</ul></div>` : "";
+    case "unclear":
+      return d && d.heard ? `<div class="rc"><span class="lbl">Heard (not saved)</span><div class="said">“${esc(d.heard)}”</div></div>` : "";
+  }
+  return "";
+}
+
+function renderWhatsApp() {
+  const wa = S.cfg.whatsapp || {};
+  const st = wa.status || {};
+  let html = `<div class="card-head"><h2>WhatsApp</h2><span class="muted">owners just send voice notes</span></div>`;
+  if (!wa.enabled) {
+    html += `<p class="small-p">WhatsApp is off in this run. Set <code>WHATSAPP_ENABLED=true</code> in <code>.env</code>, restart, and scan the QR code that appears here. The khata on this page updates live as voice notes come in.</p>`;
+  } else if (st.state === "connected") {
+    html += `<p class="small-p">Linked as <b>+${esc(st.phone)}</b>. Send a voice note to this number and watch the khata update here.</p>`;
+  } else if (st.state === "qr" && st.qr) {
+    html += `<div class="wa"><img alt="WhatsApp link QR code" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>Link Kaya to a WhatsApp number</b></p><p class="muted">WhatsApp → Settings → Linked devices → Link a device, then scan.</p></div></div>`;
+  } else {
+    html += `<p class="small-p">Status: ${esc(st.state || "starting")}.</p><button class="small" id="waRepair">Show a new QR code</button>`;
+  }
+  $("#waCard").innerHTML = html;
+}
+
+/* ---------- speaking ---------- */
+
+let audioEl = null;
+function playURL(url) {
+  if (audioEl) audioEl.pause();
+  audioEl = new Audio(url);
+  audioEl.play().catch(() => {});
+}
+
+const voiceLang = { hi: "hi-IN", en: "en-IN", kn: "kn-IN", ta: "ta-IN", te: "te-IN", mr: "mr-IN", bn: "bn-IN", gu: "gu-IN", pa: "pa-IN", ml: "ml-IN" };
+
+function pickVoice(lang) {
+  const voices = speechSynthesis.getVoices();
+  const want = voiceLang[lang] || "hi-IN";
+  const base = want.slice(0, 2);
+  return (
+    voices.find((v) => v.lang === want && /google/i.test(v.name)) ||
+    voices.find((v) => v.lang === want) ||
+    voices.find((v) => v.lang.replace("_", "-").startsWith(base)) ||
+    (base === "en" ? voices.find((v) => v.lang.startsWith("en")) : null)
+  );
+}
+
+async function speak(text, lang) {
+  if (!text) return;
+  if (S.cfg.tts === "elevenlabs") {
+    try {
+      const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      if (res.status === 200) {
+        playURL(URL.createObjectURL(await res.blob()));
+        return;
+      }
+    } catch {}
+  }
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = pickVoice(lang);
+  if (v) u.voice = v;
+  u.lang = v ? v.lang : voiceLang[lang] || "hi-IN";
+  u.rate = 1.02;
+  speechSynthesis.speak(u);
+}
+if ("speechSynthesis" in window) speechSynthesis.getVoices();
+
+/* ---------- sending ---------- */
+
+async function handleResult(res) {
+  const r = res.reply;
+  if (r && r.card && r.card.type === "entry") {
+    S.flashEntry = r.card.data.entry_id;
+    S.flashCustomer = null;
+    const c = S.data.customers.find((x) => x.name === r.card.data.customer);
+    if (c) S.flashCustomer = c.id;
+  }
+  await loadState(false);
+  S.flashEntry = S.flashCustomer = null;
+  if (r) speak(r.speak, r.lang);
+}
+
+async function sendText(text, source = "typed") {
+  if (!text || S.busy) return;
+  setBusy(true);
+  try {
+    const res = await api(`/api/shops/${S.shopId}/say`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, lang: S.lang, source }),
+    });
+    await handleResult(res);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function sendVoice(blob, text, confidence) {
+  setBusy(true);
+  try {
+    const fd = new FormData();
+    fd.append("audio", blob, "note" + (blob.type.includes("mp4") ? ".m4a" : blob.type.includes("ogg") ? ".ogg" : ".webm"));
+    fd.append("lang", S.lang);
+    let res;
+    if (S.cfg.keys.groq) {
+      res = await api(`/api/shops/${S.shopId}/voice`, { method: "POST", body: fd });
+    } else {
+      fd.append("text", text || "");
+      fd.append("confidence", String(confidence ?? ""));
+      fd.append("source", "web");
+      res = await api(`/api/shops/${S.shopId}/say`, { method: "POST", body: fd });
+    }
+    await handleResult(res);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setBusy(b) {
+  S.busy = b;
+  $("#micBtn").classList.toggle("busy", b);
+  $("#micLabel").textContent = b ? "Kaya likh rahi hai…" : "Hold to speak";
+}
+
+/* ---------- recording ---------- */
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const R = { stream: null, rec: null, chunks: [], sr: null, final: "", interim: "", conf: 0, started: 0, toggle: false, active: false, raf: 0, ctx: null, srDone: null };
+
+function pickMime() {
+  if (!window.MediaRecorder) return "";
+  for (const t of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]) if (MediaRecorder.isTypeSupported(t)) return t;
+  return "";
+}
+
+async function startRec() {
+  if (R.active || S.busy) return;
+  if (!S.cfg.keys.groq && !SR) {
+    toast("This browser has no built-in speech recognition. Use Chrome or Edge, set GROQ_API_KEY, or type below.", 6000);
+    document.querySelector(".type-instead").open = true;
+    return;
+  }
+  R.active = true;
+  R.final = R.interim = "";
+  R.conf = 0;
+  R.chunks = [];
+  R.started = performance.now();
+  $("#micBtn").classList.add("rec");
+  $("#micLabel").textContent = "Bol rahe hain…";
+  $("#live").hidden = false;
+  $("#liveText").textContent = "Sun rahi hoon…";
+  try {
+    R.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch {
+    stopUI();
+    toast("Microphone permission is needed to speak to Kaya.");
+    return;
+  }
+  if (!R.active) { R.stream.getTracks().forEach((t) => t.stop()); return; }
+  const mime = pickMime();
+  try {
+    R.rec = new MediaRecorder(R.stream, mime ? { mimeType: mime } : undefined);
+    R.rec.ondataavailable = (e) => e.data.size && R.chunks.push(e.data);
+    R.rec.start(250);
+  } catch {
+    R.rec = null;
+  }
+  wave(R.stream);
+  if (!S.cfg.keys.groq && SR) {
+    const sr = new SR();
+    sr.lang = S.lang;
+    sr.interimResults = true;
+    sr.continuous = true;
+    sr.maxAlternatives = 1;
+    sr.onresult = (ev) => {
+      let fin = "", int = "";
+      for (let i = 0; i < ev.results.length; i++) {
+        const res = ev.results[i];
+        if (res.isFinal) { fin += res[0].transcript + " "; R.conf = Math.max(R.conf, res[0].confidence || 0); }
+        else int += res[0].transcript;
+      }
+      R.final = fin.trim();
+      R.interim = int;
+      $("#liveText").textContent = (R.final + " " + R.interim).trim() || "Sun rahi hoon…";
+    };
+    R.srDone = new Promise((resolve) => { sr.onend = resolve; sr.onerror = resolve; });
+    try { sr.start(); } catch {}
+    R.sr = sr;
+  } else {
+    $("#liveText").textContent = "Bol dijiye, chhod dene par bhej dungi.";
+  }
+}
+
+async function stopRec() {
+  if (!R.active) return;
+  R.active = false;
+  R.toggle = false;
+  const held = performance.now() - R.started;
+  const recStopped = R.rec && R.rec.state !== "inactive" ? new Promise((r) => { R.rec.onstop = r; R.rec.stop(); }) : Promise.resolve();
+  if (R.sr) { try { R.sr.stop(); } catch {} }
+  await recStopped;
+  if (R.sr) await Promise.race([R.srDone, new Promise((r) => setTimeout(r, 2500))]);
+  const text = (R.final + " " + R.interim).trim();
+  const blob = new Blob(R.chunks, { type: (R.rec && R.rec.mimeType) || "audio/webm" });
+  R.stream && R.stream.getTracks().forEach((t) => t.stop());
+  R.sr = null;
+  stopUI();
+  if (held < 450 && !text) {
+    toast("Hold the mic while you speak, then let go.");
+    return;
+  }
+  if (S.cfg.keys.groq) {
+    if (!blob.size) return toast("No audio was recorded. Check the microphone.");
+    $("#liveText").textContent = "";
+    await sendVoice(blob);
+  } else {
+    if (!text) {
+      await sendVoice(blob, "", 0);
+      return;
+    }
+    await sendVoice(blob, text, R.conf);
+  }
+}
+
+function stopUI() {
+  $("#micBtn").classList.remove("rec");
+  $("#micLabel").textContent = S.busy ? "Kaya likh rahi hai…" : "Hold to speak";
+  $("#live").hidden = true;
+  cancelAnimationFrame(R.raf);
+  if (R.ctx) { R.ctx.close().catch(() => {}); R.ctx = null; }
+}
+
+function wave(stream) {
+  const canvas = $("#wave");
+  const g = canvas.getContext("2d");
+  try {
+    R.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  } catch { return; }
+  const src = R.ctx.createMediaStreamSource(stream);
+  const an = R.ctx.createAnalyser();
+  an.fftSize = 512;
+  src.connect(an);
+  const buf = new Uint8Array(an.frequencyBinCount);
+  const bars = 48;
+  const draw = () => {
+    an.getByteTimeDomainData(buf);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    const step = Math.floor(buf.length / bars);
+    const w = canvas.width / bars;
+    for (let i = 0; i < bars; i++) {
+      let peak = 0;
+      for (let j = 0; j < step; j++) peak = Math.max(peak, Math.abs(buf[i * step + j] - 128));
+      const h = Math.max(4, (peak / 128) * canvas.height * 1.6);
+      g.fillStyle = i % 2 ? "#22211d" : "#a8462c";
+      g.beginPath();
+      g.roundRect(i * w + w * 0.25, (canvas.height - Math.min(h, canvas.height)) / 2, w * 0.5, Math.min(h, canvas.height), 3);
+      g.fill();
+    }
+    R.raf = requestAnimationFrame(draw);
+  };
+  draw();
+}
+
+function bindMic() {
+  const btn = $("#micBtn");
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (R.active && R.toggle) { stopRec(); return; }
+    startRec();
+  });
+  const up = () => {
+    if (!R.active) return;
+    if (performance.now() - R.started < 300) {
+      R.toggle = true;
+      $("#micLabel").textContent = "Tap again to send";
+      return;
+    }
+    if (!R.toggle) stopRec();
+  };
+  btn.addEventListener("pointerup", up);
+  btn.addEventListener("pointercancel", up);
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+  let spaceDown = false;
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.repeat || /INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName)) return;
+    e.preventDefault();
+    spaceDown = true;
+    startRec();
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.code !== "Space" || !spaceDown) return;
+    spaceDown = false;
+    R.toggle = false;
+    stopRec();
+  });
+}
+
+/* ---------- UI ---------- */
+
+function setLang(lang) {
+  S.lang = lang;
+  store.set("kd.lang", lang);
+  document.querySelectorAll("#langs button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.lang === lang)));
+  if (S.data) renderTry(S.data.shop);
+}
+
+function bindUI() {
+  $("#langs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-lang]");
+    if (b) setLang(b.dataset.lang);
+  });
+  $("#shopSelect").addEventListener("change", (e) => {
+    S.shopId = Number(e.target.value);
+    store.set("kd.shop", String(S.shopId));
+    S.openCustomer = null;
+    loadState(true);
+  });
+  $("#newShopBtn").addEventListener("click", async () => {
+    const shop = await api("/api/shops", { method: "POST" });
+    await loadShops();
+    S.shopId = shop.id;
+    store.set("kd.shop", String(shop.id));
+    $("#shopSelect").value = String(shop.id);
+    await loadState(true);
+    toast("New shop created. Say “namaste” to start onboarding.");
+  });
+  $("#resetBtn").addEventListener("click", async () => {
+    if (!confirm("Reset the demo shop to its starting khata?")) return;
+    const demo = await api(`/api/shops/${S.shopId}/reset`, { method: "POST" });
+    await loadShops();
+    S.shopId = demo.id;
+    store.set("kd.shop", String(demo.id));
+    $("#shopSelect").value = String(demo.id);
+    await loadState(true);
+  });
+  $("#summaryBtn").addEventListener("click", async () => {
+    try {
+      const res = await api(`/api/shops/${S.shopId}/summary`, { method: "POST" });
+      await loadState(false);
+      speak(res.reply.speak, res.reply.lang);
+    } catch (e) { toast(e.message); }
+  });
+  $("#typeForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("#typeInput").value.trim();
+    $("#typeInput").value = "";
+    sendText(v, "typed");
+  });
+  document.addEventListener("click", async (e) => {
+    const say = e.target.closest("[data-say]");
+    if (say) return sendText(say.dataset.say, "tap");
+    const au = e.target.closest("[data-audio]");
+    if (au) return playURL(`/api/audio/${au.dataset.audio}`);
+    const sp = e.target.closest("[data-speak]");
+    if (sp) {
+      const m = S.data.messages.find((x) => String(x.id) === sp.dataset.speak);
+      if (m) speak(m.speak || m.text, m.lang);
+      return;
+    }
+    const cu = e.target.closest("[data-cust]");
+    if (cu) {
+      const id = Number(cu.dataset.cust);
+      S.openCustomer = S.openCustomer === id ? null : id;
+      renderCustomers(S.data.customers);
+      return;
+    }
+    if (e.target.id === "waRepair") {
+      try { await api("/api/whatsapp/repair", { method: "POST" }); } catch (err) { toast(err.message); }
+    }
+  });
+}
+
+boot().catch((e) => {
+  console.error(e);
+  toast("Kaya couldn't start: " + e.message, 8000);
+});
