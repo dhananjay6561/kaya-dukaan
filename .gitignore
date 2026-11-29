@@ -1,0 +1,4 @@
+.env
+/dukaan
+*.ogg
+.DS_Store
