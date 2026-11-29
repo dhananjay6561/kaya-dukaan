@@ -1,0 +1,103 @@
+package nlu
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+var testCtx = Context{
+	Customers: []Candidate{
+		{ID: 1, Name: "Ramesh Yadav", Aliases: []string{"ramesh bhaiya", "ramesh", "yadav ji"}},
+		{ID: 2, Name: "Ramesh Kumar", Aliases: []string{"ramesh kumar"}},
+		{ID: 3, Name: "Suresh Sharma", Aliases: []string{"sharma ji", "sharma", "suresh"}},
+		{ID: 4, Name: "Lakshmi Gowda", Aliases: []string{"lakshmi akka", "lakshmi"}},
+	},
+	Products: []Candidate{
+		{ID: 1, Name: "Aata", Aliases: []string{"aata", "atta", "flour"}},
+		{ID: 2, Name: "Sarson tel", Aliases: []string{"tel", "oil"}},
+		{ID: 3, Name: "Chawal", Aliases: []string{"chawal", "rice"}},
+	},
+}
+
+func TestNumbers(t *testing.T) {
+	cases := map[string]int64{
+		"do sau saath": 260, "dhai sau": 250, "two fifty": 250, "1,140": 1140, "sade teen sau": 350,
+		"dedh hazaar": 1500, "barah sau": 1200, "ek hazaar do sau": 1200, "paune do sau": 175,
+		"दो सौ साठ": 260, "पाँच सौ": 500, "two hundred and fifty": 250, "sau": 100,
+	}
+	for in, want := range cases {
+		nums := Numbers(Tokens(in))
+		if len(nums) == 0 || nums[0].Int() != want {
+			t.Errorf("%q: got %+v want %d", in, nums, want)
+		}
+	}
+}
+
+func TestParse(t *testing.T) {
+	cases := []struct {
+		text, intent, customer string
+		amount                 int64
+	}{
+		{"Ramesh bhaiya ne do kilo chawal aur ek tel liya, 260 udhaar likh do", AddCredit, "ramesh bhaiya", 260},
+		{"Sharma ji ne 500 de diye", Payment, "sharma ji", 500},
+		{"Sharma ji ka kitna baaki hai?", Balance, "sharma ji", 0},
+		{"रमेश भैया ने 260 का उधार लिया", AddCredit, "ramesh bhaiya", 260},
+		{"शर्मा जी ने पाँच सौ रुपये जमा किए", Payment, "sharma ji", 500},
+		{"Lakshmi akka paid dhai sau", Payment, "lakshmi akka", 250},
+		{"Ramesh took two fifty on credit", AddCredit, "ramesh", 250},
+		{"Kamla didi ne 300 ka udhaar liya", AddCredit, "Kamla Didi", 300},
+		{"aaj ka hisaab sunao", Summary, "", 0},
+		{"galat hai, hata do", Undo, "", 0},
+		{"ruk jao", Pause, "", 0},
+		{"status batao", Status, "", 0},
+		{"kis kis ka baaki hai", Dues, "", 0},
+		{"how much does Sharma owe", Balance, "sharma", 0},
+		{"Sharma ji ko yaad dilao", Remind, "sharma ji", 0},
+	}
+	for _, c := range cases {
+		in, _ := Rules{}.Parse(context.Background(), c.text, "", testCtx)
+		if in.Type != c.intent || canonPhrase(in.Customer) != canonPhrase(c.customer) || in.Amount != c.amount {
+			t.Errorf("%q: got %s/%q/%d want %s/%q/%d", c.text, in.Type, in.Customer, in.Amount, c.intent, c.customer, c.amount)
+		}
+	}
+}
+
+func TestReorder(t *testing.T) {
+	in, _ := Rules{}.Parse(context.Background(), "Aata khatam hone wala hai, distributor ko 10 bori ka order bhej do", "", testCtx)
+	if in.Type != Reorder || in.Product != "Aata" || in.Qty != 10 || in.Unit != "bori" {
+		t.Errorf("got %+v", in)
+	}
+}
+
+func TestYesNoAndOnboarding(t *testing.T) {
+	ask := testCtx
+	ask.Asking = "confirm"
+	for text, want := range map[string]string{"haan, bhej do": Yes, "nahi": No, "haan ji": Yes, "mat bhejo": No} {
+		in, _ := Rules{}.Parse(context.Background(), text, "", ask)
+		if in.Type != want {
+			t.Errorf("%q: got %s", text, in.Type)
+		}
+	}
+	ob := Context{Onboarding: true}
+	in, _ := Rules{}.Parse(context.Background(), "Meri dukaan ka naam Shree Ganesh Kirana hai, bhasha Hindi", "", ob)
+	if in.ShopName != "Shree Ganesh Kirana" || in.Lang != "hi" {
+		t.Errorf("onboarding: %+v", in)
+	}
+}
+
+func TestTranslit(t *testing.T) {
+	for in, want := range map[string]string{"रमेश": "ramesh", "कितना": "kitnaa", "उधार": "udhaar", "समझ": "samajh", "हज़ार": "hazaar"} {
+		if got := Translit(in); got != want {
+			t.Errorf("%s: got %s want %s", in, got, want)
+		}
+	}
+}
+
+func canonPhrase(s string) string {
+	var out []string
+	for _, w := range Tokens(s) {
+		out = append(out, Canon(w))
+	}
+	return strings.Join(out, " ")
+}
