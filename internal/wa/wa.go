@@ -135,6 +135,27 @@ func (c *Client) pair(ctx context.Context, cli *whatsmeow.Client) error {
 	return nil
 }
 
+// PairCode links by phone number instead of QR: WhatsApp on that phone asks for this 8-character code
+// under Linked devices → Link with phone number.
+func (c *Client) PairCode(ctx context.Context, phone string) (string, error) {
+	phone = strings.TrimPrefix(strings.ReplaceAll(phone, " ", ""), "+")
+	c.mu.RLock()
+	cli, state := c.cli, c.state
+	c.mu.RUnlock()
+	if cli == nil || state == "connected" {
+		return "", fmt.Errorf("whatsapp is not waiting to be linked (state %s)", state)
+	}
+	if !cli.IsConnected() {
+		if err := c.Repair(ctx); err != nil {
+			return "", err
+		}
+		c.mu.RLock()
+		cli = c.cli
+		c.mu.RUnlock()
+	}
+	return cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Kaya Dukaan)")
+}
+
 // Repair drops an expired or logged-out session and shows a fresh QR code.
 func (c *Client) Repair(ctx context.Context) error {
 	c.mu.Lock()

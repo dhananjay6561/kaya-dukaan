@@ -59,6 +59,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/whatsapp/qr.png", s.qr)
 	mux.HandleFunc("POST /api/whatsapp/repair", s.repair)
+	mux.HandleFunc("POST /api/whatsapp/pair-code", s.pairCode)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	return logRequests(s.Log, mux)
 }
@@ -513,4 +514,24 @@ func (s *Server) repair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.WA.Status())
+}
+
+func (s *Server) pairCode(w http.ResponseWriter, r *http.Request) {
+	if s.WA == nil {
+		fail(w, http.StatusBadRequest, "whatsapp_off", "WHATSAPP_ENABLED is not set")
+		return
+	}
+	var body struct {
+		Phone string `json:"phone"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(strings.Trim(body.Phone, "+ ")) < 10 {
+		fail(w, http.StatusBadRequest, "bad_phone", "phone with country code required, like 919812345678")
+		return
+	}
+	code, err := s.WA.PairCode(r.Context(), body.Phone)
+	if err != nil {
+		fail(w, http.StatusBadGateway, "whatsapp", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"code": code})
 }
