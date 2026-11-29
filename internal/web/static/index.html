@@ -42,11 +42,14 @@
         <h1 id="shopName">Apna Kirana Store</h1>
         <p class="sub" id="shopSub"></p>
       </div>
+      <div class="lang-wrap">
+      <span class="lang-label" data-t="speakIn">Bolne ki bhasha</span>
       <div class="langs" role="radiogroup" aria-label="Language you speak" id="langs">
         <button role="radio" data-lang="hi-IN" aria-checked="true">हिंदी</button>
         <button role="radio" data-lang="en-IN" aria-checked="false">English</button>
         <button role="radio" data-lang="kn-IN" aria-checked="false">ಕನ್ನಡ</button>
         <button role="radio" data-lang="ta-IN" aria-checked="false">தமிழ்</button>
+      </div>
       </div>
     </div>
 
@@ -65,11 +68,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z"/><path d="M18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3.2" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
         <div class="mic-help">
-          <strong id="micLabel">Hold to speak</strong>
-          <span id="micHint">or hold the space bar</span>
+          <strong id="micLabel" data-t="hold">Hold to speak</strong>
+          <span id="micHint" data-t="hint">or hold the space bar</span>
         </div>
         <div class="mic-tools">
-          <button class="tool" id="ideasBtn" aria-expanded="false" aria-controls="sheet">What can I say?</button>
+          <button class="tool" id="ideasBtn" aria-expanded="false" aria-controls="sheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" fill="none" stroke-width="1.6" stroke-linejoin="round"/></svg><span data-t="ideas">What can I say?</span></button>
           <button class="icon-round" id="typeBtn" aria-label="Type instead" title="Type instead">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke-width="1.6"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
           </button>
@@ -90,9 +93,9 @@
     </button>
     <div class="stats" id="stats"></div>
     <div class="tabs" role="tablist" id="tabs">
-      <button role="tab" data-tab="khata" aria-selected="true">Khata <span class="count" id="tabKhata"></span></button>
-      <button role="tab" data-tab="ledger" aria-selected="false">Ledger</button>
-      <button role="tab" data-tab="stock" aria-selected="false">Stock <span class="count warn" id="tabStock"></span></button>
+      <button role="tab" data-tab="khata" aria-selected="true"><span data-t="tabKhata">Khata</span> <span class="count" id="tabKhata"></span></button>
+      <button role="tab" data-tab="ledger" aria-selected="false"><span data-t="tabLedger">Ledger</span></button>
+      <button role="tab" data-tab="stock" aria-selected="false"><span data-t="tabStock">Stock</span> <span class="count warn" id="tabStock"></span></button>
       <button role="tab" data-tab="whatsapp" aria-selected="false">WhatsApp <span class="led" id="tabWa"></span></button>
     </div>
     <div class="panel" id="panel-khata" role="tabpanel">

@@ -62,6 +62,45 @@ function ago(ts) {
 const shortDate = (ts) => new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 const clock = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
+/* ---------- interface language ---------- */
+
+const T = {
+  "hi-IN": {
+    emptyBig: "Mic dabaaiye aur boliye.", emptySetup: "Dukaan set karne ke liye “namaste” boliye.", emptyText: "Kaya khata likhti hai, har rakam padh kar sunati hai, aur kisi aur ko kuch bhejne se pehle poochti hai.",
+    speakIn: "Bolne ki bhasha", hold: "Bolne ke liye dabaaye rakhein", hint: "ya space bar dabaaye rakhein", ideas: "Kya bol sakte hain?",
+    writing: "Kaya likh rahi hai…", moment: "ek pal", listening: "Sun rahi hoon…", sub: "Waise boliye jaise counter par helper ko bolte hain.",
+    tabKhata: "Khata", tabLedger: "Ledger", tabStock: "Stock", total: "Kul baaki", owe: "log baaki", today: "Aaj udhaar", paid: "Aaj jama",
+    entries: "entries", payments: "payments", tapSend: "Bhejne ke liye phir dabaaiye", switched: "Ab Hindi mein suniye aur boliye.",
+  },
+  "en-IN": {
+    emptyBig: "Hold the mic and speak.", emptySetup: "Say “namaste” to set up the shop.", emptyText: "Kaya writes the khata, reads every amount back, and asks before anything goes to another person.",
+    speakIn: "You speak", hold: "Hold to speak", hint: "or hold the space bar", ideas: "What can I say?",
+    writing: "Kaya is writing…", moment: "one moment", listening: "Listening…", sub: "Speak the way you'd tell a helper at the counter.",
+    tabKhata: "Khata", tabLedger: "Ledger", tabStock: "Stock", total: "Total due", owe: "customers owe", today: "Credit today", paid: "Paid today",
+    entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.",
+  },
+  "kn-IN": {
+    emptyBig: "ಮೈಕ್ ಒತ್ತಿ ಮಾತನಾಡಿ.", emptySetup: "ಅಂಗಡಿ ಹೊಂದಿಸಲು “ನಮಸ್ತೆ” ಹೇಳಿ.", emptyText: "ಕಾಯಾ ಖಾತೆ ಬರೆಯುತ್ತಾಳೆ, ಪ್ರತಿ ಮೊತ್ತವನ್ನು ಓದಿ ಹೇಳುತ್ತಾಳೆ, ಮತ್ತು ಬೇರೆಯವರಿಗೆ ಏನನ್ನಾದರೂ ಕಳುಹಿಸುವ ಮೊದಲು ಕೇಳುತ್ತಾಳೆ.",
+    speakIn: "ಮಾತನಾಡುವ ಭಾಷೆ", hold: "ಮಾತನಾಡಲು ಒತ್ತಿ ಹಿಡಿಯಿರಿ", hint: "ಅಥವಾ ಸ್ಪೇಸ್ ಬಾರ್ ಒತ್ತಿ ಹಿಡಿಯಿರಿ", ideas: "ಏನು ಹೇಳಬಹುದು?",
+    writing: "ಕಾಯಾ ಬರೆಯುತ್ತಿದ್ದಾಳೆ…", moment: "ಒಂದು ಕ್ಷಣ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ…", sub: "ಅಂಗಡಿ ಸಹಾಯಕನಿಗೆ ಹೇಳುವಂತೆ ಮಾತನಾಡಿ.",
+    tabKhata: "ಖಾತೆ", tabLedger: "ಲೆಡ್ಜರ್", tabStock: "ಸ್ಟಾಕ್", total: "ಒಟ್ಟು ಬಾಕಿ", owe: "ಗ್ರಾಹಕರು", today: "ಇಂದಿನ ಸಾಲ", paid: "ಇಂದಿನ ಜಮಾ",
+    entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.",
+  },
+  "ta-IN": {
+    emptyBig: "மைக்கை அழுத்திப் பேசுங்கள்.", emptySetup: "கடையை அமைக்க “நமஸ்தே” என்று சொல்லுங்கள்.", emptyText: "காயா கணக்கு எழுதுவாள், ஒவ்வொரு தொகையையும் படித்துச் சொல்வாள், வேறொருவருக்கு அனுப்பும் முன் கேட்பாள்.",
+    speakIn: "பேசும் மொழி", hold: "பேச அழுத்திப் பிடிக்கவும்", hint: "அல்லது ஸ்பேஸ் பாரை அழுத்திப் பிடிக்கவும்", ideas: "என்ன சொல்லலாம்?",
+    writing: "காயா எழுதுகிறாள்…", moment: "ஒரு நொடி", listening: "கேட்கிறேன்…", sub: "கடை உதவியாளரிடம் சொல்வது போல் பேசுங்கள்.",
+    tabKhata: "கணக்கு", tabLedger: "லெட்ஜர்", tabStock: "சரக்கு", total: "மொத்த பாக்கி", owe: "வாடிக்கையாளர்கள்", today: "இன்றைய கடன்", paid: "இன்றைய வரவு",
+    entries: "பதிவுகள்", payments: "வரவுகள்", tapSend: "அனுப்ப மீண்டும் அழுத்தவும்", switched: "இப்போது தமிழில் பேசுங்கள்.",
+  },
+};
+const t = (k) => (T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k;
+
+function applyLang() {
+  document.documentElement.lang = S.lang.slice(0, 2);
+  document.querySelectorAll("[data-t]").forEach((el) => (el.textContent = t(el.dataset.t)));
+}
+
 /* ---------- boot ---------- */
 
 async function boot() {
@@ -222,7 +261,14 @@ function render(first) {
   $("#shopName").textContent = shop.name || "New shop";
   $("#shopSub").textContent = !shop.onboarded
     ? "Not set up yet. Say “namaste” to begin."
-    : shop.paused ? "Paused. Say “chalu karo” to resume." : "Speak the way you'd tell a helper at the counter.";
+    : shop.paused ? "Paused. Say “chalu karo” to resume." : t("sub");
+  let note = document.querySelector(".lang-note");
+  const msg = langNote();
+  if (msg && !note) {
+    document.querySelector(".talk-head").insertAdjacentHTML("afterend", `<div class="lang-note"></div>`);
+    note = document.querySelector(".lang-note");
+  }
+  if (note) { note.textContent = msg; note.hidden = !msg; }
   $("#resetItem").hidden = !shop.is_demo;
   renderStats(d.today);
   renderCustomers(d.customers, d.today);
@@ -235,11 +281,11 @@ function render(first) {
   keep.forEach(([p, top]) => (p.scrollTop = top));
 }
 
-function renderStats(t) {
+function renderStats(d) {
   $("#stats").innerHTML = `
-    <div class="stat"><div class="k">Total baaki</div><div class="v">${rs(t.outstanding)}</div><div class="n">${t.customers_owing} customers owe</div></div>
-    <div class="stat"><div class="k">Udhaar today</div><div class="v credit">${rs(t.credit_given)}</div><div class="n">${t.credit_count} ${t.credit_count === 1 ? "entry" : "entries"}</div></div>
-    <div class="stat"><div class="k">Jama today</div><div class="v payment">${rs(t.payments_received)}</div><div class="n">${t.payment_count} ${t.payment_count === 1 ? "payment" : "payments"}</div></div>`;
+    <div class="stat"><div class="k">${t("total")}</div><div class="v">${rs(d.outstanding)}</div><div class="n">${d.customers_owing} ${t("owe")}</div></div>
+    <div class="stat"><div class="k">${t("today")}</div><div class="v credit">${rs(d.credit_given)}</div><div class="n">${d.credit_count} ${t("entries")}</div></div>
+    <div class="stat"><div class="k">${t("paid")}</div><div class="v payment">${rs(d.payments_received)}</div><div class="n">${d.payment_count} ${t("payments")}</div></div>`;
 }
 
 function renderCustomers(list, today) {
@@ -320,15 +366,27 @@ function renderReminders(list) {
 function ideaGroups() {
   const shop = S.data.shop;
   if (!shop.onboarded) return [["Set up the shop", ["Namaste", "Meri dukaan ka naam Shree Ganesh Kirana hai, bhasha Hindi"]]];
+  if (S.lang === "kn-IN" && S.cfg.keys.groq)
+    return [
+      ["ಖಾತೆ", ["ರಮೇಶ್ ಭಯ್ಯ 260 ರೂಪಾಯಿ ಸಾಲ ತಗೊಂಡ್ರು", "ಶರ್ಮಾ ಜೀ 500 ರೂಪಾಯಿ ಕೊಟ್ರು", "ಶರ್ಮಾ ಜೀ ಎಷ್ಟು ಬಾಕಿ ಇದೆ?"]],
+      ["ಸ್ಟಾಕ್", ["ಹಿಟ್ಟು ಎಷ್ಟು ಚೀಲ ಉಳಿದಿದೆ?", "ಹಿಟ್ಟಿನ 10 ಚೀಲ ಬಂತು"]],
+      ["ದಿನ", ["ಇವತ್ತಿನ ಲೆಕ್ಕ ಹೇಳು", "ತಪ್ಪಾಯ್ತು, ತೆಗೆದುಹಾಕು"]],
+    ];
+  if (S.lang === "ta-IN" && S.cfg.keys.groq)
+    return [
+      ["கணக்கு", ["ரமேஷ் பையா 260 ரூபாய் கடன் வாங்கினார்", "ஷர்மா ஜி 500 ரூபாய் கொடுத்தார்", "ஷர்மா ஜிக்கு எவ்வளவு பாக்கி?"]],
+      ["சரக்கு", ["அரிசி எத்தனை மூட்டை இருக்கு?", "மாவு 10 மூட்டை வந்தது"]],
+      ["நாள்", ["இன்றைய கணக்கு சொல்லு", "தவறு, நீக்கு"]],
+    ];
   if (S.lang === "en-IN")
     return [
       ["Khata", ["Ramesh bhaiya took 260 on credit", "Sharma paid 500", "How much does Sharma owe?"]],
-      ["Stock", ["Order 10 bags of atta", "What is running low?"]],
+      ["Stock", ["How much atta is left?", "10 bags of atta arrived", "2 bags of sugar sold", "What is running low?"]],
       ["Day and control", ["Today's summary", "That's wrong, remove it", "Status", "Pause"]],
     ];
   return [
     ["Khata", ["Ramesh bhaiya ne do kilo chawal aur ek tel liya, 260 udhaar likh do", "Sharma ji ne 500 de diye", "Sharma ji ka kitna baaki hai?", "Kis kis ka baaki hai?"]],
-    ["Stock", ["Aata khatam hone wala hai, 10 bori order bhej do", "Kya kya khatam ho raha hai?"]],
+    ["Stock", ["Aate ki kitni bori bachi hai?", "Aate ki 10 bori aa gayi", "2 bori cheeni bik gayi", "Kya kya khatam ho raha hai?"]],
     ["Day and control", ["Aaj ka hisaab sunao", "Galat hai, hata do", "Status batao", "Ruk jao"]],
   ];
 }
@@ -345,8 +403,8 @@ function renderChat(messages, first) {
   const chat = $("#chat");
   if (!messages.length) {
     const groups = ideaGroups();
-    chat.innerHTML = `<div class="empty"><div class="big">${S.data.shop.onboarded ? "Hold the mic and speak." : "Say “namaste” to set up the shop."}</div>
-      <p>Kaya writes the khata, reads every amount back, and asks before anything goes to another person.</p>${ideasHTML([groups[0]], false)}</div>`;
+    chat.innerHTML = `<div class="empty"><div class="big">${esc(S.data.shop.onboarded ? t("emptyBig") : t("emptySetup"))}</div>
+      <p>${esc(t("emptyText"))}</p>${ideasHTML([groups[0]], false)}</div>`;
     S.lastMsgId = 0;
     return;
   }
@@ -569,8 +627,8 @@ async function sendVoice(blob, text, confidence) {
 function setBusy(b) {
   S.busy = b;
   $("#micBtn").classList.toggle("busy", b);
-  $("#micLabel").textContent = b ? "Kaya likh rahi hai…" : "Hold to speak";
-  $("#micHint").textContent = b ? "one moment" : "or hold the space bar";
+  $("#micLabel").textContent = b ? t("writing") : t("hold");
+  $("#micHint").textContent = b ? t("moment") : t("hint");
 }
 
 /* ---------- recording ---------- */
@@ -599,7 +657,7 @@ async function startRec() {
   $("#micBtn").classList.add("rec");
   $("#micLabel").textContent = "Bol rahe hain…";
   $("#live").hidden = false;
-  $("#liveText").textContent = "Sun rahi hoon…";
+  $("#liveText").textContent = t("listening");
   try {
     R.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
@@ -632,7 +690,7 @@ async function startRec() {
       }
       R.final = fin.trim();
       R.interim = int;
-      $("#liveText").textContent = (R.final + " " + R.interim).trim() || "Sun rahi hoon…";
+      $("#liveText").textContent = (R.final + " " + R.interim).trim() || t("listening");
     };
     R.srDone = new Promise((resolve) => { sr.onend = resolve; sr.onerror = resolve; });
     try { sr.start(); } catch {}
@@ -675,7 +733,7 @@ async function stopRec() {
 
 function stopUI() {
   $("#micBtn").classList.remove("rec");
-  $("#micLabel").textContent = S.busy ? "Kaya likh rahi hai…" : "Hold to speak";
+  $("#micLabel").textContent = S.busy ? t("writing") : t("hold");
   $("#live").hidden = true;
   cancelAnimationFrame(R.raf);
   if (R.ctx) { R.ctx.close().catch(() => {}); R.ctx = null; }
@@ -723,7 +781,7 @@ function bindMic() {
     if (!R.active) return;
     if (performance.now() - R.started < 300) {
       R.toggle = true;
-      $("#micLabel").textContent = "Tap again to send";
+      $("#micLabel").textContent = t("tapSend");
       return;
     }
     if (!R.toggle) stopRec();
@@ -748,11 +806,28 @@ function bindMic() {
 
 /* ---------- UI ---------- */
 
-function setLang(lang) {
+function setLang(lang, save) {
+  if (!T[lang]) lang = "hi-IN";
   S.lang = lang;
   store.set("kd.lang", lang);
   document.querySelectorAll("#langs button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.lang === lang)));
-  if (S.data) { renderIdeas(); if (!S.data.messages.length) renderChat([], true); }
+  applyLang();
+  if (S.data) {
+    render(false);
+  }
+  if (save && S.shopId) {
+    api(`/api/shops/${S.shopId}/lang`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) })
+      .then(() => toast(t("switched")))
+      .catch((e) => toast(e.message));
+  }
+}
+
+function langNote() {
+  const two = S.lang.slice(0, 2);
+  if (S.cfg.keys.groq || two === "hi" || two === "en") return "";
+  return two === "kn"
+    ? "Kannada speech works in Chrome. Replies in Kannada need GROQ_API_KEY; without it Kaya replies in Hindi."
+    : "Tamil speech works in Chrome. Replies in Tamil need GROQ_API_KEY; without it Kaya replies in Hindi.";
 }
 
 function closePops(except) {
@@ -782,7 +857,7 @@ async function switchShop(id) {
 function bindUI() {
   $("#langs").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-lang]");
-    if (b) setLang(b.dataset.lang);
+    if (b) setLang(b.dataset.lang, true);
   });
   $("#tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");
