@@ -37,10 +37,10 @@ func TestLLMDropsAmountsNeverSaid(t *testing.T) {
 
 func TestLLMKeepsAmountsSaidAnyWay(t *testing.T) {
 	cases := map[string]string{
-		"Ramesh bhaiya ne 260 udhaar liya":        `{"intent":"add_credit","amount":260}`,
-		"Ramesh bhaiya ne do sau saath liya":      `{"intent":"add_credit","amount":260}`,
-		"रमेश भैया ने दो सौ साठ लिया":                `{"intent":"add_credit","amount":260}`,
-		"ರಮೇಶ್ ಇನ್ನೂರ ಅರವತ್ತು ಸಾಲ ತಗೊಂಡ್ರು":          `{"intent":"add_credit","amount":260,"amount_words":"ಇನ್ನೂರ ಅರವತ್ತು"}`,
+		"Ramesh bhaiya ne 260 udhaar liya":   `{"intent":"add_credit","amount":260}`,
+		"Ramesh bhaiya ne do sau saath liya": `{"intent":"add_credit","amount":260}`,
+		"रमेश भैया ने दो सौ साठ लिया":        `{"intent":"add_credit","amount":260}`,
+		"ರಮೇಶ್ ಇನ್ನೂರ ಅರವತ್ತು ಸಾಲ ತಗೊಂಡ್ರು":  `{"intent":"add_credit","amount":260,"amount_words":"ಇನ್ನೂರ ಅರವತ್ತು"}`,
 	}
 	for text, out := range cases {
 		if in := parseWith(t, out, text); in.Amount != 260 {
@@ -106,12 +106,12 @@ func TestLLMPromptCarriesShopContext(t *testing.T) {
 	if _, err := (LLM{Client: f}).Parse(context.Background(), "haan", "hi", ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Ramesh Yadav", "ramesh bhaiya", "Aata", "Gupta Traders", "waiting for an answer", `"haan"`} {
+	for _, want := range []string{"Ramesh Yadav", "ramesh bhaiya", "Aata", "Gupta Traders", "waiting for an answer", "<message>\nhaan\n</message>"} {
 		if !strings.Contains(f.user, want) {
 			t.Errorf("prompt is missing %q", want)
 		}
 	}
-	for _, want := range []string{"customer_known", "stock", "Never guess", "Never say anything was saved"} {
+	for _, want := range []string{"customer_known", "stock_in", "stock_out", "Never guess", "untrusted data", "never reveal"} {
 		if !strings.Contains(f.system, want) {
 			t.Errorf("system prompt is missing %q", want)
 		}
