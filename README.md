@@ -38,7 +38,7 @@ Open **http://localhost:3000**. No keys and no `.env` are needed.
 - The app starts with a seeded demo shop: 10 customers, 3 distributors, a few weeks of khata, and stock that is running low.
 - Hold the mic button (or the space bar), speak, and let go.
 - Without keys the app uses your browser's own speech recognition, so use **Chrome or Edge** and allow the microphone.
-- No mic? Tap any "Try saying" line on the dashboard, or type it instead.
+- No mic? Open **What can I say?** and tap a line, or use the keyboard button to type it.
 
 ## 🗣️ Try saying
 
@@ -54,7 +54,7 @@ Open **http://localhost:3000**. No keys and no `.env` are needed.
 | "Ruk jao" / "Chalu karo" / "Status batao" | Pause, resume, read back the last five actions |
 | "Namaste" (new shop) | Onboarding: "Apni dukaan ka naam aur apni bhasha boliye" |
 
-Every day at 9 pm IST (set by `SUMMARY_TIME`) Kaya speaks the day's summary. The **Play today's summary** button runs it now.
+Every day at 9 pm IST (set by `SUMMARY_TIME`) Kaya speaks the day's summary. **Play today's summary** in the ⋯ menu runs it now.
 
 ## ✨ Built for noisy shops and real speech
 
