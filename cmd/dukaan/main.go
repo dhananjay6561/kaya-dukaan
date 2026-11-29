@@ -80,7 +80,8 @@ func main() {
 	ag.OnChange = srv.Notify
 
 	if key := env("GROQ_API_KEY", ""); key != "" {
-		g := groq.New(key, env("GROQ_STT_MODEL", "whisper-large-v3-turbo"), env("GROQ_LLM_MODEL", "openai/gpt-oss-120b"))
+		models := append([]string{env("GROQ_LLM_MODEL", "openai/gpt-oss-120b")}, strings.Split(env("GROQ_LLM_FALLBACK", "openai/gpt-oss-20b,llama-3.3-70b-versatile"), ",")...)
+		g := groq.New(key, env("GROQ_STT_MODEL", "whisper-large-v3-turbo"), models...)
 		srv.Groq = g
 		ag.Parser = nlu.LLM{Client: g}
 		ag.Translate = g

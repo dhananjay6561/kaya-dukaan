@@ -16,15 +16,45 @@ import (
 
 const baseURL = "https://api.groq.com/openai/v1"
 
+// BaseURL can be pointed at a test server.
+var BaseURL = baseURL
+
+func (c *Client) base() string { return BaseURL }
+
 type Client struct {
-	key       string
-	sttModel  string
-	chatModel string
-	http      *http.Client
+	key        string
+	sttModel   string
+	chatModels []string
+	http       *http.Client
 }
 
-func New(key, sttModel, chatModel string) *Client {
-	return &Client{key: key, sttModel: sttModel, chatModel: chatModel, http: &http.Client{Timeout: 45 * time.Second}}
+// New takes the chat models in order of preference. When one is rate limited or down, the next one
+// answers, since each model has its own limits.
+func New(key, sttModel string, chatModels ...string) *Client {
+	var models []string
+	for _, m := range chatModels {
+		if m = strings.TrimSpace(m); m != "" {
+			models = append(models, m)
+		}
+	}
+	return &Client{key: key, sttModel: sttModel, chatModels: models, http: &http.Client{Timeout: 45 * time.Second}}
+}
+
+// StatusError is a non-2xx answer from Groq.
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("groq: %d %s", e.Code, e.Body) }
+
+// retryable reports whether another model might succeed where this one failed.
+func retryable(err error) bool {
+	var se *StatusError
+	if errors.As(err, &se) {
+		return se.Code == http.StatusTooManyRequests || se.Code >= 500 || se.Code == http.StatusNotFound || se.Code == http.StatusBadRequest
+	}
+	return err != nil
 }
 
 type Transcript struct {
@@ -62,7 +92,7 @@ func (c *Client) Transcribe(ctx context.Context, audio []byte, filename, lang, p
 	if err := w.Close(); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/audio/transcriptions", &body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base()+"/audio/transcriptions", &body)
 	if err != nil {
 		return nil, err
 	}
@@ -97,10 +127,28 @@ func (c *Client) Transcribe(ctx context.Context, audio []byte, filename, lang, p
 	return t, nil
 }
 
-// ChatJSON asks the chat model for a single JSON object.
+// ChatJSON asks for a single JSON object, falling through the model list on rate limits and outages.
 func (c *Client) ChatJSON(ctx context.Context, system, user string) (string, error) {
+	if len(c.chatModels) == 0 {
+		return "", errors.New("groq: no chat model configured")
+	}
+	var lastErr error
+	for _, model := range c.chatModels {
+		out, err := c.chatOnce(ctx, model, system, user)
+		if err == nil {
+			return out, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || !retryable(err) {
+			break
+		}
+	}
+	return "", lastErr
+}
+
+func (c *Client) chatOnce(ctx context.Context, model, system, user string) (string, error) {
 	payload := map[string]any{
-		"model":           c.chatModel,
+		"model":           model,
 		"temperature":     0,
 		"response_format": map[string]string{"type": "json_object"},
 		"messages": []map[string]string{
@@ -108,11 +156,11 @@ func (c *Client) ChatJSON(ctx context.Context, system, user string) (string, err
 			{"role": "user", "content": user},
 		},
 	}
-	if strings.HasPrefix(c.chatModel, "openai/gpt-oss") {
+	if strings.HasPrefix(model, "openai/gpt-oss") {
 		payload["reasoning_effort"] = "low"
 	}
 	raw, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/chat/completions", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base()+"/chat/completions", bytes.NewReader(raw))
 	if err != nil {
 		return "", err
 	}
@@ -127,8 +175,8 @@ func (c *Client) ChatJSON(ctx context.Context, system, user string) (string, err
 	if err := c.do(req, &out); err != nil {
 		return "", err
 	}
-	if len(out.Choices) == 0 {
-		return "", errors.New("groq: empty response")
+	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
+		return "", &StatusError{Code: http.StatusBadGateway, Body: "empty response"}
 	}
 	return out.Choices[0].Message.Content, nil
 }
@@ -146,7 +194,7 @@ func (c *Client) do(req *http.Request, out any) error {
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
-		return fmt.Errorf("groq %s: %d %s", req.URL.Path, resp.StatusCode, msg)
+		return &StatusError{Code: resp.StatusCode, Body: msg}
 	}
 	return json.Unmarshal(body, out)
 }

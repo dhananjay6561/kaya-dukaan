@@ -202,6 +202,7 @@ All optional. See [.env.example](.env.example).
 | `GROQ_API_KEY` | not set | Whisper speech to text and LLM understanding |
 | `GROQ_STT_MODEL` | `whisper-large-v3-turbo` | Speech model |
 | `GROQ_LLM_MODEL` | `openai/gpt-oss-120b` | Understanding model |
+| `GROQ_LLM_FALLBACK` | `openai/gpt-oss-20b,llama-3.3-70b-versatile` | Tried in order when the main model is rate limited or down |
 | `ELEVENLABS_API_KEY` | not set | Spoken replies and WhatsApp voice notes |
 | `ELEVENLABS_VOICE_ID` | a stock voice | Voice to use |
 | `ELEVENLABS_MODEL` | `eleven_v4` | Voice model; v3/v4 take the style tag |
