@@ -204,7 +204,9 @@ All optional. See [.env.example](.env.example).
 | `GROQ_LLM_MODEL` | `openai/gpt-oss-120b` | Understanding model |
 | `ELEVENLABS_API_KEY` | not set | Spoken replies and WhatsApp voice notes |
 | `ELEVENLABS_VOICE_ID` | a stock voice | Voice to use |
-| `ELEVENLABS_MODEL` | `eleven_flash_v2_5` | Multilingual, low-latency model |
+| `ELEVENLABS_MODEL` | `eleven_v4` | Voice model; v3/v4 take the style tag |
+| `ELEVENLABS_STYLE_TAG` | `[warm, friendly]` | How Kaya should sound |
+| `ELEVENLABS_WARM_EQ` | `true` | Soft EQ that tames sharp highs (ffmpeg) |
 | `WHATSAPP_ENABLED` | `false` | Link WhatsApp from the dashboard |
 | `WHATSAPP_OWNER_PHONE` | not set | Owner number that maps to the demo shop |
 | `DEMO_DISTRIBUTOR_PHONE` | not set | Real number that receives Gupta Traders' orders |
