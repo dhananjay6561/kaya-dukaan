@@ -1,0 +1,456 @@
+package wa
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"regexp"
+	"sync"
+	"testing"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types/events"
+)
+
+type fakeSession struct {
+	id int
+
+	mu           sync.Mutex
+	linked       bool
+	loggedIn     bool
+	connected    bool
+	phone        string
+	qr           chan whatsmeow.QRChannelItem
+	handlers     []whatsmeow.EventHandler
+	disconnected int
+	deleted      int
+	pairCalls    []pairCall
+	pairErr      error
+}
+
+type pairCall struct {
+	phone, browser string
+	clientType     whatsmeow.PairClientType
+}
+
+func (f *fakeSession) AddEventHandler(h whatsmeow.EventHandler) uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.handlers = append(f.handlers, h)
+	return uint32(len(f.handlers))
+}
+
+func (f *fakeSession) GetQRChannel(context.Context) (<-chan whatsmeow.QRChannelItem, error) {
+	return f.qr, nil
+}
+
+func (f *fakeSession) ConnectContext(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.connected = true
+	return nil
+}
+
+func (f *fakeSession) Disconnect() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.connected = false
+	f.disconnected++
+}
+
+func (f *fakeSession) IsConnected() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.connected
+}
+
+func (f *fakeSession) IsLoggedIn() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.loggedIn
+}
+
+func (f *fakeSession) PairPhone(_ context.Context, phone string, _ bool, ct whatsmeow.PairClientType, browser string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pairCalls = append(f.pairCalls, pairCall{phone: phone, browser: browser, clientType: ct})
+	if f.pairErr != nil {
+		return "", f.pairErr
+	}
+	return "ABCD-1234", nil
+}
+
+func (f *fakeSession) Linked() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.linked
+}
+
+func (f *fakeSession) OwnPhone() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.phone
+}
+
+func (f *fakeSession) DeleteDevice(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted++
+	f.linked = false
+	return nil
+}
+
+func (f *fakeSession) Raw() *whatsmeow.Client { return nil }
+
+// link marks the session as paired the way whatsmeow does after a successful scan or code.
+func (f *fakeSession) link(phone string) {
+	f.mu.Lock()
+	f.linked, f.loggedIn, f.phone = true, true, phone
+	f.mu.Unlock()
+}
+
+func (f *fakeSession) emit(evt any) {
+	f.mu.Lock()
+	hs := append([]whatsmeow.EventHandler(nil), f.handlers...)
+	f.mu.Unlock()
+	for _, h := range hs {
+		h(evt)
+	}
+}
+
+func (f *fakeSession) counts() (disconnected, deleted int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.disconnected, f.deleted
+}
+
+// rig hands out a new unlinked session every time the client asks for one.
+type rig struct {
+	t        *testing.T
+	mu       sync.Mutex
+	sessions []*fakeSession
+	next     func(n int) *fakeSession
+}
+
+func newRig(t *testing.T) (*rig, *Client) {
+	r := &rig{t: t}
+	c := newClient(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, func(context.Context) (session, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		n := len(r.sessions)
+		s := &fakeSession{id: n, qr: make(chan whatsmeow.QRChannelItem, 8)}
+		if r.next != nil {
+			if custom := r.next(n); custom != nil {
+				s = custom
+				s.id = n
+			}
+		}
+		r.sessions = append(r.sessions, s)
+		return s, nil
+	})
+	c.renewDelay = 10 * time.Millisecond
+	c.waitQR = time.Second
+	return r, c
+}
+
+func (r *rig) session(i int) *fakeSession {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i >= len(r.sessions) {
+		r.t.Fatalf("session %d was never created (have %d)", i, len(r.sessions))
+	}
+	return r.sessions[i]
+}
+
+func (r *rig) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.sessions)
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func settle() { time.Sleep(80 * time.Millisecond) }
+
+func mustStart(t *testing.T, c *Client) {
+	t.Helper()
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+}
+
+// The bug from the first real link: an expired session's leftover timeout fired after a newer
+// session had linked, restarted the client and deleted the fresh device, so the phone hung.
+func TestStaleTimeoutCannotUndoNewLink(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	old := r.session(0)
+
+	if err := c.Fresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fresh := r.session(1)
+	fresh.qr <- whatsmeow.QRChannelItem{Event: "code", Code: "2@fresh"}
+	waitFor(t, "fresh qr", func() bool { return c.Status().QR == "2@fresh" })
+
+	fresh.link("916386737246")
+	fresh.qr <- whatsmeow.QRChannelItem{Event: "success"}
+	waitFor(t, "linking", func() bool { return c.Status().State == "connecting" })
+
+	old.qr <- whatsmeow.QRChannelItem{Event: "timeout"}
+	settle()
+	fresh.emit(&events.Connected{})
+	settle()
+
+	if got := r.count(); got != 2 {
+		t.Fatalf("a stale timeout started a new session: %d sessions", got)
+	}
+	if !c.isCurrent(fresh) {
+		t.Fatal("the linked session is no longer current")
+	}
+	if d, del := fresh.counts(); d != 0 || del != 0 {
+		t.Fatalf("linked session was disconnected %d times and deleted %d times", d, del)
+	}
+	if st := c.Status(); st.State != "connected" || st.Phone != "916386737246" {
+		t.Fatalf("want connected as 916386737246, got %+v", st)
+	}
+}
+
+func TestStaleEventsFromOldSessionAreIgnored(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	old := r.session(0)
+	if err := c.Fresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	old.link("911111111111")
+	old.emit(&events.Connected{})
+	old.emit(&events.LoggedOut{})
+	settle()
+	if st := c.Status(); st.State != "qr" || st.Phone != "" {
+		t.Fatalf("old session changed the status: %+v", st)
+	}
+	if r.count() != 2 {
+		t.Fatalf("old session's logout started a new session: %d", r.count())
+	}
+}
+
+func TestStaleQRCodeIsIgnored(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	old := r.session(0)
+	if err := c.Fresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	old.qr <- whatsmeow.QRChannelItem{Event: "code", Code: "2@old"}
+	settle()
+	if c.Status().QR == "2@old" {
+		t.Fatal("a QR code from the replaced session was shown")
+	}
+}
+
+func TestTimeoutRefreshesQR(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	r.session(0).qr <- whatsmeow.QRChannelItem{Event: "timeout"}
+	waitFor(t, "a fresh session", func() bool { return r.count() == 2 })
+	waitFor(t, "qr state", func() bool { return c.Status().State == "qr" })
+	if d, del := r.session(0).counts(); d != 1 || del != 0 {
+		t.Fatalf("expired session: disconnected %d, deleted %d; want 1, 0", d, del)
+	}
+}
+
+func TestRefreshStopsAfterBudgetAndFreshResetsIt(t *testing.T) {
+	r, c := newRig(t)
+	c.maxRenews = 2
+	mustStart(t, c)
+	for i := 0; i < 2; i++ {
+		r.session(i).qr <- whatsmeow.QRChannelItem{Event: "timeout"}
+		waitFor(t, "refresh", func() bool { return r.count() == i+2 })
+	}
+	r.session(2).qr <- whatsmeow.QRChannelItem{Event: "timeout"}
+	settle()
+	if r.count() != 3 || c.Status().State != "qr_expired" {
+		t.Fatalf("refresh should stop after the budget: %d sessions, state %s", r.count(), c.Status().State)
+	}
+	if err := c.Fresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r.count() != 4 || c.Status().State != "qr" {
+		t.Fatalf("Fresh should start a new session: %d sessions, state %s", r.count(), c.Status().State)
+	}
+	r.session(3).qr <- whatsmeow.QRChannelItem{Event: "timeout"}
+	waitFor(t, "refresh after reset", func() bool { return r.count() == 5 })
+}
+
+func TestRestartKeepsLinkedDevice(t *testing.T) {
+	r, c := newRig(t)
+	r.next = func(n int) *fakeSession {
+		s := &fakeSession{qr: make(chan whatsmeow.QRChannelItem, 8)}
+		s.link("919541074747")
+		return s
+	}
+	mustStart(t, c)
+	s := r.session(0)
+	s.emit(&events.Connected{})
+	for _, f := range []func(context.Context) error{c.Repair, c.Fresh} {
+		if err := f(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r.count() != 1 {
+		t.Fatalf("restart replaced a linked device: %d sessions", r.count())
+	}
+	if d, del := s.counts(); d != 0 || del != 0 {
+		t.Fatalf("linked device disconnected %d, deleted %d", d, del)
+	}
+	if c.Status().State != "connected" {
+		t.Fatalf("want connected, got %s", c.Status().State)
+	}
+}
+
+func TestPairCodeStartsFreshSessionWhenExpired(t *testing.T) {
+	r, c := newRig(t)
+	c.maxRenews = 0
+	mustStart(t, c)
+	r.session(0).qr <- whatsmeow.QRChannelItem{Event: "timeout"}
+	waitFor(t, "expiry", func() bool { return c.Status().State == "qr_expired" })
+
+	code, err := c.PairCode(context.Background(), "+91 63867-37246")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != "ABCD-1234" {
+		t.Fatalf("code %q", code)
+	}
+	if len(r.session(0).pairCalls) != 0 {
+		t.Fatal("asked the expired session for a code")
+	}
+	calls := r.session(1).pairCalls
+	if len(calls) != 1 {
+		t.Fatalf("want one code request on the fresh session, got %d", len(calls))
+	}
+	if calls[0].phone != "916386737246" || calls[0].browser != LinkBrowser || calls[0].clientType != whatsmeow.PairClientChrome {
+		t.Fatalf("bad code request: %+v", calls[0])
+	}
+}
+
+func TestPairCodeUsesWaitingSession(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	if _, err := c.PairCode(context.Background(), "916386737246"); err != nil {
+		t.Fatal(err)
+	}
+	if r.count() != 1 || len(r.session(0).pairCalls) != 1 {
+		t.Fatalf("a waiting session should be used as is: %d sessions", r.count())
+	}
+}
+
+func TestPairCodeRefusesWhenLinked(t *testing.T) {
+	r, c := newRig(t)
+	r.next = func(int) *fakeSession {
+		s := &fakeSession{qr: make(chan whatsmeow.QRChannelItem, 8)}
+		s.link("919541074747")
+		return s
+	}
+	mustStart(t, c)
+	r.session(0).emit(&events.Connected{})
+	if _, err := c.PairCode(context.Background(), "916386737246"); !errors.Is(err, ErrAlreadyLinked) {
+		t.Fatalf("want ErrAlreadyLinked, got %v", err)
+	}
+}
+
+func TestPairCodeRejectsShortNumber(t *testing.T) {
+	_, c := newRig(t)
+	mustStart(t, c)
+	if _, err := c.PairCode(context.Background(), "63867"); err == nil {
+		t.Fatal("a number without country code was accepted")
+	}
+}
+
+func TestPairCodePassesServerError(t *testing.T) {
+	r, c := newRig(t)
+	r.next = func(int) *fakeSession {
+		return &fakeSession{qr: make(chan whatsmeow.QRChannelItem, 8), pairErr: errors.New("info query returned status 400: bad-request")}
+	}
+	mustStart(t, c)
+	if _, err := c.PairCode(context.Background(), "916386737246"); err == nil {
+		t.Fatal("a WhatsApp error was swallowed")
+	}
+}
+
+func TestLinkBrowserFormat(t *testing.T) {
+	ok := regexp.MustCompile(`^(Chrome|Firefox|Safari|Edge|Opera) \((Linux|Windows|Mac OS|Ubuntu|ChromeOS)\)$`)
+	if !ok.MatchString(LinkBrowser) {
+		t.Fatalf("WhatsApp rejects link codes unless the name reads \"Browser (OS)\"; got %q", LinkBrowser)
+	}
+}
+
+func TestLoggedOutDeletesDeviceAndShowsNewQR(t *testing.T) {
+	r, c := newRig(t)
+	r.next = func(n int) *fakeSession {
+		s := &fakeSession{qr: make(chan whatsmeow.QRChannelItem, 8)}
+		if n == 0 {
+			s.link("916386737246")
+		}
+		return s
+	}
+	mustStart(t, c)
+	linked := r.session(0)
+	linked.emit(&events.Connected{})
+	linked.emit(&events.LoggedOut{})
+	waitFor(t, "a new linking session", func() bool { return r.count() == 2 && c.Status().State == "qr" })
+	if _, del := linked.counts(); del != 1 {
+		t.Fatalf("logged-out device deleted %d times, want 1", del)
+	}
+	if c.Status().Phone == "" {
+		return
+	}
+}
+
+func TestConcurrentRefreshesStartOneSessionEach(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = c.Fresh(context.Background())
+			_, _ = c.PairCode(context.Background(), "916386737246")
+		}()
+	}
+	wg.Wait()
+	cur := c.current()
+	if cur == nil || c.Status().State != "qr" {
+		t.Fatalf("want a waiting session, got state %s", c.Status().State)
+	}
+	for i := 0; i < r.count(); i++ {
+		s := r.session(i)
+		if s == cur {
+			continue
+		}
+		if d, _ := s.counts(); d == 0 {
+			t.Fatalf("replaced session %d was left connected", i)
+		}
+	}
+}
+
+func TestNormalizePhone(t *testing.T) {
+	for in, want := range map[string]string{"+91 63867 37246": "916386737246", "91-9541-074747": "919541074747", "916386737246": "916386737246"} {
+		if got := NormalizePhone(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+}
