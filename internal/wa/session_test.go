@@ -28,6 +28,7 @@ type fakeSession struct {
 	deleted      int
 	pairCalls    []pairCall
 	pairErr      error
+	qrErr        error
 }
 
 type pairCall struct {
@@ -43,6 +44,9 @@ func (f *fakeSession) AddEventHandler(h whatsmeow.EventHandler) uint32 {
 }
 
 func (f *fakeSession) GetQRChannel(context.Context) (<-chan whatsmeow.QRChannelItem, error) {
+	if f.qrErr != nil {
+		return nil, f.qrErr
+	}
 	return f.qr, nil
 }
 
@@ -414,8 +418,8 @@ func TestLoggedOutDeletesDeviceAndShowsNewQR(t *testing.T) {
 	if _, del := linked.counts(); del != 1 {
 		t.Fatalf("logged-out device deleted %d times, want 1", del)
 	}
-	if c.Status().Phone == "" {
-		return
+	if c.Status().Phone != "" {
+		t.Fatalf("status still shows the logged-out phone: %+v", c.Status())
 	}
 }
 
@@ -452,5 +456,99 @@ func TestNormalizePhone(t *testing.T) {
 		if got := NormalizePhone(in); got != want {
 			t.Errorf("%q: got %q want %q", in, got, want)
 		}
+	}
+}
+
+func TestPairCodeRefusesWhileLinkedDeviceReconnects(t *testing.T) {
+	r, c := newRig(t)
+	r.next = func(int) *fakeSession {
+		s := &fakeSession{qr: make(chan whatsmeow.QRChannelItem, 8)}
+		s.link("919541074747")
+		return s
+	}
+	mustStart(t, c)
+	if c.Status().State != "connecting" {
+		t.Fatalf("want connecting before the first Connected event, got %s", c.Status().State)
+	}
+	if _, err := c.PairCode(context.Background(), "916386737246"); !errors.Is(err, ErrAlreadyLinked) {
+		t.Fatalf("want ErrAlreadyLinked, got %v", err)
+	}
+	if r.count() != 1 {
+		t.Fatalf("a reconnecting linked device was replaced: %d sessions", r.count())
+	}
+}
+
+func TestSessionErrorsSurface(t *testing.T) {
+	_, c := newRig(t)
+	c.newSession = func(context.Context) (session, error) { return nil, errors.New("database is down") }
+	if err := c.Start(context.Background()); err == nil {
+		t.Fatal("Start hid a session error")
+	}
+	if _, err := c.PairCode(context.Background(), "916386737246"); err == nil {
+		t.Fatal("PairCode hid a session error")
+	}
+	if c.current() != nil {
+		t.Fatal("a failed start left a session behind")
+	}
+}
+
+func TestQRChannelErrorSurfaces(t *testing.T) {
+	r, c := newRig(t)
+	r.next = func(int) *fakeSession { return &fakeSession{qrErr: errors.New("websocket closed")} }
+	if err := c.Start(context.Background()); err == nil {
+		t.Fatal("a QR channel error was swallowed")
+	}
+}
+
+func TestDisconnectThenReconnect(t *testing.T) {
+	r, c := newRig(t)
+	r.next = func(int) *fakeSession {
+		s := &fakeSession{qr: make(chan whatsmeow.QRChannelItem, 8)}
+		s.link("919541074747")
+		return s
+	}
+	mustStart(t, c)
+	s := r.session(0)
+	s.emit(&events.Connected{})
+	s.emit(&events.Disconnected{})
+	if c.Status().State != "connecting" {
+		t.Fatalf("want connecting after a drop, got %s", c.Status().State)
+	}
+	s.emit(&events.Connected{})
+	if st := c.Status(); st.State != "connected" || st.Phone != "919541074747" {
+		t.Fatalf("want connected again, got %+v", st)
+	}
+	if r.count() != 1 {
+		t.Fatal("a network drop replaced the linked session")
+	}
+}
+
+func TestConnectedOnUnlinkedSessionIgnored(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	r.session(0).emit(&events.Connected{})
+	if c.Status().State != "qr" {
+		t.Fatalf("an unlinked session must stay in qr, got %s", c.Status().State)
+	}
+}
+
+func TestQRCodesRotateWhileWaiting(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	for _, code := range []string{"2@a", "2@b", "2@c"} {
+		r.session(0).qr <- whatsmeow.QRChannelItem{Event: "code", Code: code}
+		want := code
+		waitFor(t, "qr "+code, func() bool { return c.Status().QR == want })
+	}
+}
+
+func TestPairingErrorEventKeepsWaiting(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	r.session(0).qr <- whatsmeow.QRChannelItem{Event: "err-unexpected-state", Error: errors.New("unexpected")}
+	r.session(0).qr <- whatsmeow.QRChannelItem{Event: "code", Code: "2@after"}
+	waitFor(t, "next qr after an error", func() bool { return c.Status().QR == "2@after" })
+	if r.count() != 1 {
+		t.Fatal("a pairing error event restarted the session")
 	}
 }

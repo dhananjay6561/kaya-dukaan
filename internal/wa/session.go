@@ -235,6 +235,9 @@ func (c *Client) PairCode(ctx context.Context, phone string) (string, error) {
 	if len(phone) < 10 {
 		return "", fmt.Errorf("phone number needs the country code, like 919812345678")
 	}
+	if cur := c.current(); cur != nil && cur.Linked() {
+		return "", ErrAlreadyLinked
+	}
 	switch c.Status().State {
 	case "connected":
 		return "", ErrAlreadyLinked
@@ -311,7 +314,9 @@ func (c *Client) onEvent(ctx context.Context, s session, evt any) {
 		c.mu.Unlock()
 		c.log.Info("whatsapp connected", "phone", s.OwnPhone())
 	case *events.LoggedOut:
-		c.setState("logged_out", "")
+		c.mu.Lock()
+		c.state, c.qr, c.me = "logged_out", "", ""
+		c.mu.Unlock()
 		go c.relink(s)
 	case *events.Disconnected:
 		if c.Status().State == "connected" {
