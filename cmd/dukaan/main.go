@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -88,7 +89,7 @@ func main() {
 	if srv.WAWant {
 		owner := digits(env("WHATSAPP_OWNER_PHONE", ""))
 		client, err := wa.New(ctx, dbURL, log, func(ctx context.Context, in wa.Incoming) (*wa.Outgoing, error) {
-			return handleWhatsApp(ctx, srv, ag, st, demo.ID, owner, in)
+			return handleWhatsApp(ctx, srv, ag, st, owner, in)
 		})
 		if err != nil {
 			log.Error("whatsapp disabled", "err", err)
@@ -136,16 +137,20 @@ func applyDemoPhones(ctx context.Context, st *store.Store, demoID int64, log *sl
 	}
 }
 
-func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, demoID int64, owner string, in wa.Incoming) (*wa.Outgoing, error) {
+func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, owner string, in wa.Incoming) (*wa.Outgoing, error) {
 	shop, err := st.ShopByPhone(ctx, in.Phone)
 	if err != nil {
 		return nil, err
 	}
 	if shop == nil && owner != "" && in.Phone == owner {
-		if err := st.AttachPhone(ctx, demoID, owner); err != nil {
+		demo, err := st.DemoShop(ctx)
+		if err != nil || demo == nil {
+			return nil, fmt.Errorf("demo shop: %w", err)
+		}
+		if err := st.AttachPhone(ctx, demo.ID, owner); err != nil {
 			return nil, err
 		}
-		shop, err = st.Shop(ctx, demoID)
+		shop = demo
 	} else if shop == nil {
 		shop, err = st.CreateShop(ctx, in.Phone)
 	}
