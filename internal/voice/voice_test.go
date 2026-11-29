@@ -1,0 +1,57 @@
+package voice
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func TestTagOnlyForModelsThatReadTags(t *testing.T) {
+	v4 := NewElevenLabs("k", "v", DefaultOptions())
+	if got := v4.body("नमस्ते")["text"]; got != "[warm, friendly] नमस्ते" {
+		t.Fatalf("v4 text: %q", got)
+	}
+	o := DefaultOptions()
+	o.Model = "eleven_flash_v2_5"
+	flash := NewElevenLabs("k", "v", o)
+	if got := flash.body("नमस्ते")["text"]; got != "नमस्ते" {
+		t.Fatalf("a model without tag support would read the tag aloud: %q", got)
+	}
+	if _, ok := flash.body("x")["voice_settings"].(map[string]any)["style"]; !ok {
+		t.Fatal("non-tag models should get the style setting")
+	}
+	if _, ok := v4.body("x")["voice_settings"].(map[string]any)["style"]; ok {
+		t.Fatal("tag models take direction from the tag, not style")
+	}
+}
+
+func TestDefaultsAreSoft(t *testing.T) {
+	o := DefaultOptions()
+	if o.SpeakerBoost {
+		t.Fatal("speaker boost sharpens the clone; keep it off by default")
+	}
+	if o.Similarity > 0.7 {
+		t.Fatalf("high similarity copies the clone's harshness: %v", o.Similarity)
+	}
+	if !o.Warm {
+		t.Fatal("the soft EQ should be on by default")
+	}
+}
+
+func TestWarmFilterRuns(t *testing.T) {
+	if !FFmpegAvailable() {
+		t.Skip("ffmpeg not installed")
+	}
+	ctx := context.Background()
+	tone, _, err := ToVoiceNote(ctx, sineMP3(t))
+	if err != nil || len(tone) == 0 {
+		t.Fatalf("voice note: %v", err)
+	}
+	soft, err := warm(ctx, sineMP3(t))
+	if err != nil || len(soft) < 100 {
+		t.Fatalf("warm filter failed: %v", err)
+	}
+	if !strings.HasPrefix(string(soft[:3]), "ID3") && soft[0] != 0xFF {
+		t.Fatal("warm output is not mp3")
+	}
+}
