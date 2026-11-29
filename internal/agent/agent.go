@@ -57,6 +57,7 @@ type Reply struct {
 	Options []string    `json:"options,omitempty"`
 	Intent  *nlu.Intent `json:"intent,omitempty"`
 	Saved   bool        `json:"saved"`
+	Free    bool        `json:"-"`
 }
 
 type shopData struct {
@@ -223,7 +224,7 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 		hint = shop.Lang
 	}
 	intent := a.parse(ctx, text, hint, pc)
-	if detected := nlu.DetectLang(text); detected != "" {
+	if detected := nlu.DetectLang(text); detected != "" && (intent.Engine != "groq-llm" || intent.Lang == "") {
 		intent.Lang = detected
 	}
 	if intent.Lang == "" {
@@ -283,6 +284,8 @@ func (t *turn) dispatch(ctx context.Context) (*Reply, error) {
 		return t.balance(ctx)
 	case nlu.Reorder:
 		return t.reorder(ctx)
+	case nlu.Stock:
+		return t.stock(ctx)
 	case nlu.Summary:
 		return t.summary(ctx)
 	case nlu.Dues:
@@ -304,8 +307,14 @@ func (t *turn) dispatch(ctx context.Context) (*Reply, error) {
 	case nlu.Status:
 		return t.status(ctx)
 	case nlu.Greeting:
+		if r := t.freeReply("greeting"); r != nil {
+			return r, nil
+		}
 		return t.say(lGreeting).with("greeting", nil), nil
 	case nlu.Help:
+		if r := t.freeReply("help"); r != nil {
+			return r, nil
+		}
 		return t.say(lHelp).with("help", nil), nil
 	case nlu.Yes, nlu.No:
 		return t.say(lWhatFor), nil
@@ -319,7 +328,24 @@ func (t *turn) dispatch(ctx context.Context) (*Reply, error) {
 			return t.say(lChooseKind.f(call, rupees(in.Amount))).with("ask", nil, "Udhaar", "Jama"), nil
 		}
 	}
+	if r := t.freeReply("unknown"); r != nil {
+		return r, nil
+	}
 	return t.say(lUnknown).with("unknown", nil), nil
+}
+
+// freeReply uses the LLM's own short answer for greetings, help and off-script messages, so the
+// owner gets a natural reply in their language instead of a fixed line. It never writes anything.
+func (t *turn) freeReply(card string) *Reply {
+	text := strings.TrimSpace(t.intent.Reply)
+	if text == "" || len([]rune(text)) > 400 {
+		return nil
+	}
+	speak := strings.TrimSpace(t.intent.ReplySpeak)
+	if speak == "" {
+		speak = text
+	}
+	return (&Reply{Text: text, Speak: speak, Lang: t.lang, Free: true}).with(card, nil)
 }
 
 type pendingEntry struct {
@@ -354,6 +380,14 @@ var honorificRe = regexp.MustCompile(`(?i)\b(ji|bhaiya|bhai|didi|aunty|uncle|akk
 
 // findCustomer matches what was said against the khata. call is how the owner refers to them.
 func (t *turn) findCustomer(said string) (cust *store.Customer, call string, ties []nlu.Match, newName string) {
+	if known := strings.TrimSpace(t.intent.Known); known != "" {
+		for i := range t.data.customers {
+			if strings.EqualFold(t.data.customers[i].Name, known) {
+				c := &t.data.customers[i]
+				return c, callFromSaid(c, said), nil, ""
+			}
+		}
+	}
 	cands := t.data.customerCands()
 	matches := nlu.FindNames(nlu.Tokens(said), cands)
 	if len(matches) == 0 && said != t.text {
@@ -368,6 +402,17 @@ func (t *turn) findCustomer(said string) (cust *store.Customer, call string, tie
 		return nil, "", ties, ""
 	}
 	return nil, "", nil, cleanName(said)
+}
+
+// callFromSaid keeps how the owner said the name ("Sharma ji") when it is one of the customer's names.
+func callFromSaid(c *store.Customer, said string) string {
+	if m := nlu.FindNames(nlu.Tokens(said), []nlu.Candidate{{ID: c.ID, Name: c.Name, Aliases: c.Aliases}}); len(m) > 0 {
+		return callName(c.Name, m[0].Phrase)
+	}
+	if said != "" && honorificRe.MatchString(said) {
+		return titleCase(said)
+	}
+	return c.Name
 }
 
 func callName(name, phrase string) string {
@@ -589,6 +634,49 @@ func (t *turn) reorder(ctx context.Context) (*Reply, error) {
 		}
 	}
 	return t.say(lLowStock.f(strings.Join(names, ", "), strings.Join(dists, ", "))).with("order_confirm", valid, "Haan, bhej do", "Nahi"), nil
+}
+
+// stock answers "aate ki kitni bori bachi hai?" and offers to reorder when it is low.
+func (t *turn) stock(ctx context.Context) (*Reply, error) {
+	if t.intent.Product == "" {
+		return t.reorder(ctx)
+	}
+	prod := t.findProduct(t.intent.Product)
+	if prod == nil {
+		return t.say(lWhichProduct).with("ask", nil), nil
+	}
+	data := map[string]any{"product": prod.Name, "stock": prod.Stock, "unit": prod.Unit, "reorder_level": prod.ReorderLevel}
+	if prod.Stock > prod.ReorderLevel {
+		return t.say(lStockLeft.f(prod.Name, prod.Stock, prod.Unit)).with("stock", data), nil
+	}
+	o := t.orderFor(prod, 0, "")
+	if o.DistributorID == 0 {
+		return t.say(lStockLeft.f(prod.Name, prod.Stock, prod.Unit)).with("stock", data), nil
+	}
+	if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_order", pendingEntry{Orders: []pendingOrder{o}, Said: t.text}); err != nil {
+		return nil, err
+	}
+	return t.say(lStockLowAsk.f(prod.Name, prod.Stock, prod.Unit, o.Distributor, o.Qty, o.Unit)).with("order_confirm", []pendingOrder{o}, "Haan, bhej do", "Nahi"), nil
+}
+
+func (t *turn) findProduct(said string) *store.Product {
+	cands := make([]nlu.Candidate, len(t.data.products))
+	for i, p := range t.data.products {
+		cands[i] = nlu.Candidate{ID: p.ID, Name: p.Name, Aliases: p.Aliases}
+	}
+	m := nlu.FindNames(nlu.Tokens(said), cands)
+	if len(m) == 0 && said != t.text {
+		m = nlu.FindNames(nlu.Tokens(t.text), cands)
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	for i := range t.data.products {
+		if t.data.products[i].ID == m[0].ID {
+			return &t.data.products[i]
+		}
+	}
+	return nil
 }
 
 func (t *turn) orderFor(p *store.Product, qty int, unit string) pendingOrder {
@@ -997,6 +1085,13 @@ var rupeeRe = regexp.MustCompile(`₹\s?([\d,]+)`)
 
 // finish fills in the spoken form and translates replies for languages without a written template.
 func (a *Agent) finish(ctx context.Context, r *Reply) {
+	if r.Free {
+		if r.Lang == "hi" || r.Lang == "" {
+			r.Lang = "hi"
+			r.Speak = spellNumbersHindi(strings.ReplaceAll(r.Speak, "₹", ""))
+		}
+		return
+	}
 	switch r.Lang {
 	case "hi", "":
 		r.Lang = "hi"
