@@ -69,6 +69,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/shops/{id}/say", s.say)
 	mux.HandleFunc("POST /api/shops/{id}/summary", s.summary)
 	mux.HandleFunc("POST /api/shops/{id}/reset", s.reset)
+	mux.HandleFunc("POST /api/shops/{id}/lang", s.setLang)
 	mux.HandleFunc("GET /api/audio/{id}", s.audio)
 	mux.HandleFunc("POST /api/tts", s.tts)
 	mux.HandleFunc("GET /api/events", s.events)
@@ -562,4 +563,35 @@ func (s *Server) pairCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"code": code})
+}
+
+var shopLangs = map[string]bool{"hi": true, "en": true, "kn": true, "ta": true}
+
+// setLang saves the language the owner picked; Kaya replies in it when a message carries no language of its own.
+func (s *Server) setLang(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.shopID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Lang string `json:"lang"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	lang := strings.ToLower(body.Lang)
+	if i := strings.Index(lang, "-"); i > 0 {
+		lang = lang[:i]
+	}
+	if !shopLangs[lang] {
+		fail(w, http.StatusBadRequest, "bad_lang", "language must be hi, en, kn or ta")
+		return
+	}
+	if err := s.Store.SetLang(r.Context(), id, lang); err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
+	s.Notify(id)
+	writeJSON(w, http.StatusOK, map[string]string{"lang": lang})
 }

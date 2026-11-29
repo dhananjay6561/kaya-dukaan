@@ -381,3 +381,12 @@ func TestQRImage(t *testing.T) {
 		t.Fatalf("a QR must never be cached, got %q", cc)
 	}
 }
+
+func TestSetLangRejectsUnknownLanguages(t *testing.T) {
+	_, ts := newTestServer(t, nil)
+	for _, body := range []string{`{"lang":"fr"}`, `{"lang":""}`, `{"lang":"<script>"}`, `{`} {
+		if status, _ := postJSON(t, ts.URL+"/api/shops/1/lang", body); status != 400 {
+			t.Errorf("%s: status %d, want 400", body, status)
+		}
+	}
+}
