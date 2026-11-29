@@ -118,12 +118,18 @@ func (c *Client) pair(ctx context.Context, cli *whatsmeow.Client) error {
 	c.setState("qr", "")
 	go func() {
 		for item := range ch {
+			if !c.isCurrent(cli) {
+				return
+			}
 			switch item.Event {
 			case "code":
 				c.setState("qr", item.Code)
 			case "success":
-				c.setState("connecting", "")
+				c.mu.Lock()
+				c.state, c.qr, c.renews = "connecting", "", 0
+				c.mu.Unlock()
 				c.log.Info("whatsapp linked")
+				return
 			case "timeout":
 				c.setState("qr_expired", "")
 				c.mu.Lock()
@@ -133,6 +139,9 @@ func (c *Client) pair(ctx context.Context, cli *whatsmeow.Client) error {
 				if again {
 					go func() {
 						time.Sleep(2 * time.Second)
+						if !c.isCurrent(cli) || c.Status().State != "qr_expired" {
+							return
+						}
 						if err := c.Repair(context.Background()); err != nil {
 							c.log.Warn("whatsapp qr refresh failed", "err", err)
 						}
@@ -146,6 +155,12 @@ func (c *Client) pair(ctx context.Context, cli *whatsmeow.Client) error {
 		}
 	}()
 	return nil
+}
+
+func (c *Client) isCurrent(cli *whatsmeow.Client) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.cli == cli
 }
 
 // PairCode links by phone number instead of QR: WhatsApp on that phone asks for this 8-character code
@@ -187,10 +202,10 @@ func (c *Client) Fresh(ctx context.Context) error {
 
 func (c *Client) restart(ctx context.Context, old *whatsmeow.Client) error {
 	if old != nil {
-		old.Disconnect()
-		if old.Store.ID != nil && c.state != "connected" {
-			_ = old.Store.Delete(ctx)
+		if old.Store.ID != nil && old.IsLoggedIn() {
+			return nil
 		}
+		old.Disconnect()
 	}
 	return c.Start(ctx)
 }
@@ -199,6 +214,10 @@ func (c *Client) onEvent(ctx context.Context, evt any) {
 	switch e := evt.(type) {
 	case *events.Connected:
 		c.mu.Lock()
+		if c.cli == nil || c.cli.Store.ID == nil {
+			c.mu.Unlock()
+			return
+		}
 		c.state, c.qr, c.renews = "connected", "", 0
 		if c.cli != nil && c.cli.Store.ID != nil {
 			c.me = c.cli.Store.ID.User
@@ -208,7 +227,16 @@ func (c *Client) onEvent(ctx context.Context, evt any) {
 	case *events.LoggedOut:
 		c.setState("logged_out", "")
 		go func() {
-			if err := c.Repair(context.Background()); err != nil {
+			c.mu.Lock()
+			old := c.cli
+			c.mu.Unlock()
+			if old != nil {
+				old.Disconnect()
+				if old.Store.ID != nil {
+					_ = old.Store.Delete(context.Background())
+				}
+			}
+			if err := c.Start(context.Background()); err != nil {
 				c.log.Warn("whatsapp re-pair failed", "err", err)
 			}
 		}()
