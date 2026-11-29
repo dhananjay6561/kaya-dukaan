@@ -2,3 +2,4 @@
 /dukaan
 *.ogg
 .DS_Store
+.claude/
