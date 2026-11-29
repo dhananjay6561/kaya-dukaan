@@ -143,6 +143,25 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 
 	products := FindNames(toks, c.Products)
 	orderWords := anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "reorder", "bhej", "bhejo")
+	if len(products) > 0 && named == nil {
+		in2 := anyOf(canon, "aa gaya", "aa gayi", "aa gaye", "aa gai", "aa gae", "aaya", "aayi", "aaye", "aai", "mil gaya", "mil gayi", "mil gai", "received", "arrived", "delivered", "aa chuka", "aa chuki", "jod do", "add karo", "came")
+		out := anyOf(canon, "bik gaya", "bik gayi", "bik gaye", "bik gai", "bik gae", "bika", "biki", "beche", "becha", "bech diya", "sold", "kharab", "tut gaya", "toot gaya", "waste", "use ho gaya", "nikal gaya")
+		if (in2 || out) && !anyOf(canon, "order", "mangva", "mangwa", "bhej", "bhejo") {
+			in.Type, in.Confidence, in.Product = StockIn, 0.9, products[0].Name
+			if out {
+				in.Type = StockOut
+			}
+			for _, n := range Numbers(toks) {
+				if n.End < len(toks) && (unitWords[Canon(toks[n.End])] || n.End == products[0].Start) {
+					in.Qty = int(n.Int())
+					if unitWords[Canon(toks[n.End])] {
+						in.Unit = toks[n.End]
+					}
+				}
+			}
+			return in, nil
+		}
+	}
 	stockWords := anyOf(canon, "kitna", "kitni", "kitne", "bacha", "bachi", "bache", "left", "how much", "how many", "stock")
 	if !orderWords && stockWords && named == nil && (len(products) > 0 || has(canon, "stock")) {
 		in.Type, in.Confidence = Stock, 0.9

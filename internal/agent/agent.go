@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
@@ -27,6 +28,14 @@ type Sender interface {
 }
 
 type Agent struct {
+	// RateLimit caps messages per shop per RateWindow, so nobody can flood Kaya or run up the
+	// model bill. Zero means the defaults below.
+	RateLimit  int
+	RateWindow time.Duration
+
+	rmu  sync.Mutex
+	hits map[int64][]time.Time
+
 	Store     *store.Store
 	Parser    nlu.Parser
 	Fallback  nlu.Parser
@@ -126,6 +135,34 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 	return r, nil
 }
 
+// allow records one message for the shop and reports whether it is within the rate limit.
+func (a *Agent) allow(shopID int64, now time.Time) bool {
+	limit, window := a.RateLimit, a.RateWindow
+	if limit <= 0 {
+		limit = 20
+	}
+	if window <= 0 {
+		window = time.Minute
+	}
+	a.rmu.Lock()
+	defer a.rmu.Unlock()
+	if a.hits == nil {
+		a.hits = map[int64][]time.Time{}
+	}
+	kept := a.hits[shopID][:0]
+	for _, t := range a.hits[shopID] {
+		if now.Sub(t) < window {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= limit {
+		a.hits[shopID] = kept
+		return false
+	}
+	a.hits[shopID] = append(kept, now)
+	return true
+}
+
 func (a *Agent) changed(shopID int64) {
 	if a.OnChange != nil {
 		a.OnChange(shopID)
@@ -196,6 +233,14 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 	if text == "" || (in.STTConfidence >= 0 && in.STTConfidence < minHeard) {
 		return say(lUnclear, replyLang(lang, text)).with("unclear", map[string]any{"heard": text}), nil
 	}
+	if !a.allow(shop.ID, time.Now()) {
+		return say(lSlowDown, replyLang(lang, text)).with("limited", nil), nil
+	}
+	text, fits := nlu.CleanInput(text)
+	if !fits {
+		return say(lTooLong, replyLang(lang, text)).with("too_long", nil), nil
+	}
+	in.Text = text
 	pending, err := a.Store.GetPending(ctx, shop.ID)
 	if err != nil {
 		return nil, err
@@ -286,6 +331,8 @@ func (t *turn) dispatch(ctx context.Context) (*Reply, error) {
 		return t.reorder(ctx)
 	case nlu.Stock:
 		return t.stock(ctx)
+	case nlu.StockIn, nlu.StockOut:
+		return t.moveStock(ctx)
 	case nlu.Summary:
 		return t.summary(ctx)
 	case nlu.Dues:
@@ -657,6 +704,58 @@ func (t *turn) stock(ctx context.Context) (*Reply, error) {
 		return nil, err
 	}
 	return t.say(lStockLowAsk.f(prod.Name, prod.Stock, prod.Unit, o.Distributor, o.Qty, o.Unit)).with("order_confirm", []pendingOrder{o}, "Haan, bhej do", "Nahi"), nil
+}
+
+// moveStock handles "aate ki 10 bori aa gayi" and "2 bori cheeni bik gayi". It reads the new count
+// back and offers a reorder when a sale takes the product to its reorder level.
+func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
+	in := t.intent
+	prod := t.findProduct(in.Product)
+	if prod == nil {
+		return t.say(lWhichProduct).with("ask", nil), nil
+	}
+	if in.Qty <= 0 {
+		return t.say(lAskQty.f(prod.Name, prod.Unit)).with("ask", nil), nil
+	}
+	if in.Confidence > 0 && in.Confidence < minSure {
+		return t.say(lNotSure).with("unsure", nil), nil
+	}
+	delta := in.Qty
+	if in.Type == nlu.StockOut {
+		delta = -in.Qty
+	}
+	moveID, now, err := t.a.Store.MoveStock(ctx, t.shop.ID, prod.ID, delta, t.text)
+	if err != nil {
+		return nil, err
+	}
+	verb := "aaya"
+	if delta < 0 {
+		verb = "gaya"
+	}
+	summary := fmt.Sprintf("Stock: %+d %s %s (%s)", delta, prod.Unit, prod.Name, verb)
+	if err := t.a.Store.RecordAction(ctx, t.shop.ID, "stock", summary, "stock_moves", moveID); err != nil {
+		return nil, err
+	}
+	data := map[string]any{"product": prod.Name, "stock": now, "unit": prod.Unit, "reorder_level": prod.ReorderLevel, "delta": delta}
+	var l line
+	if delta > 0 {
+		l = lStockAdded.f(prod.Name, in.Qty, prod.Unit, now, prod.Unit)
+	} else {
+		l = lStockRemoved.f(prod.Name, in.Qty, prod.Unit, now, prod.Unit)
+	}
+	opts := []string{"Galat hai, hata do"}
+	if delta < 0 && now <= prod.ReorderLevel {
+		if o := t.orderFor(prod, 0, ""); o.DistributorID != 0 {
+			if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_order", pendingEntry{Orders: []pendingOrder{o}, Said: t.text}); err != nil {
+				return nil, err
+			}
+			l = l.join(lStockNowLow.f(o.Distributor, o.Qty, o.Unit))
+			opts = []string{"Haan, bhej do", "Nahi"}
+		}
+	}
+	r := t.say(l)
+	r.Saved = true
+	return r.with("stock", data, opts...), nil
 }
 
 func (t *turn) findProduct(said string) *store.Product {

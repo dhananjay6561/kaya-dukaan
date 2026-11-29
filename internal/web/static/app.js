@@ -407,7 +407,7 @@ function cardHTML(card) {
     case "status":
       return d && d.length ? `<div class="rc"><ul>${d.map((a) => `<li><span style="${a.undone_at ? "text-decoration:line-through" : ""}">${esc(a.summary)}</span><span class="muted">${ago(a.created_at)}</span></li>`).join("")}</ul></div>` : "";
     case "stock":
-      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}</span><span class="amt">${d.stock} ${esc(d.unit)}</span></div><div class="said">reorder below ${d.reorder_level} ${esc(d.unit)}</div></div>` : "";
+      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}${d.delta ? ` · ${d.delta > 0 ? "+" : ""}${d.delta} ${esc(d.unit)}` : ""}</span><span class="amt ${d.stock <= d.reorder_level ? "credit" : ""}">${d.stock} ${esc(d.unit)}</span></div><div class="said">reorder at ${d.reorder_level} ${esc(d.unit)} or less</div></div>` : "";
     case "unclear":
       return d && d.heard ? `<div class="rc"><span class="lbl">Heard (not saved)</span><div class="said">“${esc(d.heard)}”</div></div>` : "";
   }
@@ -492,7 +492,7 @@ function showTab(tab) {
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== "panel-" + tab));
 }
 
-const tabFor = { entry: "khata", balance: "khata", undo: "ledger", order_confirm: "stock", order_placed: "stock", stock: "stock", reminders: "khata", summary: "khata", dues: "khata" };
+const tabFor = { stock: "stock", entry: "khata", balance: "khata", undo: "ledger", order_confirm: "stock", order_placed: "stock", stock: "stock", reminders: "khata", summary: "khata", dues: "khata" };
 
 async function handleResult(res) {
   const r = res.reply;

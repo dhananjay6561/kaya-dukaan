@@ -43,6 +43,12 @@ var (
 	lLowStock     = line{"%s kam hai. %s ko order bhejun?", "%s कम है। %s को ऑर्डर भेजूँ?", "%s is running low. Send the order to %s?"}
 	lStockLeft    = line{"%s: %d %s bacha hai.", "%s: %d %s बचा है।", "%s: %d %s left."}
 	lStockLowAsk  = line{"%s sirf %d %s bacha hai, kam hai. %s ko %d %s ka order bhejun?", "%s सिर्फ़ %d %s बचा है, कम है। %s को %d %s का ऑर्डर भेजूँ?", "Only %[2]d %[3]s of %[1]s left, that's low. Send %[4]s an order for %[5]d %[6]s?"}
+	lStockAdded   = line{"%s ki %d %s jod di. Ab %d %s hai.", "%s की %d %s जोड़ दी। अब %d %s है।", "Added %[2]d %[3]s of %[1]s. Now %[4]d %[5]s."}
+	lStockRemoved = line{"%s ki %d %s ghata di. Ab %d %s bachi hai.", "%s की %d %s घटा दी। अब %d %s बची है।", "Took %[2]d %[3]s of %[1]s off. %[4]d %[5]s left."}
+	lStockNowLow  = line{"Ab kam hai. %s ko %d %s ka order bhejun?", "अब कम है। %s को %d %s का ऑर्डर भेजूँ?", "That's low now. Send %s an order for %d %s?"}
+	lAskQty       = line{"%s kitni %s?", "%s कितनी %s?", "How many %[2]s of %[1]s?"}
+	lTooLong      = line{"Message bahut lamba hai. Chhota karke boliye, jaise: 'Ramesh ne 200 udhaar liya'.", "मैसेज बहुत लंबा है। छोटा करके बोलिए।", "That message is too long. Please keep it short, like 'Ramesh took 200 on credit'."}
+	lSlowDown     = line{"Thoda ruk kar boliye, main ek-ek karke likh rahi hoon.", "थोड़ा रुककर बोलिए, मैं एक-एक करके लिख रही हूँ।", "Please slow down a little, I'm writing them one by one."}
 	lStockFine    = line{"Abhi sab stock theek hai.", "अभी सब स्टॉक ठीक है।", "All stock looks fine right now."}
 	lSummary      = line{"Aaj ka hisaab: %s udhaar diya, %s wapas aaye. Kul baaki %s, %d logon par.", "आज का हिसाब: %s रुपये उधार दिए, %s रुपये वापस आए। कुल बाकी %s रुपये, %d लोगों पर।", "Today: %s given on credit, %s received. Total due %s across %d customers."}
 	lOverdue      = line{"%d log 14 din se nahi chukaye: %s. Inko yaad dilaun?", "%d लोगों ने 14 दिन से नहीं चुकाया: %s। इनको याद दिलाऊँ?", "%d haven't paid in 14 days: %s. Shall I remind them?"}
