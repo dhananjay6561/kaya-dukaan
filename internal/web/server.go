@@ -33,16 +33,31 @@ type Server struct {
 	Agent  *agent.Agent
 	Groq   *groq.Client // nil without GROQ_API_KEY
 	TTS    *voice.TTS   // nil without ELEVENLABS_API_KEY
-	WA     *wa.Client   // nil when WhatsApp is off
+	WA     WhatsApp     // nil when WhatsApp is off
 	Log    *slog.Logger
 	WAWant bool
+
+	watchEvery time.Duration
 
 	mu   sync.Mutex
 	subs map[chan string]bool
 }
 
+// WhatsApp is the linked WhatsApp device as the server and the daily summary use it.
+type WhatsApp interface {
+	Status() wa.Status
+	Fresh(ctx context.Context) error
+	PairCode(ctx context.Context, phone string) (string, error)
+	Connected() bool
+	SendVoice(ctx context.Context, phone string, out *wa.Outgoing) error
+}
+
 func (s *Server) Routes() http.Handler {
-	s.subs = map[chan string]bool{}
+	s.mu.Lock()
+	if s.subs == nil {
+		s.subs = map[chan string]bool{}
+	}
+	s.mu.Unlock()
 	mux := http.NewServeMux()
 	sub, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(sub))
@@ -443,7 +458,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		delete(s.subs, ch)
 		s.mu.Unlock()
 	}()
-	fmt.Fprint(w, ": hi\n\n")
+	fmt.Fprint(w, "retry: 2000\n\n")
+	if s.WA != nil {
+		raw, _ := json.Marshal(map[string]any{"type": "whatsapp", "status": s.WA.Status()})
+		fmt.Fprintf(w, "data: %s\n\n", raw)
+	}
+	fmt.Fprint(w, "data: {\"type\":\"hello\"}\n\n")
 	flusher.Flush()
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
@@ -467,7 +487,11 @@ func (s *Server) WatchWhatsApp(ctx context.Context) {
 		return
 	}
 	last := ""
-	t := time.NewTicker(time.Second)
+	every := s.watchEvery
+	if every <= 0 {
+		every = time.Second
+	}
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {
@@ -524,11 +548,15 @@ func (s *Server) pairCode(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Phone string `json:"phone"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(strings.Trim(body.Phone, "+ ")) < 10 {
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(wa.NormalizePhone(body.Phone)) < 10 {
 		fail(w, http.StatusBadRequest, "bad_phone", "phone with country code required, like 919812345678")
 		return
 	}
 	code, err := s.WA.PairCode(r.Context(), body.Phone)
+	if errors.Is(err, wa.ErrAlreadyLinked) {
+		fail(w, http.StatusConflict, "already_linked", "WhatsApp is already linked")
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusBadGateway, "whatsapp", err.Error())
 		return
