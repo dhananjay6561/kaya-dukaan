@@ -19,6 +19,8 @@ const S = {
   lastMsgId: 0,
   busy: false,
   openCustomer: null,
+  tab: "khata",
+  pairCode: null,
   flashCustomer: null,
   flashEntry: null,
 };
@@ -64,7 +66,7 @@ const clock = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric"
 
 async function boot() {
   S.cfg = await api("/api/config");
-  renderPipeline();
+  renderStatus();
   setLang(S.lang);
   await loadShops();
   const remembered = Number(store.get("kd.shop"));
@@ -114,7 +116,7 @@ function listen() {
       if (m.status.state === "connected") S.pairCode = null;
       if (m.status.state === "qr" && S.pairCode && document.activeElement && document.activeElement.id === "pairPhone") return;
       S.cfg.whatsapp.status = m.status;
-      renderPipeline();
+      renderStatus();
       renderWhatsApp();
       if (m.status.state === "connected") loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
     }
@@ -123,65 +125,76 @@ function listen() {
 
 /* ---------- render ---------- */
 
-function renderPipeline() {
+function layers() {
   const c = S.cfg;
   const wa = c.whatsapp || {};
-  const waState = wa.status?.state;
-  const waText = !wa.enabled ? "off" : waState === "connected" ? "connected" : waState === "qr" ? "scan QR to link" : waState || "starting";
-  const items = [
-    ["Speech", c.stt === "groq-whisper" ? "Groq Whisper" : "browser speech", c.stt === "groq-whisper" ? "" : "wait"],
-    ["Understanding", c.nlu === "groq-llm" ? "Groq LLM + amount check" : "built-in Hindi/English parser", c.nlu === "groq-llm" ? "" : "wait"],
+  const st = wa.status?.state;
+  return [
+    ["Speech", c.stt === "groq-whisper" ? "Groq Whisper" : "Browser speech", c.stt === "groq-whisper" ? "" : "wait"],
+    ["Understanding", c.nlu === "groq-llm" ? "Groq LLM + checks" : "Built-in parser", c.nlu === "groq-llm" ? "" : "wait"],
     ["Khata", "Postgres", ""],
-    ["Reply voice", c.tts === "elevenlabs" ? "ElevenLabs" : "browser voice", c.tts === "elevenlabs" ? "" : "wait"],
-    ["WhatsApp", waText, !wa.enabled ? "off" : waState === "connected" ? "" : "wait"],
+    ["Reply voice", c.tts === "elevenlabs" ? "ElevenLabs" : "Browser voice", c.tts === "elevenlabs" ? "" : "wait"],
+    ["WhatsApp", !wa.enabled ? "Off" : st === "connected" ? "Linked" : st === "qr" ? "Waiting to link" : "Connecting", !wa.enabled ? "off" : st === "connected" ? "" : "wait"],
   ];
-  $("#pipeline").innerHTML = items
-    .map(([k, v, st]) => `<span class="pipe" title="${st === "wait" ? "Works without a key; add one in .env for the full version" : ""}"><span class="state ${st}"></span>${k}: <b>${esc(v)}</b></span>`)
-    .join("");
+}
+
+function renderStatus() {
+  const c = S.cfg;
+  const full = c.stt === "groq-whisper" && c.nlu === "groq-llm";
+  const wa = c.whatsapp || {};
+  const linked = wa.status?.state === "connected";
+  const label = (full ? "Full voice" : "No-key mode") + (wa.enabled ? (linked ? " · WhatsApp linked" : " · WhatsApp not linked") : "");
+  $("#statusBtn").innerHTML = `<span class="led ${full ? "" : "wait"}"></span><span class="txt">${esc(label)}</span>`;
+  $("#statusPop").innerHTML =
+    layers().map(([k, v, st]) => `<div class="row"><span class="led ${st}"></span><span class="muted">${k}</span><b>${esc(v)}</b></div>`).join("") +
+    `<div class="hint">${full ? "All keys set." : "Everything works without keys. Add GROQ_API_KEY and ELEVENLABS_API_KEY in .env for Whisper, the LLM and a natural voice."}</div>`;
+  const led = $("#tabWa");
+  led.className = "led " + (!wa.enabled ? "off" : linked ? "" : "wait");
 }
 
 function render(first) {
   const d = S.data;
   const shop = d.shop;
   $("#shopName").textContent = shop.name || "New shop";
-  $("#shopSub").textContent = shop.onboarded
-    ? shop.paused ? "Kaya is paused. Say “chalu karo” to resume." : "Speak like you would to a helper at the counter."
-    : "Not set up yet. Say “namaste” to start onboarding.";
-  $("#resetBtn").hidden = !shop.is_demo;
+  $("#shopSub").textContent = !shop.onboarded
+    ? "Not set up yet. Say “namaste” to begin."
+    : shop.paused ? "Paused. Say “chalu karo” to resume." : "Speak the way you'd tell a helper at the counter.";
+  $("#resetItem").hidden = !shop.is_demo;
   renderStats(d.today);
-  renderCustomers(d.customers);
+  renderCustomers(d.customers, d.today);
   renderLedger(d.entries);
   renderStock(d.products, d.orders);
   renderReminders(d.reminders);
   renderChat(d.messages, first);
-  renderTry(shop);
+  renderIdeas();
   renderWhatsApp();
 }
 
 function renderStats(t) {
-  const overdue = (t.overdue || []).length;
   $("#stats").innerHTML = `
-    <div class="stat"><div class="k">Udhaar today</div><div class="v credit">${rs(t.credit_given)}</div><div class="n">${t.credit_count} entries</div></div>
-    <div class="stat"><div class="k">Received today</div><div class="v payment">${rs(t.payments_received)}</div><div class="n">${t.payment_count} payments</div></div>
-    <div class="stat"><div class="k">Total baaki</div><div class="v">${rs(t.outstanding)}</div><div class="n">${t.customers_owing} customers</div></div>
-    <div class="stat"><div class="k">Unpaid 14+ days</div><div class="v">${overdue}</div><div class="n">${overdue ? "worth a reminder" : "all good"}</div></div>`;
+    <div class="stat"><div class="k">Total baaki</div><div class="v">${rs(t.outstanding)}</div><div class="n">${t.customers_owing} customers owe</div></div>
+    <div class="stat"><div class="k">Udhaar today</div><div class="v credit">${rs(t.credit_given)}</div><div class="n">${t.credit_count} ${t.credit_count === 1 ? "entry" : "entries"}</div></div>
+    <div class="stat"><div class="k">Jama today</div><div class="v payment">${rs(t.payments_received)}</div><div class="n">${t.payment_count} ${t.payment_count === 1 ? "payment" : "payments"}</div></div>`;
 }
 
-function renderCustomers(list) {
-  $("#custCount").textContent = `${list.length} customers`;
+function renderCustomers(list, today) {
+  $("#tabKhata").textContent = list.length || "";
+  const overdue = (today && today.overdue) || [];
+  $("#overdueNote").innerHTML = overdue.length
+    ? `<span class="chip warn">${overdue.length} unpaid 14+ days</span> <button class="small" data-say="Aaj ka hisaab sunao">Hear today's summary</button>`
+    : "";
   if (!list.length) {
-    $("#customers").innerHTML = `<li class="muted small-p" style="padding:8px 2px">No customers yet. Say “Ramesh ne 200 udhaar liya” and Kaya opens the khata.</li>`;
+    $("#customers").innerHTML = `<li class="muted" style="padding:14px 2px;font-size:13.5px">No customers yet. Say “Ramesh ne 200 udhaar liya” and Kaya opens the khata.</li>`;
     return;
   }
   $("#customers").innerHTML = list
     .map((c) => {
-      const overdue = c.overdue;
-      const alias = (c.aliases || []).find((a) => /ji|bhaiya|didi|akka|uncle|aunty/i.test(a)) || "";
+      const alias = (c.aliases || []).find((a) => /\b(ji|bhaiya|didi|akka|uncle|aunty)\b/i.test(a)) || "";
       const open = S.openCustomer === c.id;
       return `<li>
         <button class="cust ${S.flashCustomer === c.id ? "flash" : ""}" data-cust="${c.id}" aria-expanded="${open}">
-          <span><span class="name">${esc(c.name)}</span> ${overdue ? '<span class="chip warn">14+ days</span>' : ""}<br><span class="alias">${esc(alias)}</span></span>
-          <span><div class="bal ${c.balance <= 0 ? "zero" : ""}">${c.balance > 0 ? rs(c.balance) : c.balance < 0 ? rs(-c.balance) + " adv" : "clear"}</div>
+          <span><span class="name">${esc(c.name)}</span> ${c.overdue ? '<span class="chip warn">14+ days</span>' : ""}<br><span class="alias">${esc(alias)}</span></span>
+          <span><div class="bal ${c.balance <= 0 ? "zero" : ""}">${c.balance > 0 ? rs(c.balance) : c.balance < 0 ? rs(-c.balance) + " advance" : "clear"}</div>
           <div class="when">${c.last_entry ? ago(c.last_entry) : ""}</div></span>
         </button>
         ${open ? `<div class="cust-more">${customerEntries(c.id)}</div>` : ""}
@@ -198,14 +211,13 @@ function customerEntries(id) {
 
 function renderLedger(list) {
   if (!list.length) {
-    $("#ledger").innerHTML = `<li class="muted small-p">Nothing yet.</li>`;
+    $("#ledger").innerHTML = `<li class="muted" style="padding:14px 2px;font-size:13.5px">Nothing written yet.</li>`;
     return;
   }
   $("#ledger").innerHTML = list
     .map(
       (e) => `<li class="${e.undone_at ? "undone" : ""} ${S.flashEntry === e.id ? "flash" : ""}">
-      <span class="chip ${e.kind}">${e.kind === "credit" ? "udhaar" : "jama"}</span>
-      <span class="who">${esc(e.customer_name)} <span class="ts">· ${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · undone" : ""}</span></span>
+      <span class="who"><span class="nm">${esc(e.customer_name)}</span> <span class="chip ${e.kind}">${e.kind === "credit" ? "udhaar" : "jama"}</span> <span class="ts">${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · undone" : ""}</span></span>
       <span class="amt ${e.kind}">${rs(e.amount)}</span>
       ${e.transcript ? `<span class="said">${e.audio_id ? `<button class="iconbtn" data-audio="${e.audio_id}" title="Play the original voice note">${ICON.play}</button>` : ""}“${esc(e.transcript)}”</span>` : ""}
     </li>`
@@ -214,40 +226,62 @@ function renderLedger(list) {
 }
 
 function renderStock(products, orders) {
+  const low = products.filter((p) => p.stock <= p.reorder_level).length;
+  $("#tabStock").textContent = low ? `${low} low` : "";
   $("#stock").innerHTML = products
     .map((p) => {
-      const low = p.stock <= p.reorder_level;
+      const isLow = p.stock <= p.reorder_level;
       const pct = Math.min(100, Math.round((p.stock / Math.max(1, p.reorder_level * 2)) * 100));
-      return `<li><span>${esc(p.name)} ${low ? '<span class="chip warn">low</span>' : ""}<br><span class="muted" style="font-size:12px">${esc(p.distributor_name)}</span></span>
-        <span class="right"><span class="bar"><i class="${low ? "low" : ""}" style="width:${pct}%"></i></span><span>${p.stock} ${esc(p.unit)}</span></span></li>`;
+      return `<li><span>${esc(p.name)} ${isLow ? '<span class="chip warn">low</span>' : ""}<br><span class="sm">${esc(p.distributor_name)}</span></span>
+        <span class="right"><span class="bar"><i class="${isLow ? "low" : ""}" style="width:${pct}%"></i></span><span>${p.stock} ${esc(p.unit)}</span></span></li>`;
     })
     .join("");
+  $("#ordersWrap").hidden = !orders.length;
   $("#orders").innerHTML = orders
     .map(
-      (o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product_name)} → ${esc(o.distributor_name)}<br><span class="muted" style="font-size:12px">${ago(o.created_at)}</span></span>
+      (o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product_name)} → ${esc(o.distributor_name)}<br><span class="sm">${ago(o.created_at)}</span></span>
       <span class="chip ${o.status === "sent" ? "ok" : o.status === "cancelled" ? "grey" : "warn"}">${o.status === "sent" ? "sent on WhatsApp" : o.status}</span></li>`
     )
     .join("");
 }
 
 function renderReminders(list) {
+  $("#remindersWrap").hidden = !list.length;
   $("#reminders").innerHTML = list
-    .map((r) => `<li><span>${esc(r.customer_name)} · ${rs(r.amount)}</span><span class="chip ${r.status === "sent" ? "ok" : "warn"}">${r.status === "sent" ? "sent" : "ready"}</span></li>`)
+    .map((r) => `<li><span>${esc(r.customer_name)} · ${rs(r.amount)}<br><span class="sm">${ago(r.created_at)}</span></span><span class="chip ${r.status === "sent" ? "ok" : "warn"}">${r.status === "sent" ? "sent on WhatsApp" : "ready to send"}</span></li>`)
     .join("");
 }
 
-function renderTry(shop) {
-  let lines;
-  if (!shop.onboarded) lines = ["Namaste", "Meri dukaan ka naam Shree Ganesh Kirana hai, bhasha Hindi"];
-  else if (S.lang === "en-IN") lines = ["Ramesh bhaiya took 260 on credit", "Sharma paid 500", "How much does Sharma owe?", "Order 10 bags of atta", "Today's summary", "That's wrong, remove it"];
-  else lines = ["Ramesh bhaiya ne do kilo chawal aur ek tel liya, 260 udhaar likh do", "Sharma ji ne 500 de diye", "Sharma ji ka kitna baaki hai?", "Aata khatam hone wala hai, 10 bori order bhej do", "Aaj ka hisaab sunao", "Galat hai, hata do"];
-  $("#try").innerHTML = `<span class="lead">Try saying</span>` + lines.map((l) => `<button class="say" data-say="${esc(l)}">“${esc(l)}”</button>`).join("");
+function ideaGroups() {
+  const shop = S.data.shop;
+  if (!shop.onboarded) return [["Set up the shop", ["Namaste", "Meri dukaan ka naam Shree Ganesh Kirana hai, bhasha Hindi"]]];
+  if (S.lang === "en-IN")
+    return [
+      ["Khata", ["Ramesh bhaiya took 260 on credit", "Sharma paid 500", "How much does Sharma owe?"]],
+      ["Stock", ["Order 10 bags of atta", "What is running low?"]],
+      ["Day and control", ["Today's summary", "That's wrong, remove it", "Status", "Pause"]],
+    ];
+  return [
+    ["Khata", ["Ramesh bhaiya ne do kilo chawal aur ek tel liya, 260 udhaar likh do", "Sharma ji ne 500 de diye", "Sharma ji ka kitna baaki hai?", "Kis kis ka baaki hai?"]],
+    ["Stock", ["Aata khatam hone wala hai, 10 bori order bhej do", "Kya kya khatam ho raha hai?"]],
+    ["Day and control", ["Aaj ka hisaab sunao", "Galat hai, hata do", "Status batao", "Ruk jao"]],
+  ];
+}
+
+function ideasHTML(groups, titled) {
+  return groups.map(([t, lines]) => `${titled ? `<h4>${esc(t)}</h4>` : ""}<div class="ideas">${lines.map((l) => `<button class="say" data-say="${esc(l)}">“${esc(l)}”</button>`).join("")}</div>`).join("");
+}
+
+function renderIdeas() {
+  $("#sheet").innerHTML = ideasHTML(ideaGroups(), true) + `<p class="muted" style="font-size:12px;margin:12px 0 0">Tap a line to send it, or hold the mic and say it in your own words.</p>`;
 }
 
 function renderChat(messages, first) {
   const chat = $("#chat");
   if (!messages.length) {
-    chat.innerHTML = `<div class="empty"><div class="big">Hold the mic and speak.</div>Kaya writes the khata, reads every amount back, and asks before anything goes to another person.</div>`;
+    const groups = ideaGroups();
+    chat.innerHTML = `<div class="empty"><div class="big">${S.data.shop.onboarded ? "Hold the mic and speak." : "Say “namaste” to set up the shop."}</div>
+      <p>Kaya writes the khata, reads every amount back, and asks before anything goes to another person.</p>${ideasHTML([groups[0]], false)}</div>`;
     S.lastMsgId = 0;
     return;
   }
@@ -261,14 +295,14 @@ function messageHTML(m, isNew) {
   const meta = m.meta || {};
   const via = m.source === "whatsapp" ? '<span class="via wa">WhatsApp</span>' : m.source === "scheduled" ? '<span class="via">9 pm summary</span>' : "";
   if (m.role === "owner") {
-    return `<div class="msg owner" style="${isNew ? "" : "animation:none"}">
+    return `<div class="msg owner ${isNew ? "" : "still"}">
       <div class="bubble">${esc(m.text)}</div>
       <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="Play what was said">${ICON.play}</button>` : ""}<span>${clock(m.created_at)}</span></div>
     </div>`;
   }
   const card = meta.card ? cardHTML(meta.card) : "";
   const opts = isLatest(m) && meta.options && meta.options.length ? `<div class="opts">${meta.options.map((o) => `<button class="opt" data-say="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : "";
-  return `<div class="msg kaya" style="${isNew ? "" : "animation:none"}">
+  return `<div class="msg kaya ${isNew ? "" : "still"}">
     <div class="bubble">${esc(m.text)}</div>
     ${card}
     ${opts}
@@ -316,17 +350,17 @@ function cardHTML(card) {
 function renderWhatsApp() {
   const wa = S.cfg.whatsapp || {};
   const st = wa.status || {};
-  let html = `<div class="card-head"><h2>WhatsApp</h2><span class="muted">owners just send voice notes</span></div>`;
+  let html;
   if (!wa.enabled) {
-    html += `<p class="small-p">WhatsApp is off in this run. Set <code>WHATSAPP_ENABLED=true</code> in <code>.env</code>, restart, and scan the QR code that appears here. The khata on this page updates live as voice notes come in.</p>`;
+    html = `<div class="wa-text"><p><b>WhatsApp is off in this run.</b></p><p>Owners don't need this page at all: they send voice notes to Kaya's WhatsApp number and get a voice note back. The khata here updates live.</p><p class="muted">To turn it on, set <code>WHATSAPP_ENABLED=true</code> in <code>.env</code>, restart, and link a number from this tab.</p></div>`;
   } else if (st.state === "connected") {
-    html += `<p class="small-p">Linked as <b>+${esc(st.phone)}</b>. Send a voice note to this number and watch the khata update here.</p>`;
+    html = `<div class="wa-text"><p><span class="led"></span> <b>Linked to +${esc(st.phone)}</b></p><p>Send a voice note to this number and watch the khata update here. Kaya answers with the transcript and a spoken reply.</p></div>`;
   } else if (st.state === "qr" && st.qr) {
-    html += `<div class="wa"><img alt="WhatsApp link QR code" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>Link Kaya to a WhatsApp number</b></p><p class="muted">WhatsApp → Settings → Linked devices → Link a device, then scan.</p>
-      <form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="or link by number: 91XXXXXXXXXX"><button class="small" type="submit">Get code</button></form>
-      ${S.pairCode ? `<p class="code">${esc(S.pairCode)}</p><p class="muted">On that phone: Linked devices → Link a device → Link with phone number instead, then enter this code.</p>` : ""}</div></div>`;
+    html = `<div class="wa"><img alt="WhatsApp link QR code" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>Link Kaya to a WhatsApp number</b></p><p class="muted">On that phone: WhatsApp → Settings → Linked devices → Link a device, then scan.</p>
+      <form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="Or link by number: 91XXXXXXXXXX"><button class="small" type="submit">Get code</button></form>
+      ${S.pairCode ? `<p class="code">${esc(S.pairCode)}</p><p class="muted">Linked devices → Link a device → Link with phone number instead, then enter this code.</p>` : ""}</div></div>`;
   } else {
-    html += `<p class="small-p">Status: ${esc(st.state || "starting")}.</p><button class="small" id="waRepair">Show a new QR code</button>`;
+    html = `<div class="wa-text"><p>Status: ${esc(st.state || "starting")}.</p><button class="small" id="waRepair">Show a new QR code</button></div>`;
   }
   $("#waCard").innerHTML = html;
 }
@@ -378,13 +412,28 @@ if ("speechSynthesis" in window) speechSynthesis.getVoices();
 
 /* ---------- sending ---------- */
 
+function showTab(tab) {
+  S.tab = tab;
+  document.querySelectorAll("#tabs [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== "panel-" + tab));
+}
+
+const tabFor = { entry: "khata", balance: "khata", undo: "ledger", order_confirm: "stock", order_placed: "stock", stock: "stock", reminders: "khata", summary: "khata", dues: "khata" };
+
 async function handleResult(res) {
   const r = res.reply;
-  if (r && r.card && r.card.type === "entry") {
-    S.flashEntry = r.card.data.entry_id;
-    S.flashCustomer = null;
-    const c = S.data.customers.find((x) => x.name === r.card.data.customer);
-    if (c) S.flashCustomer = c.id;
+  S.flashEntry = S.flashCustomer = null;
+  if (r && r.card) {
+    if (r.card.type === "entry") {
+      S.flashEntry = r.card.data.entry_id;
+      const c = S.data.customers.find((x) => x.name === r.card.data.customer);
+      if (c) S.flashCustomer = c.id;
+    }
+    if (r.card.type === "balance" && r.card.data) {
+      const c = S.data.customers.find((x) => x.name === r.card.data.customer);
+      if (c) S.flashCustomer = c.id;
+    }
+    if (tabFor[r.card.type]) showTab(tabFor[r.card.type]);
   }
   await loadState(false);
   S.flashEntry = S.flashCustomer = null;
@@ -435,6 +484,7 @@ function setBusy(b) {
   S.busy = b;
   $("#micBtn").classList.toggle("busy", b);
   $("#micLabel").textContent = b ? "Kaya likh rahi hai…" : "Hold to speak";
+  $("#micHint").textContent = b ? "one moment" : "or hold the space bar";
 }
 
 /* ---------- recording ---------- */
@@ -452,7 +502,7 @@ async function startRec() {
   if (R.active || S.busy) return;
   if (!S.cfg.keys.groq && !SR) {
     toast("This browser has no built-in speech recognition. Use Chrome or Edge, set GROQ_API_KEY, or type below.", 6000);
-    document.querySelector(".type-instead").open = true;
+    $("#typeForm").hidden = false;
     return;
   }
   R.active = true;
@@ -502,7 +552,7 @@ async function startRec() {
     try { sr.start(); } catch {}
     R.sr = sr;
   } else {
-    $("#liveText").textContent = "Bol dijiye, chhod dene par bhej dungi.";
+    $("#liveText").textContent = "Boliye… chhodte hi bhej dungi.";
   }
 }
 
@@ -616,7 +666,31 @@ function setLang(lang) {
   S.lang = lang;
   store.set("kd.lang", lang);
   document.querySelectorAll("#langs button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.lang === lang)));
-  if (S.data) renderTry(S.data.shop);
+  if (S.data) { renderIdeas(); if (!S.data.messages.length) renderChat([], true); }
+}
+
+function closePops(except) {
+  [["#statusPop", "#statusBtn"], ["#menuPop", "#menuBtn"]].forEach(([pop, btn]) => {
+    if (pop === except) return;
+    $(pop).hidden = true;
+    $(btn).setAttribute("aria-expanded", "false");
+  });
+  if (except !== "#sheet") { $("#sheet").hidden = true; $("#ideasBtn").setAttribute("aria-expanded", "false"); }
+}
+
+function togglePop(pop, btn) {
+  const open = $(pop).hidden;
+  closePops(pop);
+  $(pop).hidden = !open;
+  $(btn).setAttribute("aria-expanded", String(open));
+}
+
+async function switchShop(id) {
+  S.shopId = id;
+  store.set("kd.shop", String(id));
+  $("#shopSelect").value = String(id);
+  S.openCustomer = null;
+  await loadState(true);
 }
 
 function bindUI() {
@@ -624,38 +698,50 @@ function bindUI() {
     const b = e.target.closest("button[data-lang]");
     if (b) setLang(b.dataset.lang);
   });
-  $("#shopSelect").addEventListener("change", (e) => {
-    S.shopId = Number(e.target.value);
-    store.set("kd.shop", String(S.shopId));
-    S.openCustomer = null;
-    loadState(true);
+  $("#tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tab]");
+    if (b) showTab(b.dataset.tab);
   });
-  $("#newShopBtn").addEventListener("click", async () => {
-    const shop = await api("/api/shops", { method: "POST" });
-    await loadShops();
-    S.shopId = shop.id;
-    store.set("kd.shop", String(shop.id));
-    $("#shopSelect").value = String(shop.id);
-    await loadState(true);
-    toast("New shop created. Say “namaste” to start onboarding.");
+  $("#shopSelect").addEventListener("change", (e) => switchShop(Number(e.target.value)));
+  $("#statusBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePop("#statusPop", "#statusBtn"); });
+  $("#menuBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePop("#menuPop", "#menuBtn"); });
+  $("#ideasBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePop("#sheet", "#ideasBtn"); });
+  $("#typeBtn").addEventListener("click", () => {
+    const f = $("#typeForm");
+    f.hidden = !f.hidden;
+    if (!f.hidden) $("#typeInput").focus();
   });
-  $("#resetBtn").addEventListener("click", async () => {
-    if (!confirm("Reset the demo shop to its starting khata?")) return;
-    const demo = await api(`/api/shops/${S.shopId}/reset`, { method: "POST" });
-    await loadShops();
-    S.shopId = demo.id;
-    store.set("kd.shop", String(demo.id));
-    $("#shopSelect").value = String(demo.id);
-    await loadState(true);
-  });
-  $("#summaryBtn").addEventListener("click", async () => {
+  $("#menuPop").addEventListener("click", async (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!act) return;
+    closePops();
     try {
-      const res = await api(`/api/shops/${S.shopId}/summary`, { method: "POST" });
-      await loadState(false);
-      speak(res.reply.speak, res.reply.lang);
-    } catch (e) { toast(e.message); }
+      if (act === "summary") {
+        const res = await api(`/api/shops/${S.shopId}/summary`, { method: "POST" });
+        showTab("khata");
+        await loadState(false);
+        speak(res.reply.speak, res.reply.lang);
+      } else if (act === "new") {
+        const shop = await api("/api/shops", { method: "POST" });
+        await loadShops();
+        await switchShop(shop.id);
+        toast("New shop created. Say “namaste” to set it up.");
+      } else if (act === "reset") {
+        if (!confirm("Reset the demo shop to its starting khata?")) return;
+        const demo = await api(`/api/shops/${S.shopId}/reset`, { method: "POST" });
+        await loadShops();
+        await switchShop(demo.id);
+      }
+    } catch (err) { toast(err.message); }
   });
   document.addEventListener("submit", async (e) => {
+    if (e.target.id === "typeForm") {
+      e.preventDefault();
+      const v = $("#typeInput").value.trim();
+      $("#typeInput").value = "";
+      sendText(v, "typed");
+      return;
+    }
     if (e.target.id !== "pairForm") return;
     e.preventDefault();
     try {
@@ -664,13 +750,8 @@ function bindUI() {
       renderWhatsApp();
     } catch (err) { toast(err.message); }
   });
-  $("#typeForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const v = $("#typeInput").value.trim();
-    $("#typeInput").value = "";
-    sendText(v, "typed");
-  });
   document.addEventListener("click", async (e) => {
+    if (!e.target.closest(".pop, .sheet")) closePops();
     const say = e.target.closest("[data-say]");
     if (say) return sendText(say.dataset.say, "tap");
     const au = e.target.closest("[data-audio]");
@@ -685,13 +766,14 @@ function bindUI() {
     if (cu) {
       const id = Number(cu.dataset.cust);
       S.openCustomer = S.openCustomer === id ? null : id;
-      renderCustomers(S.data.customers);
+      renderCustomers(S.data.customers, S.data.today);
       return;
     }
     if (e.target.id === "waRepair") {
       try { await api("/api/whatsapp/repair", { method: "POST" }); } catch (err) { toast(err.message); }
     }
   });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") closePops(); });
 }
 
 boot().catch((e) => {
