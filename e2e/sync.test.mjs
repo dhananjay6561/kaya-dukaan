@@ -181,6 +181,70 @@ test("the WhatsApp tab matches the server's link status", async () => {
   await page.close();
 });
 
+test("the language buttons change the interface and save the shop's language", async () => {
+  const id = await freshDemo();
+  const page = await openPage();
+  await page.click('#langs [data-lang="en-IN"]');
+  await page.waitForFunction(() => document.querySelector("#micLabel").textContent === "Hold to speak", { timeout: WAIT });
+  await page.waitForFunction(() => document.querySelector(".empty .big")?.textContent === "Hold the mic and speak.", { timeout: WAIT });
+  await page.click('#langs [data-lang="hi-IN"]');
+  await page.waitForFunction(() => document.querySelector("#micLabel").textContent.includes("dabaaye"), { timeout: WAIT });
+  await page.waitForFunction(() => document.querySelector(".empty .big")?.textContent === "Mic dabaaiye aur boliye.", { timeout: WAIT });
+  assert.equal(await page.$eval('[data-tab="khata"] [data-t]', (e) => e.textContent), "Khata");
+  await page.click('#langs [data-lang="kn-IN"]');
+  await page.waitForFunction(() => document.documentElement.lang === "kn" && /[\u0C80-\u0CFF]/.test(document.querySelector("#micLabel").textContent), { timeout: WAIT });
+  const shops = await api("/api/shops");
+  assert.equal(shops.find((s) => s.id === id).lang, "kn");
+  const cfg = await api("/api/config");
+  const note = await page.$eval(".lang-note", (n) => (n.hidden ? "" : n.textContent)).catch(() => "");
+  if (!cfg.keys.groq) assert.match(note, /GROQ_API_KEY/);
+  await page.click('#langs [data-lang="hi-IN"]');
+  await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
+  await page.close();
+});
+
+for (const [w, h] of [[360, 740], [390, 844], [430, 932], [768, 1024], [1024, 768], [1440, 900], [1920, 1080]]) {
+  test(`layout fits a ${w}x${h} screen`, async () => {
+    await freshDemo();
+    const page = await browser.newPage();
+    await page.setViewport({ width: w, height: h });
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await ready(page);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".layout")).opacity === "1", { timeout: WAIT });
+    const r = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      const label = document.querySelector("#micLabel");
+      const lines = Math.round(label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight));
+      const over = [...document.querySelectorAll("body *")]
+        .filter((el) => {
+          const b = el.getBoundingClientRect();
+          if (!b.width || getComputedStyle(el).position === "fixed") return false;
+          let p = el.parentElement;
+          while (p) {
+            const ov = getComputedStyle(p).overflowX;
+            if (ov === "auto" || ov === "scroll" || ov === "hidden") return false;
+            p = p.parentElement;
+          }
+          return b.right > vw + 1 || b.left < -1;
+        })
+        .map((el) => el.id || el.className || el.tagName)
+        .slice(0, 5);
+      const mic = document.querySelector("#micBtn").getBoundingClientRect();
+      const boxes = ["#shopSelect", "#statusBtn", "#menuBtn"].map((q) => document.querySelector(q).getBoundingClientRect());
+      const overlap = boxes.some((a, i) => boxes.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+      return { scroll: document.documentElement.scrollWidth, vw, over, micW: mic.width, micInside: mic.left >= 0 && mic.right <= vw, lines, overlap };
+    });
+    assert.ok(r.scroll <= r.vw, `page scrolls sideways at ${w}px: ${r.scroll} > ${r.vw}`);
+    assert.deepEqual(r.over, [], `elements spill past the edge at ${w}px`);
+    assert.ok(r.micInside && r.micW >= 56, `mic button must be fully visible and big enough to press at ${w}px`);
+    assert.ok(r.lines <= 2, `mic label wraps onto ${r.lines} lines at ${w}px`);
+    assert.ok(!r.overlap, `top bar controls overlap at ${w}px`);
+    await page.screenshot({ path: new URL(`../.claude/layout-${w}.png`, import.meta.url).pathname, fullPage: false });
+    await page.close();
+  });
+}
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
