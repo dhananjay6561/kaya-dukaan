@@ -1,0 +1,241 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
+	"github.com/dhananjay6561/kaya-dukaan/internal/db"
+	"github.com/dhananjay6561/kaya-dukaan/internal/groq"
+	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
+	"github.com/dhananjay6561/kaya-dukaan/internal/store"
+	"github.com/dhananjay6561/kaya-dukaan/internal/voice"
+	"github.com/dhananjay6561/kaya-dukaan/internal/wa"
+	"github.com/dhananjay6561/kaya-dukaan/internal/web"
+)
+
+func env(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" && !strings.HasPrefix(v, "your_") {
+		return v
+	}
+	return def
+}
+
+func digits(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	dbURL := env("DATABASE_URL", "postgres://dukaan:dukaan@localhost:5432/dukaan?sslmode=disable")
+	pool, err := db.Open(ctx, dbURL, log)
+	if err != nil {
+		log.Error("database", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		log.Error("migrate", "err", err)
+		os.Exit(1)
+	}
+	st := store.New(pool)
+	if err := st.SeedDemo(ctx); err != nil {
+		log.Error("seed", "err", err)
+		os.Exit(1)
+	}
+	demo, err := st.DemoShop(ctx)
+	if err != nil || demo == nil {
+		log.Error("demo shop missing", "err", err)
+		os.Exit(1)
+	}
+	applyDemoPhones(ctx, st, demo.ID, log)
+
+	ag := &agent.Agent{Store: st, Fallback: nlu.Rules{}, Log: log}
+	srv := &web.Server{Store: st, Agent: ag, Log: log}
+	ag.OnChange = srv.Notify
+
+	if key := env("GROQ_API_KEY", ""); key != "" {
+		g := groq.New(key, env("GROQ_STT_MODEL", "whisper-large-v3-turbo"), env("GROQ_LLM_MODEL", "openai/gpt-oss-120b"))
+		srv.Groq = g
+		ag.Parser = nlu.LLM{Client: g}
+		ag.Translate = g
+		log.Info("groq on: whisper speech-to-text and llm understanding")
+	} else {
+		log.Info("GROQ_API_KEY not set: browser speech recognition and the built-in parser")
+	}
+	if key := env("ELEVENLABS_API_KEY", ""); key != "" {
+		srv.TTS = voice.NewElevenLabs(key, env("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL"), env("ELEVENLABS_MODEL", "eleven_flash_v2_5"))
+		log.Info("elevenlabs on: spoken replies")
+	}
+
+	srv.WAWant = env("WHATSAPP_ENABLED", "false") == "true"
+	if srv.WAWant {
+		owner := digits(env("WHATSAPP_OWNER_PHONE", ""))
+		client, err := wa.New(ctx, dbURL, log, func(ctx context.Context, in wa.Incoming) (*wa.Outgoing, error) {
+			return handleWhatsApp(ctx, srv, ag, st, demo.ID, owner, in)
+		})
+		if err != nil {
+			log.Error("whatsapp disabled", "err", err)
+		} else {
+			srv.WA = client
+			ag.Sender = client
+			if err := client.Start(ctx); err != nil {
+				log.Error("whatsapp start", "err", err)
+			}
+			go srv.WatchWhatsApp(ctx)
+		}
+	}
+	go dailySummaries(ctx, srv, ag, st, log, env("SUMMARY_TIME", "21:00"))
+
+	addr := ":" + env("PORT", "3000")
+	hs := &http.Server{Addr: addr, Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = hs.Shutdown(shut)
+	}()
+	log.Info("kaya dukaan is up", "url", "http://localhost"+addr)
+	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("http", "err", err)
+		os.Exit(1)
+	}
+}
+
+func applyDemoPhones(ctx context.Context, st *store.Store, demoID int64, log *slog.Logger) {
+	if p := digits(env("WHATSAPP_OWNER_PHONE", "")); p != "" {
+		if err := st.AttachPhone(ctx, demoID, p); err != nil {
+			log.Warn("owner phone", "err", err)
+		}
+	}
+	if p := digits(env("DEMO_DISTRIBUTOR_PHONE", "")); p != "" {
+		if err := st.SetDistributorPhone(ctx, demoID, "Gupta Traders", p); err != nil {
+			log.Warn("distributor phone", "err", err)
+		}
+	}
+	if p := digits(env("DEMO_CUSTOMER_PHONE", "")); p != "" {
+		if err := st.SetCustomersPhone(ctx, demoID, p); err != nil {
+			log.Warn("customer phone", "err", err)
+		}
+	}
+}
+
+func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, demoID int64, owner string, in wa.Incoming) (*wa.Outgoing, error) {
+	shop, err := st.ShopByPhone(ctx, in.Phone)
+	if err != nil {
+		return nil, err
+	}
+	if shop == nil && owner != "" && in.Phone == owner {
+		if err := st.AttachPhone(ctx, demoID, owner); err != nil {
+			return nil, err
+		}
+		shop, err = st.Shop(ctx, demoID)
+	} else if shop == nil {
+		shop, err = st.CreateShop(ctx, in.Phone)
+	}
+	if err != nil {
+		return nil, err
+	}
+	input := agent.Input{Text: in.Text, STTConfidence: -1, Source: "whatsapp"}
+	if len(in.Audio) > 0 {
+		audioID, err := st.SaveAudio(ctx, shop.ID, in.AudioMime, in.Audio)
+		if err != nil {
+			return nil, err
+		}
+		input.AudioID = &audioID
+		if srv.Groq == nil {
+			return &wa.Outgoing{Text: "Voice note sunne ke liye GROQ_API_KEY set nahi hai. Abhi text mein likh kar bhejiye, jaise: Ramesh ne 200 udhaar liya."}, nil
+		}
+		lang := shop.Lang
+		if lang == "" {
+			lang = "hi"
+		}
+		t, err := srv.Transcribe(ctx, shop.ID, in.Audio, "note.ogg", lang)
+		if err != nil {
+			return &wa.Outgoing{Text: "Awaaz samajhne mein dikkat aayi, ek baar phir bhejiye."}, nil
+		}
+		input.Text, input.Lang, input.STTConfidence = t.Text, t.Lang, t.Confidence
+	}
+	reply, err := ag.Handle(ctx, shop.ID, input)
+	if err != nil {
+		return nil, err
+	}
+	out := &wa.Outgoing{Text: reply.Text}
+	if len(in.Audio) > 0 && input.Text != "" {
+		out.Text = "🎙️ " + input.Text + "\n\n" + reply.Text
+	}
+	if srv.TTS != nil && voice.FFmpegAvailable() {
+		if mp3, err := srv.TTS.Speak(ctx, reply.Speak); err == nil {
+			if ogg, secs, err := voice.ToVoiceNote(ctx, mp3); err == nil {
+				out.Voice, out.Seconds = ogg, secs
+			}
+		}
+	}
+	return out, nil
+}
+
+// dailySummaries speaks each shop's day at SUMMARY_TIME (IST): on the dashboard, and on WhatsApp
+// for shops linked to a phone.
+func dailySummaries(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, log *slog.Logger, at string) {
+	ist := time.FixedZone("IST", 19800)
+	done := map[int64]string{}
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		now := time.Now().In(ist)
+		if now.Format("15:04") != at {
+			continue
+		}
+		shops, err := st.Shops(ctx)
+		if err != nil {
+			continue
+		}
+		day := now.Format("2006-01-02")
+		for _, shop := range shops {
+			if !shop.Onboarded || done[shop.ID] == day {
+				continue
+			}
+			done[shop.ID] = day
+			reply, err := ag.DailySummary(ctx, shop.ID, "scheduled")
+			if err != nil {
+				log.Warn("daily summary", "shop", shop.ID, "err", err)
+				continue
+			}
+			if srv.WA == nil || !srv.WA.Connected() || shop.Phone == "" || strings.HasPrefix(shop.Phone, "web-") {
+				continue
+			}
+			out := &wa.Outgoing{Text: reply.Text}
+			if srv.TTS != nil && voice.FFmpegAvailable() {
+				if mp3, err := srv.TTS.Speak(ctx, reply.Speak); err == nil {
+					if ogg, secs, err := voice.ToVoiceNote(ctx, mp3); err == nil {
+						out.Voice, out.Seconds = ogg, secs
+					}
+				}
+			}
+			if err := srv.WA.SendVoice(ctx, shop.Phone, out); err != nil {
+				log.Warn("daily summary send", "shop", shop.ID, "err", err)
+			}
+		}
+	}
+}
