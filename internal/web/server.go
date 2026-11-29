@@ -509,7 +509,7 @@ func (s *Server) repair(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "whatsapp_off", "WHATSAPP_ENABLED is not set")
 		return
 	}
-	if err := s.WA.Repair(context.Background()); err != nil {
+	if err := s.WA.Fresh(context.Background()); err != nil {
 		fail(w, http.StatusInternalServerError, "whatsapp", err.Error())
 		return
 	}

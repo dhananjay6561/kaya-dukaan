@@ -128,7 +128,7 @@ func (c *Client) pair(ctx context.Context, cli *whatsmeow.Client) error {
 				c.setState("qr_expired", "")
 				c.mu.Lock()
 				c.renews++
-				again := c.renews <= 30
+				again := c.renews <= 6
 				c.mu.Unlock()
 				if again {
 					go func() {
@@ -152,20 +152,19 @@ func (c *Client) pair(ctx context.Context, cli *whatsmeow.Client) error {
 // under Linked devices → Link with phone number.
 func (c *Client) PairCode(ctx context.Context, phone string) (string, error) {
 	phone = strings.TrimPrefix(strings.ReplaceAll(phone, " ", ""), "+")
-	c.mu.RLock()
-	cli, state := c.cli, c.state
-	c.mu.RUnlock()
-	if cli == nil || state == "connected" {
-		return "", fmt.Errorf("whatsapp is not waiting to be linked (state %s)", state)
-	}
-	if !cli.IsConnected() {
+	if st := c.Status().State; st == "connected" {
+		return "", fmt.Errorf("whatsapp is already linked")
+	} else if st != "qr" {
 		if err := c.Repair(ctx); err != nil {
 			return "", err
 		}
-		c.mu.RLock()
-		cli = c.cli
-		c.mu.RUnlock()
+		for i := 0; i < 50 && c.Status().State != "qr"; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
+	c.mu.RLock()
+	cli := c.cli
+	c.mu.RUnlock()
 	return cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 }
 
@@ -174,6 +173,19 @@ func (c *Client) Repair(ctx context.Context) error {
 	c.mu.Lock()
 	old := c.cli
 	c.mu.Unlock()
+	return c.restart(ctx, old)
+}
+
+// Fresh starts a new linking session on request and resets the automatic refresh budget.
+func (c *Client) Fresh(ctx context.Context) error {
+	c.mu.Lock()
+	c.renews = 0
+	old := c.cli
+	c.mu.Unlock()
+	return c.restart(ctx, old)
+}
+
+func (c *Client) restart(ctx context.Context, old *whatsmeow.Client) error {
 	if old != nil {
 		old.Disconnect()
 		if old.Store.ID != nil && c.state != "connected" {
