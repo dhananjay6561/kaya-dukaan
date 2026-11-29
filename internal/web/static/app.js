@@ -111,6 +111,8 @@ function listen() {
       else if (!S.shops.some((s) => s.id === m.shop_id)) loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
     }
     if (m.type === "whatsapp") {
+      if (m.status.state === "connected") S.pairCode = null;
+      if (m.status.state === "qr" && S.pairCode && document.activeElement && document.activeElement.id === "pairPhone") return;
       S.cfg.whatsapp.status = m.status;
       renderPipeline();
       renderWhatsApp();
@@ -320,7 +322,9 @@ function renderWhatsApp() {
   } else if (st.state === "connected") {
     html += `<p class="small-p">Linked as <b>+${esc(st.phone)}</b>. Send a voice note to this number and watch the khata update here.</p>`;
   } else if (st.state === "qr" && st.qr) {
-    html += `<div class="wa"><img alt="WhatsApp link QR code" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>Link Kaya to a WhatsApp number</b></p><p class="muted">WhatsApp → Settings → Linked devices → Link a device, then scan.</p></div></div>`;
+    html += `<div class="wa"><img alt="WhatsApp link QR code" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>Link Kaya to a WhatsApp number</b></p><p class="muted">WhatsApp → Settings → Linked devices → Link a device, then scan.</p>
+      <form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="or link by number: 91XXXXXXXXXX"><button class="small" type="submit">Get code</button></form>
+      ${S.pairCode ? `<p class="code">${esc(S.pairCode)}</p><p class="muted">On that phone: Linked devices → Link a device → Link with phone number instead, then enter this code.</p>` : ""}</div></div>`;
   } else {
     html += `<p class="small-p">Status: ${esc(st.state || "starting")}.</p><button class="small" id="waRepair">Show a new QR code</button>`;
   }
@@ -650,6 +654,15 @@ function bindUI() {
       await loadState(false);
       speak(res.reply.speak, res.reply.lang);
     } catch (e) { toast(e.message); }
+  });
+  document.addEventListener("submit", async (e) => {
+    if (e.target.id !== "pairForm") return;
+    e.preventDefault();
+    try {
+      const res = await api("/api/whatsapp/pair-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: $("#pairPhone").value.replace(/\D/g, "") }) });
+      S.pairCode = res.code;
+      renderWhatsApp();
+    } catch (err) { toast(err.message); }
   });
   $("#typeForm").addEventListener("submit", (e) => {
     e.preventDefault();

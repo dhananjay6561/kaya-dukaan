@@ -198,6 +198,9 @@ ul.customers, ul.ledger, ul.stock, ul.orders, ul.reminders { list-style: none; m
 .wa { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; }
 .wa img { width: 148px; height: 148px; border-radius: 10px; border: 1px solid var(--line); background: #fff; image-rendering: pixelated; }
 .wa p { margin: 0 0 6px; font-size: 13.5px; }
+.pair { display: flex; gap: 6px; margin-top: 8px; }
+.pair input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; background: #fff; }
+.wa .code { font: 600 26px/1.2 var(--serif); letter-spacing: .12em; margin: 10px 0 2px; }
 .wa code { font-size: 12px; background: var(--paper); padding: 1px 6px; border-radius: 6px; }
 
 .foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 28px 26px; font-size: 13px; }
