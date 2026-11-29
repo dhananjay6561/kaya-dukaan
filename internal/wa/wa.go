@@ -166,7 +166,7 @@ func (c *Client) PairCode(ctx context.Context, phone string) (string, error) {
 		cli = c.cli
 		c.mu.RUnlock()
 	}
-	return cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Kaya Dukaan)")
+	return cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 }
 
 // Repair drops an expired or logged-out session and shows a fresh QR code.
