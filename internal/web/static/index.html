@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kaya Dukaan</title>
+<meta name="description" content="Khata aur reorder, bas bolke. A voice-first khata assistant for kirana shops.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2322211D'/%3E%3Ctext x='15' y='45' font-family='Georgia' font-size='38' fill='%23F0EFEA'%3Ek%3C/text%3E%3Ccircle cx='47' cy='42' r='6' fill='%23F5D90A'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="wordmark">kaya dukaan<span class="dot">.</span></span>
+    <span class="tag">Khata aur reorder, bas bolke.</span>
+  </div>
+  <div class="top-right">
+    <label class="shop-pick">
+      <span class="sr">Shop</span>
+      <select id="shopSelect" aria-label="Shop"></select>
+    </label>
+    <button class="ghost" id="newShopBtn" title="Start a fresh shop and try onboarding">+ New shop</button>
+    <button class="ghost" id="resetBtn" title="Reset the demo shop to its seeded khata">Reset demo</button>
+  </div>
+</header>
+
+<section class="pipeline" id="pipeline" aria-label="How your voice is handled"></section>
+
+<main class="layout">
+  <section class="talk" aria-label="Talk to Kaya">
+    <div class="talk-head">
+      <div>
+        <h1 id="shopName">Apna Kirana Store</h1>
+        <p class="sub" id="shopSub">Speak like you would to a helper at the counter.</p>
+      </div>
+      <div class="langs" role="radiogroup" aria-label="Language you speak" id="langs">
+        <button role="radio" data-lang="hi-IN" aria-checked="true">हिंदी</button>
+        <button role="radio" data-lang="en-IN" aria-checked="false">English</button>
+        <button role="radio" data-lang="kn-IN" aria-checked="false">ಕನ್ನಡ</button>
+        <button role="radio" data-lang="ta-IN" aria-checked="false">தமிழ்</button>
+      </div>
+    </div>
+
+    <div class="chat" id="chat" aria-live="polite"></div>
+
+    <div class="mic-zone">
+      <div class="live" id="live" hidden>
+        <canvas id="wave" width="600" height="56" aria-hidden="true"></canvas>
+        <p id="liveText" class="live-text">Sun rahi hoon…</p>
+      </div>
+      <div class="try" id="try"></div>
+      <div class="mic-row">
+        <button class="mic" id="micBtn" aria-label="Hold to speak">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z"/><path d="M18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3.2" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <div class="mic-help">
+          <strong id="micLabel">Hold to speak</strong>
+          <span id="micHint">or hold the space bar · release to send</span>
+        </div>
+      </div>
+      <details class="type-instead">
+        <summary>Can't use a mic? Type instead</summary>
+        <form id="typeForm">
+          <input id="typeInput" autocomplete="off" placeholder="Ramesh bhaiya ne 260 udhaar liya">
+          <button type="submit">Send</button>
+        </form>
+      </details>
+    </div>
+  </section>
+
+  <aside class="board" aria-label="Khata">
+    <div class="stats" id="stats"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Khata</h2>
+        <span class="muted" id="custCount"></span>
+      </div>
+      <ul class="customers" id="customers"></ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Ledger</h2>
+        <span class="muted">every entry keeps the voice note it came from</span>
+      </div>
+      <ul class="ledger" id="ledger"></ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Stock</h2>
+        <span class="muted">orders go out only after a spoken "haan"</span>
+      </div>
+      <ul class="stock" id="stock"></ul>
+      <ul class="orders" id="orders"></ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>9 pm summary</h2>
+        <button class="small" id="summaryBtn">Play today's summary</button>
+      </div>
+      <p class="muted small-p">Every night Kaya speaks the day's numbers and offers to remind customers who haven't paid for 14 days.</p>
+      <ul class="reminders" id="reminders"></ul>
+    </div>
+
+    <div class="card" id="waCard"></div>
+  </aside>
+</main>
+
+<footer class="foot">
+  <span>Built for kirana owners who run the shop with their hands full.</span>
+  <span class="muted">Say <em>"galat hai, hata do"</em> to undo · <em>"ruk jao"</em> to pause · <em>"status batao"</em> for the last five actions</span>
+</footer>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
