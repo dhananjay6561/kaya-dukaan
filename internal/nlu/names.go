@@ -1,0 +1,145 @@
+package nlu
+
+import (
+	"sort"
+	"strings"
+)
+
+var honorifics = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields("ji bhaiya bhaia bhaiyya bhai didi di aunty anty uncle sahab saab seth akka anna amma chacha chachi mausi madam sir babu bhabhi") {
+		honorifics[Canon(w)] = true
+	}
+}
+
+// Candidate is something the owner might be naming.
+type Candidate struct {
+	ID      int64
+	Name    string
+	Aliases []string
+}
+
+// Match is a ranked candidate with the token span it matched.
+type Match struct {
+	ID     int64
+	Name   string
+	Phrase string
+	Score  float64
+	Start  int
+	End    int
+}
+
+func similar(a, b string) bool {
+	if a == b {
+		return true
+	}
+	la, lb := len([]rune(a)), len([]rune(b))
+	if la < 4 || lb < 4 {
+		return false
+	}
+	allowed := 1
+	if la >= 7 && lb >= 7 {
+		allowed = 2
+	}
+	return levenshtein(a, b) <= allowed
+}
+
+func levenshtein(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
+}
+
+// FindNames scores every candidate against the tokens. A candidate scores by how many words of
+// one of its names appear in order; honorifics ("ji", "bhaiya") count half and never match alone.
+func FindNames(toks []string, cands []Candidate) []Match {
+	canon := make([]string, len(toks))
+	for i, t := range toks {
+		canon[i] = Canon(t)
+	}
+	var out []Match
+	for _, c := range cands {
+		best := Match{ID: c.ID, Name: c.Name}
+		phrases := append([]string{c.Name}, c.Aliases...)
+		for _, p := range phrases {
+			words := strings.Fields(Translit(strings.ToLower(p)))
+			score, start, end := matchPhrase(canon, words)
+			if score > best.Score {
+				best.Score, best.Start, best.End, best.Phrase = score, start, end, p
+			}
+		}
+		if best.Score >= 1 {
+			out = append(out, best)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
+	return out
+}
+
+func matchPhrase(canon []string, words []string) (float64, int, int) {
+	var bestScore float64
+	bestStart, bestEnd := -1, -1
+	for i := range canon {
+		score, real := 0.0, 0
+		j, k := 0, i
+		start := -1
+		for j < len(words) && k < len(canon) {
+			w := Canon(words[j])
+			if similar(canon[k], w) {
+				if start < 0 {
+					start = k
+				}
+				if honorifics[w] {
+					score += 0.5
+				} else {
+					score++
+					real++
+				}
+				j++
+				k++
+				continue
+			}
+			if start < 0 {
+				break
+			}
+			j++
+		}
+		if real > 0 && score > bestScore {
+			bestScore, bestStart, bestEnd = score, start, k
+		}
+	}
+	return bestScore, bestStart, bestEnd
+}
+
+// Resolve picks a single match, or returns several when the top ones tie.
+func Resolve(matches []Match) (one *Match, ties []Match) {
+	if len(matches) == 0 {
+		return nil, nil
+	}
+	top := matches[0].Score
+	for _, m := range matches {
+		if m.Score == top {
+			ties = append(ties, m)
+		}
+	}
+	if len(ties) == 1 {
+		return &ties[0], nil
+	}
+	return nil, ties
+}
