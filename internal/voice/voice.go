@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 )
@@ -17,21 +18,76 @@ import (
 // TTS speaks Kaya's replies. Fixed lines ("likh diya", "awaaz saaf nahi aayi") repeat all day, so
 // every rendered line is cached and replayed instead of paying for it again.
 type TTS struct {
-	key, voiceID, model string
-	http                *http.Client
+	key, voiceID string
+	opts         Options
+	http         *http.Client
 
 	mu    sync.Mutex
 	cache map[string][]byte
 	order []string
 }
 
-func NewElevenLabs(key, voiceID, model string) *TTS {
-	return &TTS{key: key, voiceID: voiceID, model: model, http: &http.Client{Timeout: 30 * time.Second}, cache: map[string][]byte{}}
+// Options shape how Kaya sounds. The defaults aim for a warm, friendly shopkeeper's helper rather
+// than a crisp announcer: a less rigid delivery, no speaker boost (it sharpens the clone), and a
+// soft EQ afterwards that tames the harsh highs.
+type Options struct {
+	Model        string
+	Stability    float64
+	Similarity   float64
+	Style        float64
+	Speed        float64
+	SpeakerBoost bool
+	Tag          string // audio tag for v3/v4 models, e.g. "[warm, friendly]"
+	Warm         bool   // run the soft EQ (needs ffmpeg)
+}
+
+func DefaultOptions() Options {
+	return Options{Model: "eleven_v4", Stability: 0.5, Similarity: 0.65, Style: 0.3, Speed: 1.05, Tag: "[warm, friendly]", Warm: true}
+}
+
+func NewElevenLabs(key, voiceID string, opts Options) *TTS {
+	return &TTS{key: key, voiceID: voiceID, opts: opts, http: &http.Client{Timeout: 30 * time.Second}, cache: map[string][]byte{}}
+}
+
+// takesTags reports whether the model reads audio tags like "[warm]" as direction, not words.
+func takesTags(model string) bool {
+	return strings.HasPrefix(model, "eleven_v3") || strings.HasPrefix(model, "eleven_v4")
+}
+
+// body is the ElevenLabs request for text.
+func (t *TTS) body(text string) map[string]any {
+	o := t.opts
+	if o.Tag != "" && takesTags(o.Model) {
+		text = o.Tag + " " + text
+	}
+	settings := map[string]any{"stability": o.Stability, "similarity_boost": o.Similarity, "use_speaker_boost": o.SpeakerBoost}
+	if o.Style > 0 && !takesTags(o.Model) {
+		settings["style"] = o.Style
+	}
+	if o.Speed > 0 {
+		settings["speed"] = o.Speed
+	}
+	return map[string]any{"text": text, "model_id": o.Model, "voice_settings": settings}
+}
+
+// WarmFilter softens a bright, sharp clone: less low rumble, a touch of body around 220 Hz,
+// gentler highs, de-essing and light compression.
+const WarmFilter = "highpass=f=70,equalizer=f=220:t=q:w=1:g=2,treble=g=-4:f=5500,deesser=i=0.4,acompressor=threshold=-18dB:ratio=2:attack=10:release=150"
+
+func warm(ctx context.Context, mp3 []byte) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-af", WarmFilter, "-ar", "44100", "-b:a", "128k", "-f", "mp3", "pipe:1")
+	cmd.Stdin = bytes.NewReader(mp3)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("ffmpeg warm: %v %s", err, errb.String())
+	}
+	return out.Bytes(), nil
 }
 
 // Speak returns MP3 audio for text.
 func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
-	sum := sha1.Sum([]byte(t.voiceID + "|" + text))
+	sum := sha1.Sum([]byte(fmt.Sprintf("%s|%+v|%s", t.voiceID, t.opts, text)))
 	k := hex.EncodeToString(sum[:])
 	t.mu.Lock()
 	if b, ok := t.cache[k]; ok {
@@ -40,13 +96,7 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 	}
 	t.mu.Unlock()
 
-	body, _ := json.Marshal(map[string]any{
-		"text":     text,
-		"model_id": t.model,
-		"voice_settings": map[string]any{
-			"stability": 0.5, "similarity_boost": 0.8,
-		},
-	})
+	body, _ := json.Marshal(t.body(text))
 	url := fmt.Sprintf("https://api.elevenlabs.io/v1/text-to-speech/%s?output_format=mp3_44100_128", t.voiceID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -69,6 +119,11 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 			msg = msg[:200]
 		}
 		return nil, fmt.Errorf("elevenlabs: %d %s", resp.StatusCode, msg)
+	}
+	if t.opts.Warm && FFmpegAvailable() {
+		if soft, err := warm(ctx, audio); err == nil {
+			audio = soft
+		}
 	}
 
 	t.mu.Lock()

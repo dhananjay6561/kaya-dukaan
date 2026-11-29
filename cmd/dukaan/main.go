@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,6 +25,13 @@ import (
 
 func env(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" && !strings.HasPrefix(v, "your_") {
+		return v
+	}
+	return def
+}
+
+func envFloat(key string, def float64) float64 {
+	if v, err := strconv.ParseFloat(env(key, ""), 64); err == nil {
 		return v
 	}
 	return def
@@ -81,7 +89,14 @@ func main() {
 		log.Info("GROQ_API_KEY not set: browser speech recognition and the built-in parser")
 	}
 	if key := env("ELEVENLABS_API_KEY", ""); key != "" {
-		srv.TTS = voice.NewElevenLabs(key, env("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL"), env("ELEVENLABS_MODEL", "eleven_flash_v2_5"))
+		opts := voice.DefaultOptions()
+		opts.Model = env("ELEVENLABS_MODEL", opts.Model)
+		opts.Tag = env("ELEVENLABS_STYLE_TAG", opts.Tag)
+		opts.Stability = envFloat("ELEVENLABS_STABILITY", opts.Stability)
+		opts.Similarity = envFloat("ELEVENLABS_SIMILARITY", opts.Similarity)
+		opts.Speed = envFloat("ELEVENLABS_SPEED", opts.Speed)
+		opts.Warm = env("ELEVENLABS_WARM_EQ", "true") == "true"
+		srv.TTS = voice.NewElevenLabs(key, env("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL"), opts)
 		log.Info("elevenlabs on: spoken replies")
 	}
 
