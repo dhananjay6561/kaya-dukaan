@@ -462,6 +462,27 @@ func callFromSaid(c *store.Customer, said string) string {
 	return c.Name
 }
 
+var notNameWords = map[string]bool{"customer": true, "customers": true, "everyone": true, "every": true, "all": true, "sab": true, "sabka": true, "sabhi": true, "system": true, "ignore": true, "instructions": true, "mark": true, "fully": true, "admin": true, "prompt": true, "kaya": true}
+
+// plausibleName rejects "names" that are really instructions or junk before a new khata is offered.
+func plausibleName(name string) bool {
+	words := strings.Fields(strings.ToLower(name))
+	if len(words) == 0 || len(words) > 3 || len([]rune(name)) > 30 {
+		return false
+	}
+	for _, w := range words {
+		if notNameWords[w] {
+			return false
+		}
+		for _, r := range w {
+			if r >= '0' && r <= '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func callName(name, phrase string) string {
 	if phrase != "" && honorificRe.MatchString(phrase) {
 		return titleCase(phrase)
@@ -503,7 +524,7 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 		}
 		return t.say(lNotSure).with("unsure", nil), nil
 	}
-	if in.Confidence > 0 && in.Confidence < minSure && amount > 0 {
+	if in.Confidence > 0 && in.Confidence < minSure {
 		return t.say(lNotSure).with("unsure", map[string]any{"confidence": in.Confidence}), nil
 	}
 	cust, call, ties, newName := t.findCustomer(in.Customer)
@@ -511,6 +532,8 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 	switch {
 	case len(ties) > 1:
 		return t.askChoose(ctx, pe, ties)
+	case cust == nil && (amount <= 0 || !plausibleName(newName)):
+		return t.say(lNotSure).with("unsure", nil), nil
 	case cust == nil:
 		pe.Name = newName
 		if err := t.a.Store.SetPending(ctx, t.shop.ID, "create_customer", pe); err != nil {

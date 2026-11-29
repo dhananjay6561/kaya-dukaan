@@ -105,12 +105,19 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 
 	matches := FindNames(toks, c.Customers)
 	var named *Match
+	people := 0
 	if len(matches) > 0 {
 		named = &matches[0]
 		in.Customer = strings.TrimSpace(strings.Join(toks[named.Start:named.End], " "))
 		if one, ties := Resolve(matches); one == nil && len(ties) > 1 {
 			in.Customer = toks[named.Start]
 		}
+		// Different people named in different places ("Ramesh ... Sharma ji") is never one entry.
+		spans := map[int]bool{}
+		for _, m := range matches {
+			spans[m.Start] = true
+		}
+		people = len(spans)
 	}
 
 	switch {
@@ -144,8 +151,8 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 	products := FindNames(toks, c.Products)
 	orderWords := anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "reorder", "bhej", "bhejo")
 	if len(products) > 0 && named == nil {
-		in2 := anyOf(canon, "aa gaya", "aa gayi", "aa gaye", "aa gai", "aa gae", "aaya", "aayi", "aaye", "aai", "mil gaya", "mil gayi", "mil gai", "received", "arrived", "delivered", "aa chuka", "aa chuki", "jod do", "add karo", "came")
-		out := anyOf(canon, "bik gaya", "bik gayi", "bik gaye", "bik gai", "bik gae", "bika", "biki", "beche", "becha", "bech diya", "sold", "kharab", "tut gaya", "toot gaya", "waste", "use ho gaya", "nikal gaya")
+		in2 := anyOf(canon, "aa gaya", "aa gayi", "aa gaye", "aa gai", "aa gae", "aa gyi", "aa gya", "aa gye", "aaya", "aayi", "aaye", "aai", "mil gaya", "mil gayi", "mil gai", "received", "arrived", "delivered", "aa chuka", "aa chuki", "jod do", "add karo", "came")
+		out := anyOf(canon, "bik gaya", "bik gayi", "bik gaye", "bik gai", "bik gae", "bik gyi", "bik gya", "bik gye", "bika", "biki", "beche", "becha", "bech diya", "sold", "kharab", "tut gaya", "toot gaya", "waste", "use ho gaya", "nikal gaya")
 		if (in2 || out) && !anyOf(canon, "order", "mangva", "mangwa", "bhej", "bhejo") {
 			in.Type, in.Confidence, in.Product = StockIn, 0.9, products[0].Name
 			if out {
@@ -220,6 +227,9 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 		conf = 0.8
 	}
 	if kind != "" {
+		if people > 1 {
+			conf = 0.3
+		}
 		in.Type, in.Confidence = kind, conf
 		if named == nil {
 			in.Customer = guessName(toks, canon)
