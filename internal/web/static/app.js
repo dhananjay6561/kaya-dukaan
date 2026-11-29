@@ -381,7 +381,9 @@ function renderWhatsApp() {
       <form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="Or link by number: 91XXXXXXXXXX"><button class="small" type="submit">Get code</button></form>
       ${S.pairCode ? `<p class="code">${esc(S.pairCode)}</p><p class="muted">Linked devices → Link a device → Link with phone number instead, then enter this code.</p>` : ""}</div></div>`;
   } else {
-    html = `<div class="wa-text"><p>Status: ${esc(st.state || "starting")}.</p><button class="small" id="waRepair">Show a new QR code</button></div>`;
+    html = `<div class="wa-text"><p><b>The link code expired.</b> Start a fresh one when the phone is ready.</p><button class="small" id="waRepair">Show a new QR code</button>
+      <form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="Or link by number: 91XXXXXXXXXX"><button class="small" type="submit">Get code</button></form>
+      ${S.pairCode ? `<p class="code">${esc(S.pairCode)}</p><p class="muted">Linked devices → Link a device → Link with phone number instead, then enter this code.</p>` : ""}</div>`;
   }
   if ($("#waCard").dataset.html !== html) {
     const focused = document.activeElement && document.activeElement.id === "pairPhone" ? $("#pairPhone").value : null;
