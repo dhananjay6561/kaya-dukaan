@@ -28,7 +28,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 
 /* top bar */
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 28px 14px; }
-.brand { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1 1 auto; }
 .wordmark { font: 600 28px/1 var(--serif); letter-spacing: -.01em; white-space: nowrap; }
 .dot { color: var(--yellow); }
 select {
@@ -36,7 +36,7 @@ select {
   background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%);
   background-position: calc(100% - 17px) 53%, calc(100% - 12px) 53%; background-size: 5px 5px; background-repeat: no-repeat;
 }
-.top-right { display: flex; gap: 8px; align-items: center; }
+.top-right { display: flex; gap: 8px; align-items: center; flex: none; }
 .pop-wrap { position: relative; }
 .status-pill { min-width: 236px; justify-content: center; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-2); background: var(--card); border-radius: 999px; padding: 6px 13px; font-size: 13px; }
 .icon-round { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--card); display: grid; place-items: center; padding: 0; flex: none; }
@@ -65,6 +65,9 @@ select {
 .talk-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px 14px; border-bottom: 1px solid var(--line); }
 .talk-head h1 { font: 600 21px/1.2 var(--serif); margin: 0; }
 .sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.lang-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+.lang-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+.lang-note { font-size: 12px; color: #6b5300; background: var(--yellow-soft); border-radius: 8px; padding: 6px 10px; margin: 8px 20px 0; }
 .langs { display: flex; background: var(--paper); border-radius: 999px; padding: 3px; border: 1px solid var(--line); flex: none; }
 .langs button { border: 0; background: none; padding: 4px 11px; border-radius: 999px; font-size: 13px; color: var(--ink-2); }
 .langs button[aria-checked="true"] { background: var(--ink); color: var(--paper); }
@@ -135,7 +138,8 @@ select {
 .mic-help strong { font: 600 18px/1.2 var(--serif); }
 .mic-help span { color: var(--muted); font-size: 13px; }
 .mic-tools { display: flex; align-items: center; gap: 8px; }
-.tool { border: 1px solid var(--line-2); background: var(--card); border-radius: 999px; padding: 7px 13px; font-size: 13px; white-space: nowrap; }
+.tool { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-2); background: var(--card); border-radius: 999px; padding: 7px 13px; font-size: 13px; white-space: nowrap; }
+.tool svg { width: 16px; height: 16px; stroke: currentColor; flex: none; }
 .tool[aria-expanded="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 #typeForm { display: flex; gap: 8px; margin-top: 12px; }
 #typeForm input { flex: 1; min-width: 0; border: 1px solid var(--line-2); background: #fff; border-radius: 10px; padding: 9px 12px; font: inherit; }
@@ -233,11 +237,13 @@ code { font-size: 12px; background: var(--paper); padding: 1px 6px; border-radiu
   .layout { padding: 0 12px 20px; gap: 14px; }
   .wordmark { font-size: 22px; }
   .brand { gap: 10px; }
-  select { max-width: 150px; }
+  select { max-width: none; min-width: 0; flex: 1 1 auto; width: 0; }
+  .top-right { gap: 6px; }
   .status-pill .txt { display: none; }
   .status-pill { min-width: 0; }
   .wa-banner .muted { display: none; }
   .talk-head { flex-direction: column; align-items: flex-start; }
+  .lang-wrap { align-items: flex-start; }
   .msg { max-width: 92%; }
   .mic { width: 60px; height: 60px; }
   .mic-help span { display: none; }
@@ -248,6 +254,12 @@ code { font-size: 12px; background: var(--paper); padding: 1px 6px; border-radiu
   .tabs button { padding: 9px 9px 11px; }
   .wa { grid-template-columns: 1fr; }
   .sheet { bottom: 100px; }
+}
+@media (max-width: 520px) {
+  .tool { padding: 0; width: 34px; height: 34px; justify-content: center; }
+  .tool span { display: none; }
+  .mic-row { gap: 12px; }
+  .mic-help strong { font-size: 16px; line-height: 1.25; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
