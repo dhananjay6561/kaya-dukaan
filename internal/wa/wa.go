@@ -50,6 +50,7 @@ type Client struct {
 	me      string
 	started time.Time
 	sent    map[types.MessageID]bool
+	renews  int
 }
 
 func New(ctx context.Context, dbURL string, log *slog.Logger, handler Handler) (*Client, error) {
@@ -125,6 +126,18 @@ func (c *Client) pair(ctx context.Context, cli *whatsmeow.Client) error {
 				c.log.Info("whatsapp linked")
 			case "timeout":
 				c.setState("qr_expired", "")
+				c.mu.Lock()
+				c.renews++
+				again := c.renews <= 30
+				c.mu.Unlock()
+				if again {
+					go func() {
+						time.Sleep(2 * time.Second)
+						if err := c.Repair(context.Background()); err != nil {
+							c.log.Warn("whatsapp qr refresh failed", "err", err)
+						}
+					}()
+				}
 			default:
 				if item.Error != nil {
 					c.log.Warn("whatsapp pairing", "event", item.Event, "err", item.Error)
@@ -174,7 +187,7 @@ func (c *Client) onEvent(ctx context.Context, evt any) {
 	switch e := evt.(type) {
 	case *events.Connected:
 		c.mu.Lock()
-		c.state, c.qr = "connected", ""
+		c.state, c.qr, c.renews = "connected", "", 0
 		if c.cli != nil && c.cli.Store.ID != nil {
 			c.me = c.cli.Store.ID.User
 		}
