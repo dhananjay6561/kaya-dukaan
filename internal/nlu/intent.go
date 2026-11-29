@@ -11,6 +11,8 @@ const (
 	Balance   = "balance"
 	Reorder   = "reorder"
 	Stock     = "stock"
+	StockIn   = "stock_in"
+	StockOut  = "stock_out"
 	Summary   = "summary"
 	Dues      = "dues"
 	Remind    = "remind"
