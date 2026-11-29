@@ -1,0 +1,342 @@
+package wa
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	_ "github.com/lib/pq"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
+)
+
+// LinkBrowser is how Kaya appears under Linked devices. WhatsApp rejects a link-by-code request
+// unless this reads "Browser (OS)" with a common browser and OS.
+const LinkBrowser = "Chrome (Linux)"
+
+// session is the part of a WhatsApp connection the link lifecycle needs.
+type session interface {
+	AddEventHandler(handler whatsmeow.EventHandler) uint32
+	GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error)
+	ConnectContext(ctx context.Context) error
+	Disconnect()
+	IsConnected() bool
+	IsLoggedIn() bool
+	PairPhone(ctx context.Context, phone string, showPushNotification bool, clientType whatsmeow.PairClientType, clientDisplayName string) (string, error)
+	Linked() bool
+	OwnPhone() string
+	DeleteDevice(ctx context.Context) error
+	Raw() *whatsmeow.Client
+}
+
+type realSession struct{ *whatsmeow.Client }
+
+func (r realSession) Linked() bool { return r.Store.ID != nil }
+
+func (r realSession) OwnPhone() string {
+	if r.Store.ID == nil {
+		return ""
+	}
+	return r.Store.ID.User
+}
+
+func (r realSession) DeleteDevice(ctx context.Context) error { return r.Store.Delete(ctx) }
+
+func (r realSession) Raw() *whatsmeow.Client { return r.Client }
+
+// Client keeps one linked WhatsApp device. The owner talks to that number; Kaya answers there and
+// sends orders and reminders from it.
+type Client struct {
+	log        *slog.Logger
+	handler    Handler
+	newSession func(ctx context.Context) (session, error)
+	renewDelay time.Duration
+	maxRenews  int
+	waitQR     time.Duration
+
+	life sync.Mutex // serialises starting, restarting and logging out
+
+	mu      sync.RWMutex
+	sess    session
+	state   string
+	qr      string
+	me      string
+	started time.Time
+	sent    map[types.MessageID]bool
+	renews  int
+}
+
+func New(ctx context.Context, dbURL string, log *slog.Logger, handler Handler) (*Client, error) {
+	name := "Kaya Dukaan"
+	store.DeviceProps.Os = &name
+	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum()
+	container, err := sqlstore.New(ctx, "postgres", dbURL, waLog.Noop)
+	if err != nil {
+		return nil, fmt.Errorf("whatsapp store: %w", err)
+	}
+	newSession := func(ctx context.Context) (session, error) {
+		device, err := container.GetFirstDevice(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return realSession{whatsmeow.NewClient(device, waLog.Noop)}, nil
+	}
+	return newClient(log, handler, newSession), nil
+}
+
+func newClient(log *slog.Logger, handler Handler, newSession func(ctx context.Context) (session, error)) *Client {
+	return &Client{
+		log: log, handler: handler, newSession: newSession,
+		renewDelay: 2 * time.Second, maxRenews: 6, waitQR: 5 * time.Second,
+		state: "starting", sent: map[types.MessageID]bool{},
+	}
+}
+
+type Status struct {
+	State string `json:"state"`
+	QR    string `json:"qr,omitempty"`
+	Phone string `json:"phone,omitempty"`
+}
+
+func (c *Client) Status() Status {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return Status{State: c.state, QR: c.qr, Phone: c.me}
+}
+
+func (c *Client) setState(state, qr string) {
+	c.mu.Lock()
+	c.state, c.qr = state, qr
+	c.mu.Unlock()
+}
+
+func (c *Client) current() session {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.sess
+}
+
+func (c *Client) isCurrent(s session) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.sess == s
+}
+
+// raw returns the current whatsmeow client for messaging; callers hold c.mu.
+func (c *Client) raw() *whatsmeow.Client {
+	if c.sess == nil {
+		return nil
+	}
+	return c.sess.Raw()
+}
+
+func (c *Client) Connected() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.sess != nil && c.state == "connected" && c.sess.IsConnected()
+}
+
+// Start connects the stored device, or starts linking a new one.
+func (c *Client) Start(ctx context.Context) error {
+	c.life.Lock()
+	defer c.life.Unlock()
+	return c.start(ctx)
+}
+
+func (c *Client) start(ctx context.Context) error {
+	s, err := c.newSession(ctx)
+	if err != nil {
+		return err
+	}
+	s.AddEventHandler(func(evt any) { c.onEvent(ctx, s, evt) })
+	c.mu.Lock()
+	c.sess = s
+	c.started = time.Now()
+	c.mu.Unlock()
+	if !s.Linked() {
+		return c.pair(ctx, s)
+	}
+	c.setState("connecting", "")
+	return s.ConnectContext(ctx)
+}
+
+// pair shows QR codes for s. Every event is checked against the current session, so a timer or
+// channel left over from an earlier session can never touch a newer one.
+func (c *Client) pair(ctx context.Context, s session) error {
+	ch, err := s.GetQRChannel(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.ConnectContext(ctx); err != nil {
+		return err
+	}
+	c.setState("qr", "")
+	go func() {
+		for item := range ch {
+			if !c.isCurrent(s) {
+				return
+			}
+			switch item.Event {
+			case "code":
+				c.setState("qr", item.Code)
+			case "success":
+				c.mu.Lock()
+				c.state, c.qr, c.renews = "connecting", "", 0
+				c.mu.Unlock()
+				c.log.Info("whatsapp linked")
+				return
+			case "timeout":
+				c.mu.Lock()
+				c.state, c.qr = "qr_expired", ""
+				c.renews++
+				again := c.renews <= c.maxRenews
+				c.mu.Unlock()
+				if again {
+					go c.renewAfter(s)
+				}
+				return
+			default:
+				if item.Error != nil {
+					c.log.Warn("whatsapp pairing", "event", item.Event, "err", item.Error)
+				}
+			}
+		}
+	}()
+	return nil
+}
+
+func (c *Client) renewAfter(s session) {
+	time.Sleep(c.renewDelay)
+	c.life.Lock()
+	defer c.life.Unlock()
+	if !c.isCurrent(s) || c.Status().State != "qr_expired" {
+		return
+	}
+	if err := c.restart(context.Background(), s); err != nil {
+		c.log.Warn("whatsapp qr refresh failed", "err", err)
+	}
+}
+
+var ErrAlreadyLinked = errors.New("whatsapp is already linked")
+
+// PairCode links by phone number instead of QR: WhatsApp on that phone asks for this 8-character code
+// under Linked devices → Link with phone number instead. An expired session is replaced first.
+func (c *Client) PairCode(ctx context.Context, phone string) (string, error) {
+	phone = NormalizePhone(phone)
+	if len(phone) < 10 {
+		return "", fmt.Errorf("phone number needs the country code, like 919812345678")
+	}
+	switch c.Status().State {
+	case "connected":
+		return "", ErrAlreadyLinked
+	case "qr":
+	default:
+		if err := c.Fresh(ctx); err != nil {
+			return "", err
+		}
+		deadline := time.Now().Add(c.waitQR)
+		for c.Status().State != "qr" {
+			if time.Now().After(deadline) {
+				return "", fmt.Errorf("whatsapp did not get ready to link (state %s)", c.Status().State)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	s := c.current()
+	if s == nil {
+		return "", fmt.Errorf("whatsapp not started")
+	}
+	return s.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, LinkBrowser)
+}
+
+// NormalizePhone keeps only digits: "+91 63867-37246" -> "916386737246".
+func NormalizePhone(phone string) string {
+	var b strings.Builder
+	for _, r := range phone {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// Repair replaces an unlinked or expired session. A linked, logged-in device is left alone.
+func (c *Client) Repair(ctx context.Context) error {
+	c.life.Lock()
+	defer c.life.Unlock()
+	return c.restart(ctx, c.current())
+}
+
+// Fresh is Repair on request: it also resets the automatic QR refresh budget.
+func (c *Client) Fresh(ctx context.Context) error {
+	c.life.Lock()
+	defer c.life.Unlock()
+	c.mu.Lock()
+	c.renews = 0
+	c.mu.Unlock()
+	return c.restart(ctx, c.current())
+}
+
+// restart never deletes a device; only a logout from the phone does that.
+func (c *Client) restart(ctx context.Context, old session) error {
+	if old != nil {
+		if old.Linked() && old.IsLoggedIn() {
+			return nil
+		}
+		old.Disconnect()
+	}
+	return c.start(ctx)
+}
+
+func (c *Client) onEvent(ctx context.Context, s session, evt any) {
+	if !c.isCurrent(s) {
+		return
+	}
+	switch e := evt.(type) {
+	case *events.Connected:
+		if !s.Linked() {
+			return
+		}
+		c.mu.Lock()
+		c.state, c.qr, c.renews, c.me = "connected", "", 0, s.OwnPhone()
+		c.mu.Unlock()
+		c.log.Info("whatsapp connected", "phone", s.OwnPhone())
+	case *events.LoggedOut:
+		c.setState("logged_out", "")
+		go c.relink(s)
+	case *events.Disconnected:
+		if c.Status().State == "connected" {
+			c.setState("connecting", "")
+		}
+	case *events.Message:
+		go c.onMessage(ctx, e)
+	}
+}
+
+// relink runs after the phone removed Kaya from Linked devices: the dead device is deleted and
+// linking starts again.
+func (c *Client) relink(s session) {
+	c.life.Lock()
+	defer c.life.Unlock()
+	if !c.isCurrent(s) {
+		return
+	}
+	s.Disconnect()
+	if s.Linked() {
+		if err := s.DeleteDevice(context.Background()); err != nil {
+			c.log.Warn("whatsapp delete device", "err", err)
+		}
+	}
+	if err := c.start(context.Background()); err != nil {
+		c.log.Warn("whatsapp re-link failed", "err", err)
+	}
+}
