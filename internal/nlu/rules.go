@@ -142,6 +142,15 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 	}
 
 	products := FindNames(toks, c.Products)
+	orderWords := anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "reorder", "bhej", "bhejo")
+	stockWords := anyOf(canon, "kitna", "kitni", "kitne", "bacha", "bachi", "bache", "left", "how much", "how many", "stock")
+	if !orderWords && stockWords && named == nil && (len(products) > 0 || has(canon, "stock")) {
+		in.Type, in.Confidence = Stock, 0.9
+		if len(products) > 0 {
+			in.Product = products[0].Name
+		}
+		return in, nil
+	}
 	if anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "khatam", "reorder", "stock", "kam ho", "kam hai", "khatam hone") ||
 		(len(products) > 0 && anyOf(canon, "bhej", "bhejo")) {
 		in.Type, in.Confidence = Reorder, 0.9

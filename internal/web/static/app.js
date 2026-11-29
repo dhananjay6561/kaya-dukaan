@@ -406,6 +406,8 @@ function cardHTML(card) {
       return d ? `<div class="rc"><span class="lbl">Undone</span><div style="text-decoration:line-through">${esc(d.summary)}</div></div>` : "";
     case "status":
       return d && d.length ? `<div class="rc"><ul>${d.map((a) => `<li><span style="${a.undone_at ? "text-decoration:line-through" : ""}">${esc(a.summary)}</span><span class="muted">${ago(a.created_at)}</span></li>`).join("")}</ul></div>` : "";
+    case "stock":
+      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}</span><span class="amt">${d.stock} ${esc(d.unit)}</span></div><div class="said">reorder below ${d.reorder_level} ${esc(d.unit)}</div></div>` : "";
     case "unclear":
       return d && d.heard ? `<div class="rc"><span class="lbl">Heard (not saved)</span><div class="said">“${esc(d.heard)}”</div></div>` : "";
   }

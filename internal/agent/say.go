@@ -41,6 +41,8 @@ var (
 	lOrderSaved   = line{"Order pakka ho gaya: %s ke liye taiyaar hai.", "ऑर्डर पक्का हो गया: %s के लिए तैयार है।", "Order confirmed and ready for %s."}
 	lWhichProduct = line{"Kaunsa saamaan mangwana hai?", "कौन सा सामान मंगवाना है?", "Which item should I order?"}
 	lLowStock     = line{"%s kam hai. %s ko order bhejun?", "%s कम है। %s को ऑर्डर भेजूँ?", "%s is running low. Send the order to %s?"}
+	lStockLeft    = line{"%s: %d %s bacha hai.", "%s: %d %s बचा है।", "%s: %d %s left."}
+	lStockLowAsk  = line{"%s sirf %d %s bacha hai, kam hai. %s ko %d %s ka order bhejun?", "%s सिर्फ़ %d %s बचा है, कम है। %s को %d %s का ऑर्डर भेजूँ?", "Only %[2]d %[3]s of %[1]s left, that's low. Send %[4]s an order for %[5]d %[6]s?"}
 	lStockFine    = line{"Abhi sab stock theek hai.", "अभी सब स्टॉक ठीक है।", "All stock looks fine right now."}
 	lSummary      = line{"Aaj ka hisaab: %s udhaar diya, %s wapas aaye. Kul baaki %s, %d logon par.", "आज का हिसाब: %s रुपये उधार दिए, %s रुपये वापस आए। कुल बाकी %s रुपये, %d लोगों पर।", "Today: %s given on credit, %s received. Total due %s across %d customers."}
 	lOverdue      = line{"%d log 14 din se nahi chukaye: %s. Inko yaad dilaun?", "%d लोगों ने 14 दिन से नहीं चुकाया: %s। इनको याद दिलाऊँ?", "%d haven't paid in 14 days: %s. Shall I remind them?"}

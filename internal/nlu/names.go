@@ -35,6 +35,9 @@ func similar(a, b string) bool {
 		return true
 	}
 	la, lb := len([]rune(a)), len([]rune(b))
+	if la == lb && la >= 3 && obliqueOf(a, b) {
+		return true
+	}
 	if la < 4 || lb < 4 {
 		return false
 	}
@@ -43,6 +46,17 @@ func similar(a, b string) bool {
 		allowed = 2
 	}
 	return levenshtein(a, b) <= allowed
+}
+
+// obliqueOf matches Hindi word endings that change with grammar: aata/aate, kela/kele, ladka/ladke.
+func obliqueOf(a, b string) bool {
+	ra, rb := []rune(a), []rune(b)
+	n := len(ra)
+	if string(ra[:n-1]) != string(rb[:n-1]) {
+		return false
+	}
+	ends := "aei"
+	return strings.ContainsRune(ends, ra[n-1]) && strings.ContainsRune(ends, rb[n-1])
 }
 
 func levenshtein(a, b string) int {
