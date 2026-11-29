@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dukaan
+      POSTGRES_PASSWORD: dukaan
+      POSTGRES_DB: dukaan
+    volumes:
+      - dukaan-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dukaan -d dukaan"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://dukaan:dukaan@db:5432/dukaan?sslmode=disable
+      PORT: "3000"
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_STT_MODEL: ${GROQ_STT_MODEL:-whisper-large-v3-turbo}
+      GROQ_LLM_MODEL: ${GROQ_LLM_MODEL:-openai/gpt-oss-120b}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-}
+      ELEVENLABS_MODEL: ${ELEVENLABS_MODEL:-eleven_flash_v2_5}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+      WHATSAPP_OWNER_PHONE: ${WHATSAPP_OWNER_PHONE:-}
+      DEMO_DISTRIBUTOR_PHONE: ${DEMO_DISTRIBUTOR_PHONE:-}
+      DEMO_CUSTOMER_PHONE: ${DEMO_CUSTOMER_PHONE:-}
+      SUMMARY_TIME: ${SUMMARY_TIME:-21:00}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  dukaan-db:
