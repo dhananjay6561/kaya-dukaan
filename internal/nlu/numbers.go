@@ -1,0 +1,185 @@
+package nlu
+
+import (
+	"strconv"
+	"strings"
+)
+
+var hindiUnits = strings.Fields(`
+ek do teen char paanch chhah saat aath nau das
+gyarah barah terah chaudah pandrah solah satrah atharah unnis bees
+ikkis bais teis chaubis pachchis chhabbis sattais atthais untis tees
+iktis battis taintis chauntis paintis chhattis saintis adtis untalis chalis
+iktalis bayalis taintalis chavalis paintalis chhiyalis saintalis adtalis unchas pachaas
+ikyavan bavan tirpan chauvan pachpan chhappan sattavan atthavan unsath saath
+iksath basath tirsath chausath painsath chhiyasath sadsath adsath unhattar sattar
+ikhattar bahattar tihattar chauhattar pachhattar chhihattar satattar athattar unasi assi
+ikyasi bayasi tirasi chaurasi pachasi chhiyasi sattasi athasi navasi nabbe
+ikyanve banve tiranve chauranve pachanve chhiyanve sattanve atthanve ninyanve`)
+
+var englishSmall = strings.Fields(`one two three four five six seven eight nine ten
+eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen`)
+
+var englishTens = map[string]int64{"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+
+var numberWords = map[string]int64{}
+
+const (
+	mulHundred  = -100
+	mulThousand = -1000
+	mulLakh     = -100000
+)
+
+var fractions = map[string]float64{"dedh": 1.5, "derh": 1.5, "dhai": 2.5, "adhai": 2.5, "dhaai": 2.5}
+var fractionAdds = map[string]float64{"sava": 0.25, "sawa": 0.25, "sade": 0.5, "sadhe": 0.5, "saade": 0.5, "saadhe": 0.5, "paune": -0.25}
+
+func init() {
+	for i, w := range hindiUnits {
+		numberWords[Canon(w)] = int64(i + 1)
+	}
+	for _, alt := range [][2]any{{"char", 4}, {"chaar", 4}, {"panch", 5}, {"chhe", 6}, {"chhai", 6}, {"chah", 6}, {"sat", 7}, {"nau", 9}, {"nao", 9}, {"pachas", 50}, {"pachaas", 50}, {"sath", 60}, {"nabe", 90}, {"nabbe", 90}, {"bis", 20}, {"tis", 30}} {
+		numberWords[Canon(alt[0].(string))] = int64(alt[1].(int))
+	}
+	for i, w := range englishSmall {
+		numberWords[Canon(w)] = int64(i + 1)
+	}
+	for w, v := range englishTens {
+		numberWords[Canon(w)] = v
+	}
+	for _, w := range []string{"sau", "so", "hundred"} {
+		numberWords[Canon(w)] = mulHundred
+	}
+	for _, w := range []string{"hazaar", "hazar", "hajar", "thousand", "hazaar"} {
+		numberWords[Canon(w)] = mulThousand
+	}
+	for _, w := range []string{"lakh", "lac", "lakhs"} {
+		numberWords[Canon(w)] = mulLakh
+	}
+	// "do" is also "do" (give) in "likh do"; "so" collides with English. Handled by context in Numbers.
+}
+
+// Number is a numeric value found in the token stream.
+type Number struct {
+	Value float64
+	Start int
+	End   int // exclusive
+}
+
+func (n Number) Int() int64 { return int64(n.Value + 0.5) }
+
+// Numbers finds digit and spoken numbers: "do sau saath" -> 260, "dhai sau" -> 250, "two fifty" -> 250,
+// "1,140" -> 1140, "sade teen hazaar" -> 3500.
+func Numbers(toks []string) []Number {
+	var out []Number
+	i := 0
+	for i < len(toks) {
+		start := i
+		var total, current float64
+		var got bool
+		var frac, fracAdd float64
+		for i < len(toks) {
+			t := toks[i]
+			c := Canon(t)
+			if v, err := strconv.ParseFloat(t, 64); err == nil && isDigitStr(t) {
+				if got {
+					break
+				}
+				current += v
+				got = true
+				i++
+				continue
+			}
+			if f, ok := fractions[c]; ok && i+1 < len(toks) && numberWords[Canon(toks[i+1])] < 0 {
+				frac = f
+				got = true
+				i++
+				continue
+			}
+			if f, ok := fractionAdds[c]; ok && i+1 < len(toks) && numberWords[Canon(toks[i+1])] != 0 {
+				fracAdd = f
+				i++
+				continue
+			}
+			if got && (c == "and" || c == "aur") && i+1 < len(toks) && numberWords[Canon(toks[i+1])] > 0 {
+				i++
+				continue
+			}
+			v, ok := numberWords[c]
+			if !ok || !numberContext(toks, i, got) {
+				break
+			}
+			switch {
+			case v > 0:
+				if got && current > 0 && current < 10 && v >= 10 && v < 100 && !words2(toks, start, i) {
+					// "two fifty" -> 250
+					current = current*100 + float64(v)
+				} else {
+					current += float64(v)
+				}
+				if fracAdd != 0 {
+					current += fracAdd
+					fracAdd = 0
+				}
+			case v < 0:
+				mul := float64(-v)
+				base := current
+				if frac != 0 {
+					base, frac = frac, 0
+				}
+				if base == 0 {
+					base = 1
+				}
+				if mul >= 1000 {
+					total += base * mul
+					current = 0
+				} else {
+					current = base * mul
+				}
+			}
+			got = true
+			i++
+		}
+		if got {
+			out = append(out, Number{Value: total + current, Start: start, End: i})
+		}
+		if i == start {
+			i++
+		}
+	}
+	return out
+}
+
+func words2(toks []string, start, i int) bool {
+	for _, t := range toks[start:i] {
+		if v := numberWords[Canon(t)]; v < 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// numberContext rules out number words used as ordinary words ("likh do", "so").
+func numberContext(toks []string, i int, inNumber bool) bool {
+	c := Canon(toks[i])
+	switch c {
+	case "do":
+		if inNumber {
+			return true
+		}
+		if i > 0 {
+			switch Canon(toks[i-1]) {
+			case "likh", "bhej", "de", "kar", "hata", "bata", "rakh", "chod", "jod", "dal", "mita", "le", "dila", "sun", "rehne":
+				return false
+			}
+		}
+		if i+1 >= len(toks) {
+			return false
+		}
+		return true
+	case "so":
+		return inNumber
+	case "ek":
+		return true
+	}
+	return true
+}
