@@ -101,3 +101,50 @@ func canonPhrase(s string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+func TestStockQuestions(t *testing.T) {
+	for text, product := range map[string]string{
+		"aate ki kitni bori bachi hai?": "Aata",
+		"आटे की कितनी बोरी बची है?":     "Aata",
+		"chawal kitna bacha hai":        "Chawal",
+		"how much rice is left":         "Chawal",
+		"tel kitne bache hain":          "Sarson tel",
+	} {
+		in, _ := Rules{}.Parse(context.Background(), text, "", testCtx)
+		if in.Type != Stock || in.Product != product {
+			t.Errorf("%q: got %s/%q want stock/%q", text, in.Type, in.Product, product)
+		}
+	}
+	in, _ := Rules{}.Parse(context.Background(), "aata khatam, 10 bori order bhej do", "", testCtx)
+	if in.Type != Reorder {
+		t.Errorf("an order request must stay a reorder, got %s", in.Type)
+	}
+	in, _ = Rules{}.Parse(context.Background(), "Sharma ji ka kitna baaki hai?", "", testCtx)
+	if in.Type != Balance {
+		t.Errorf("a balance question must not become a stock question, got %s", in.Type)
+	}
+}
+
+func TestObliqueEndingsMatch(t *testing.T) {
+	for _, pair := range [][2]string{{"aate", "aata"}, {"kele", "kela"}, {"aata", "aati"}} {
+		if !similar(Canon(pair[0]), Canon(pair[1])) {
+			t.Errorf("%s should match %s", pair[0], pair[1])
+		}
+	}
+	for _, pair := range [][2]string{{"tel", "dal"}, {"ram", "raj"}, {"do", "de"}} {
+		if similar(Canon(pair[0]), Canon(pair[1])) {
+			t.Errorf("%s must not match %s", pair[0], pair[1])
+		}
+	}
+}
+
+func TestShortGreetingsStayHindi(t *testing.T) {
+	for _, text := range []string{"hi kaya", "hello", "ok"} {
+		if got := LangOr(text, "hi"); got != "hi" {
+			t.Errorf("%q: got %s, want the shop language", text, got)
+		}
+	}
+	if got := LangOr("how much does Sharma owe", "hi"); got != "en" {
+		t.Errorf("a full English sentence should stay English, got %s", got)
+	}
+}
