@@ -10,6 +10,7 @@ const (
 	Payment   = "payment"
 	Balance   = "balance"
 	Reorder   = "reorder"
+	Stock     = "stock"
 	Summary   = "summary"
 	Dues      = "dues"
 	Remind    = "remind"
@@ -38,6 +39,9 @@ type Intent struct {
 	Confidence float64 `json:"confidence"`
 	ShopName   string  `json:"shop_name,omitempty"`
 	Choice     int     `json:"choice,omitempty"`
+	Known      string  `json:"customer_known,omitempty"`
+	Reply      string  `json:"reply,omitempty"`
+	ReplySpeak string  `json:"reply_speak,omitempty"`
 	Engine     string  `json:"engine"`
 }
 
@@ -106,7 +110,7 @@ func LangOr(text, fallback string) string {
 var englishMarkers = map[string]bool{}
 
 func init() {
-	for _, w := range strings.Fields("the a an to of is was took take paid pay gave give how much does did owe owes on credit today summary order send remove wrong that it yes no please what who whom has have stock running low bags bag rupees remind reminder status pause resume stop start help and for from with my shop name language hello hi okay") {
+	for _, w := range strings.Fields("the a an to of is was took take paid pay gave give how much does did owe owes on credit today summary order send remove wrong that it yes no please what who whom has have stock running low bags bag rupees remind reminder status pause resume stop start help and for from with my shop name language left many") {
 		englishMarkers[w] = true
 	}
 }

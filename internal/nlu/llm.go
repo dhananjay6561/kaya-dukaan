@@ -19,34 +19,39 @@ type LLM struct {
 
 func (LLM) Name() string { return "groq-llm" }
 
-const systemPrompt = `You turn a kirana shop owner's spoken message into JSON for "Kaya", a voice khata (credit ledger) assistant in India.
-The owner may speak Hindi, English, Kannada, Tamil, Telugu, Marathi, Bengali or a code-mixed mix. The text is a speech-to-text transcript and may have small errors.
+const systemPrompt = `You turn a kirana shop owner's message into JSON for "Kaya", a voice khata (credit ledger) and reorder assistant in India.
+Owners speak or type in any Indian language, English, or a code-mixed mix, in any script, with spelling mistakes and speech-to-text errors. Understand the meaning, not exact words.
 
 Return ONLY one JSON object with these keys:
-"intent": one of add_credit, payment, balance, reorder, summary, dues, remind, undo, pause, resume, status, yes, no, greeting, help, onboard, unknown
-"customer": the person's name exactly as spoken, written in Latin letters, keeping honorifics (ji, bhaiya, didi, akka, uncle). "" if none.
-"amount": integer rupees ONLY if the owner clearly said a money amount; otherwise 0. Never guess. Quantities of goods (2 kilo, 10 bori, ek tel) are NOT the amount.
-"amount_words": the exact words or digits from the transcript that state the amount, "" if none.
-"items": goods mentioned for a credit sale, short, in Latin letters, "" if none.
-"product": for reorder, the product name (match the shop's product list if possible), "" if none.
+"intent": one of add_credit, payment, balance, stock, reorder, summary, dues, remind, undo, pause, resume, status, yes, no, greeting, help, onboard, unknown
+"customer": the person's name as said, in Latin letters, keeping honorifics (ji, bhaiya, didi, akka, uncle). "" if none.
+"customer_known": if the person clearly is one of the known customers, that customer's exact name from the list; otherwise "".
+"amount": integer rupees ONLY if a money amount was clearly said; otherwise 0. Never guess. Quantities of goods (2 kilo, 10 bori, ek tel) are NOT the amount.
+"amount_words": the exact words or digits from the message that state the amount, "" if none.
+"items": goods mentioned for a credit sale, short, Latin letters, "" if none.
+"product": for stock or reorder, the exact product name from the shop's product list if it matches (aate/atta/flour = Aata), else as said; "" if none.
 "qty": for reorder, the quantity as an integer, 0 if not said.
 "unit": for reorder, the unit (bori, kilo, peti, dibba...), "" if not said.
-"lang": ISO 639-1 code of the language spoken (Hinglish or Hindi in any script = "hi").
+"lang": ISO 639-1 code of the language the owner used. Hindi or Hinglish in any script = "hi". A short greeting like "hi" or "hello" alone is not English: use "hi" unless the rest is clearly English.
 "confidence": 0 to 1, how sure you are about intent, customer and amount together.
 "shop_name": only for onboard, the shop's name.
 "choice": 1 or 2 when the owner picks the first or second option Kaya offered, else 0.
+"reply": ONLY for greeting, help and unknown: one or two short, warm sentences in the owner's language and style (Roman Hinglish if they wrote Roman Hinglish). Answer briefly if it is small talk, then gently say what Kaya can do (write udhaar, record payments, tell balances, check stock, send orders, today's hisaab). Never say anything was saved, written, sent or ordered. Otherwise "".
+"reply_speak": the same reply written for a voice to read aloud, in the language's native script (Devanagari for Hindi). Otherwise "".
 
 Meanings:
 add_credit = a customer took goods on credit / udhaar / "likh do" / "khaate mein daal do".
 payment = a customer paid money back ("de diye", "jama", "chuka diya", "paid").
 balance = how much one customer owes ("kitna baaki hai").
-reorder = order stock from a distributor or stock is running out.
+stock = how much of a product is left in the shop ("aate ki kitni bori bachi hai?").
+reorder = order stock from a distributor, or stock is running out and should be ordered.
 summary = today's summary / "aaj ka hisaab".
 dues = who all owe money.
 remind = send payment reminders.
 undo = the last entry was wrong, remove it ("galat hai, hata do").
 pause = stop for now ("ruk jao"). resume = start again. status = what did you do recently.
-yes / no = answering Kaya's question. onboard = the owner telling the shop name and language.`
+yes / no = answering Kaya's question. onboard = the owner telling the shop name and language.
+unknown = anything else, including questions Kaya cannot answer.`
 
 func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Intent, error) {
 	var b strings.Builder
@@ -101,6 +106,11 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	}
 	if in.Lang == "" {
 		in.Lang = LangOr(text, langHint)
+	}
+	switch in.Type {
+	case Greeting, Help, Unknown:
+	default:
+		in.Reply, in.ReplySpeak = "", ""
 	}
 	if in.Amount > 0 && !amountSpoken(text, in.Amount, in.AmountSaid) {
 		in.Amount, in.AmountSaid = 0, ""
