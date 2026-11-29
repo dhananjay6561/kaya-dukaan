@@ -223,7 +223,7 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 		hint = shop.Lang
 	}
 	intent := a.parse(ctx, text, hint, pc)
-	if detected := nlu.DetectLang(text); detected != "" && (intent.Lang == "" || (intent.Lang == "en" && detected == "hi")) {
+	if detected := nlu.DetectLang(text); detected != "" {
 		intent.Lang = detected
 	}
 	if intent.Lang == "" {
