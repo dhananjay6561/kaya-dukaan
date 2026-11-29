@@ -1,0 +1,516 @@
+package web
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/skip2/go-qrcode"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
+	"github.com/dhananjay6561/kaya-dukaan/internal/groq"
+	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
+	"github.com/dhananjay6561/kaya-dukaan/internal/store"
+	"github.com/dhananjay6561/kaya-dukaan/internal/voice"
+	"github.com/dhananjay6561/kaya-dukaan/internal/wa"
+)
+
+//go:embed static
+var static embed.FS
+
+type Server struct {
+	Store  *store.Store
+	Agent  *agent.Agent
+	Groq   *groq.Client // nil without GROQ_API_KEY
+	TTS    *voice.TTS   // nil without ELEVENLABS_API_KEY
+	WA     *wa.Client   // nil when WhatsApp is off
+	Log    *slog.Logger
+	WAWant bool
+
+	mu   sync.Mutex
+	subs map[chan string]bool
+}
+
+func (s *Server) Routes() http.Handler {
+	s.subs = map[chan string]bool{}
+	mux := http.NewServeMux()
+	sub, _ := fs.Sub(static, "static")
+	mux.Handle("GET /", http.FileServerFS(sub))
+	mux.HandleFunc("GET /api/config", s.config)
+	mux.HandleFunc("GET /api/shops", s.shops)
+	mux.HandleFunc("POST /api/shops", s.newShop)
+	mux.HandleFunc("GET /api/shops/{id}/state", s.state)
+	mux.HandleFunc("POST /api/shops/{id}/voice", s.voice)
+	mux.HandleFunc("POST /api/shops/{id}/say", s.say)
+	mux.HandleFunc("POST /api/shops/{id}/summary", s.summary)
+	mux.HandleFunc("POST /api/shops/{id}/reset", s.reset)
+	mux.HandleFunc("GET /api/audio/{id}", s.audio)
+	mux.HandleFunc("POST /api/tts", s.tts)
+	mux.HandleFunc("GET /api/events", s.events)
+	mux.HandleFunc("GET /api/whatsapp/qr.png", s.qr)
+	mux.HandleFunc("POST /api/whatsapp/repair", s.repair)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	return logRequests(s.Log, mux)
+}
+
+func logRequests(log *slog.Logger, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		h.ServeHTTP(w, r)
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/events" {
+			log.Info("http", "method", r.Method, "path", r.URL.Path, "ms", time.Since(start).Milliseconds())
+		}
+	})
+}
+
+// Notify tells every open dashboard that a shop changed.
+func (s *Server) Notify(shopID int64) {
+	s.broadcast(fmt.Sprintf(`{"type":"shop","shop_id":%d}`, shopID))
+}
+
+func (s *Server) broadcast(msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ch := range s.subs {
+		select {
+		case ch <- msg:
+		default:
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": code, "message": msg})
+}
+
+func (s *Server) shopID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "bad_shop", "shop id must be a number")
+		return 0, false
+	}
+	return id, true
+}
+
+func (s *Server) config(w http.ResponseWriter, r *http.Request) {
+	cfg := map[string]any{
+		"stt":       "browser",
+		"nlu":       "built-in",
+		"tts":       "browser",
+		"keys":      map[string]bool{"groq": s.Groq != nil, "elevenlabs": s.TTS != nil},
+		"whatsapp":  map[string]any{"enabled": s.WA != nil, "wanted": s.WAWant},
+		"undo_mins": 10,
+	}
+	if s.Groq != nil {
+		cfg["stt"], cfg["nlu"] = "groq-whisper", "groq-llm"
+	}
+	if s.TTS != nil {
+		cfg["tts"] = "elevenlabs"
+	}
+	if s.WA != nil {
+		cfg["whatsapp"] = map[string]any{"enabled": true, "wanted": true, "status": s.WA.Status()}
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) shops(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Store.Shops(r.Context())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) newShop(w http.ResponseWriter, r *http.Request) {
+	shop, err := s.Store.CreateShop(r.Context(), "web-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
+	s.Notify(shop.ID)
+	writeJSON(w, http.StatusCreated, shop)
+}
+
+func (s *Server) state(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.shopID(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	shop, err := s.Store.Shop(ctx, id)
+	if err != nil || shop == nil {
+		fail(w, http.StatusNotFound, "no_shop", "shop not found")
+		return
+	}
+	out := map[string]any{"shop": shop}
+	var errs []error
+	get := func(key string, f func() (any, error)) {
+		v, err := f()
+		if err != nil {
+			errs = append(errs, err)
+		}
+		out[key] = v
+	}
+	get("customers", func() (any, error) { return s.Store.Customers(ctx, id) })
+	get("entries", func() (any, error) { return s.Store.Entries(ctx, id, 40) })
+	get("products", func() (any, error) { return s.Store.Products(ctx, id) })
+	get("orders", func() (any, error) { return s.Store.Orders(ctx, id, 10) })
+	get("reminders", func() (any, error) { return s.Store.Reminders(ctx, id, 10) })
+	get("actions", func() (any, error) { return s.Store.Actions(ctx, id, 8) })
+	get("messages", func() (any, error) { return s.Store.Messages(ctx, id, 60) })
+	get("today", func() (any, error) {
+		n := time.Now().In(time.FixedZone("IST", 19800))
+		return s.Store.Summary(ctx, id, time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()))
+	})
+	if len(errs) > 0 {
+		fail(w, http.StatusInternalServerError, "db", errors.Join(errs...).Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) sttPrompt(ctx context.Context, shopID int64) string {
+	var names []string
+	if cs, err := s.Store.Customers(ctx, shopID); err == nil {
+		for _, c := range cs {
+			names = append(names, c.Name)
+			if len(c.Aliases) > 0 {
+				names = append(names, c.Aliases[0])
+			}
+		}
+	}
+	return "Ramesh bhaiya ne 260 udhaar liya. Sharma ji ne 500 de diye. Khata, baaki, jama, aata, chawal, order. " + strings.Join(names, ", ")
+}
+
+// Transcribe runs speech-to-text for a shop's voice note.
+func (s *Server) Transcribe(ctx context.Context, shopID int64, audio []byte, filename, lang string) (*groq.Transcript, error) {
+	if s.Groq == nil {
+		return nil, errors.New("GROQ_API_KEY not set")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	return s.Groq.Transcribe(ctx, audio, filename, lang, s.sttPrompt(ctx, shopID))
+}
+
+func readAudio(r *http.Request) ([]byte, string, string, error) {
+	f, hdr, err := r.FormFile("audio")
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 15<<20))
+	if err != nil {
+		return nil, "", "", err
+	}
+	mime := hdr.Header.Get("Content-Type")
+	if mime == "" {
+		mime = "audio/webm"
+	}
+	name := hdr.Filename
+	if name == "" || !strings.Contains(name, ".") {
+		name = "note" + extFor(mime)
+	}
+	return data, mime, name, nil
+}
+
+func extFor(mime string) string {
+	switch {
+	case strings.Contains(mime, "ogg"):
+		return ".ogg"
+	case strings.Contains(mime, "mp4"), strings.Contains(mime, "m4a"), strings.Contains(mime, "aac"):
+		return ".m4a"
+	case strings.Contains(mime, "wav"):
+		return ".wav"
+	case strings.Contains(mime, "mpeg"), strings.Contains(mime, "mp3"):
+		return ".mp3"
+	}
+	return ".webm"
+}
+
+// voice is the main path: a recorded voice note goes through Whisper, then the agent.
+func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.shopID(w, r)
+	if !ok {
+		return
+	}
+	if s.Groq == nil {
+		fail(w, http.StatusPreconditionFailed, "key_not_set", "GROQ_API_KEY not set. Using the browser's speech recognition instead.")
+		return
+	}
+	if err := r.ParseMultipartForm(16 << 20); err != nil {
+		fail(w, http.StatusBadRequest, "bad_form", err.Error())
+		return
+	}
+	data, mime, name, err := readAudio(r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "no_audio", err.Error())
+		return
+	}
+	ctx := r.Context()
+	audioID, err := s.Store.SaveAudio(ctx, id, mime, data)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
+	lang := r.FormValue("lang")
+	t, err := s.Transcribe(ctx, id, data, name, sttLang(lang))
+	if err != nil {
+		s.Log.Warn("transcribe failed", "err", err)
+		fail(w, http.StatusBadGateway, "stt_failed", "Speech-to-text failed: "+err.Error())
+		return
+	}
+	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: t.Text, Lang: t.Lang, STTConfidence: t.Confidence, AudioID: &audioID, Source: "web"})
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"transcript": t.Text, "stt_confidence": t.Confidence, "lang": t.Lang, "engine": "groq-whisper", "reply": reply})
+}
+
+func sttLang(uiLang string) string {
+	if i := strings.Index(uiLang, "-"); i > 0 {
+		uiLang = uiLang[:i]
+	}
+	if uiLang == "auto" {
+		return ""
+	}
+	return uiLang
+}
+
+// say takes text from the browser's own speech recognition (no key needed), plus the recording.
+func (s *Server) say(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.shopID(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	var text, lang, source string
+	conf := -1.0
+	var audioID *int64
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		if err := r.ParseMultipartForm(16 << 20); err != nil {
+			fail(w, http.StatusBadRequest, "bad_form", err.Error())
+			return
+		}
+		text, lang, source = r.FormValue("text"), r.FormValue("lang"), r.FormValue("source")
+		if c, err := strconv.ParseFloat(r.FormValue("confidence"), 64); err == nil && c > 0 {
+			conf = c
+		}
+		if data, mime, _, err := readAudio(r); err == nil && len(data) > 0 {
+			if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
+				audioID = &aid
+			}
+		}
+	} else {
+		var body struct {
+			Text       string  `json:"text"`
+			Lang       string  `json:"lang"`
+			Confidence float64 `json:"confidence"`
+			Source     string  `json:"source"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			fail(w, http.StatusBadRequest, "bad_json", err.Error())
+			return
+		}
+		text, lang, source = body.Text, body.Lang, body.Source
+		if body.Confidence > 0 {
+			conf = body.Confidence
+		}
+	}
+	if source == "" {
+		source = "web"
+	}
+	if i := strings.Index(lang, "-"); i > 0 {
+		lang = lang[:i]
+	}
+	if lang == "hi" && nlu.DetectLang(text) == "en" {
+		lang = ""
+	}
+	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: text, Lang: lang, STTConfidence: conf, AudioID: audioID, Source: source})
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"transcript": text, "engine": "browser", "reply": reply})
+}
+
+func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.shopID(w, r)
+	if !ok {
+		return
+	}
+	reply, err := s.Agent.DailySummary(r.Context(), id, "scheduled")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reply": reply})
+}
+
+func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.shopID(w, r)
+	if !ok {
+		return
+	}
+	shop, err := s.Store.Shop(r.Context(), id)
+	if err != nil || shop == nil || !shop.IsDemo {
+		fail(w, http.StatusBadRequest, "not_demo", "only the demo shop can be reset")
+		return
+	}
+	if err := s.Store.ResetDemo(r.Context()); err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
+	demo, _ := s.Store.DemoShop(r.Context())
+	s.Notify(demo.ID)
+	writeJSON(w, http.StatusOK, demo)
+}
+
+func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	mime, data, err := s.Store.Audio(r.Context(), id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if i := strings.Index(mime, ";"); i > 0 {
+		mime = mime[:i]
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Write(data)
+}
+
+func (s *Server) tts(w http.ResponseWriter, r *http.Request) {
+	if s.TTS == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+		fail(w, http.StatusBadRequest, "bad_json", "text required")
+		return
+	}
+	audio, err := s.TTS.Speak(r.Context(), body.Text)
+	if err != nil {
+		s.Log.Warn("tts failed", "err", err)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Write(audio)
+}
+
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	ch := make(chan string, 16)
+	s.mu.Lock()
+	s.subs[ch] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.subs, ch)
+		s.mu.Unlock()
+	}()
+	fmt.Fprint(w, ": hi\n\n")
+	flusher.Flush()
+	tick := time.NewTicker(20 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case msg := <-ch:
+			fmt.Fprintf(w, "data: %s\n\n", msg)
+			flusher.Flush()
+		case <-tick.C:
+			fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+// WatchWhatsApp pushes pairing changes (new QR, connected) to dashboards.
+func (s *Server) WatchWhatsApp(ctx context.Context) {
+	if s.WA == nil {
+		return
+	}
+	last := ""
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			st := s.WA.Status()
+			if key := st.State + "|" + st.QR; key != last {
+				last = key
+				raw, _ := json.Marshal(map[string]any{"type": "whatsapp", "status": st})
+				s.broadcast(string(raw))
+			}
+		}
+	}
+}
+
+func (s *Server) qr(w http.ResponseWriter, r *http.Request) {
+	if s.WA == nil {
+		http.NotFound(w, r)
+		return
+	}
+	st := s.WA.Status()
+	if st.QR == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	png, err := qrcode.Encode(st.QR, qrcode.Medium, 512)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(png)
+}
+
+func (s *Server) repair(w http.ResponseWriter, r *http.Request) {
+	if s.WA == nil {
+		fail(w, http.StatusBadRequest, "whatsapp_off", "WHATSAPP_ENABLED is not set")
+		return
+	}
+	if err := s.WA.Repair(context.Background()); err != nil {
+		fail(w, http.StatusInternalServerError, "whatsapp", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.WA.Status())
+}
