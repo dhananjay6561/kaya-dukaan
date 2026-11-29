@@ -74,15 +74,30 @@ async function boot() {
   S.shopId = S.shops.some((s) => s.id === remembered) ? remembered : demo ? demo.id : S.shops[0]?.id;
   $("#shopSelect").value = String(S.shopId);
   await loadState(true);
+  if (needsLink()) showTab("whatsapp");
   listen();
   bindMic();
   bindUI();
+  await Promise.race([document.fonts ? document.fonts.ready : null, new Promise((r) => setTimeout(r, 1500))]);
+  document.body.classList.remove("booting");
+  measureMic();
+  window.addEventListener("resize", measureMic);
+}
+
+function measureMic() {
+  const h = document.querySelector(".mic-zone").offsetHeight;
+  document.querySelector(".talk").style.setProperty("--mic-h", h + "px");
+}
+
+function needsLink() {
+  const wa = S.cfg.whatsapp || {};
+  return wa.enabled && wa.status?.state !== "connected";
 }
 
 async function loadShops() {
   S.shops = await api("/api/shops");
   $("#shopSelect").innerHTML = S.shops
-    .map((s) => `<option value="${s.id}">${esc(s.name || "New shop (not set up)")}${s.is_demo ? " · demo" : ""}${s.phone && !s.phone.startsWith("web-") ? " · WhatsApp" : ""}</option>`)
+    .map((s) => `<option value="${s.id}">${esc(s.name || "New shop (not set up)")}${s.is_demo ? " · demo" : s.phone && !s.phone.startsWith("web-") ? " · WhatsApp" : ""}</option>`)
     .join("");
 }
 
@@ -113,8 +128,11 @@ function listen() {
       else if (!S.shops.some((s) => s.id === m.shop_id)) loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
     }
     if (m.type === "whatsapp") {
-      if (m.status.state === "connected") S.pairCode = null;
-      if (m.status.state === "qr" && S.pairCode && document.activeElement && document.activeElement.id === "pairPhone") return;
+      const was = S.cfg.whatsapp.status?.state;
+      if (m.status.state === "connected") {
+        S.pairCode = null;
+        if (was !== "connected") { toast("WhatsApp linked. Send a voice note to +" + m.status.phone); showTab("khata"); }
+      }
       S.cfg.whatsapp.status = m.status;
       renderStatus();
       renderWhatsApp();
@@ -150,9 +168,11 @@ function renderStatus() {
     `<div class="hint">${full ? "All keys set." : "Everything works without keys. Add GROQ_API_KEY and ELEVENLABS_API_KEY in .env for Whisper, the LLM and a natural voice."}</div>`;
   const led = $("#tabWa");
   led.className = "led " + (!wa.enabled ? "off" : linked ? "" : "wait");
+  $("#waBanner").hidden = !(wa.enabled && !linked);
 }
 
 function render(first) {
+  const keep = [...document.querySelectorAll(".panel")].map((p) => [p, p.scrollTop]);
   const d = S.data;
   const shop = d.shop;
   $("#shopName").textContent = shop.name || "New shop";
@@ -168,6 +188,7 @@ function render(first) {
   renderChat(d.messages, first);
   renderIdeas();
   renderWhatsApp();
+  keep.forEach(([p, top]) => (p.scrollTop = top));
 }
 
 function renderStats(t) {
@@ -181,8 +202,8 @@ function renderCustomers(list, today) {
   $("#tabKhata").textContent = list.length || "";
   const overdue = (today && today.overdue) || [];
   $("#overdueNote").innerHTML = overdue.length
-    ? `<span class="chip warn">${overdue.length} unpaid 14+ days</span> <button class="small" data-say="Aaj ka hisaab sunao">Hear today's summary</button>`
-    : "";
+    ? `<span class="chip warn">${overdue.length} unpaid for 14+ days</span>`
+    : `<span class="muted" style="font-size:12.5px">${list.length} customers · tap one for their entries</span>`;
   if (!list.length) {
     $("#customers").innerHTML = `<li class="muted" style="padding:14px 2px;font-size:13.5px">No customers yet. Say “Ramesh ne 200 udhaar liya” and Kaya opens the khata.</li>`;
     return;
@@ -362,7 +383,12 @@ function renderWhatsApp() {
   } else {
     html = `<div class="wa-text"><p>Status: ${esc(st.state || "starting")}.</p><button class="small" id="waRepair">Show a new QR code</button></div>`;
   }
-  $("#waCard").innerHTML = html;
+  if ($("#waCard").dataset.html !== html) {
+    const focused = document.activeElement && document.activeElement.id === "pairPhone" ? $("#pairPhone").value : null;
+    $("#waCard").innerHTML = html;
+    $("#waCard").dataset.html = html;
+    if (focused !== null && $("#pairPhone")) { $("#pairPhone").value = focused; $("#pairPhone").focus(); }
+  }
 }
 
 /* ---------- speaking ---------- */
@@ -440,9 +466,18 @@ async function handleResult(res) {
   if (r) speak(r.speak, r.lang);
 }
 
+function pending(text) {
+  const chat = $("#chat");
+  if (chat.querySelector(".empty")) chat.innerHTML = "";
+  chat.insertAdjacentHTML("beforeend", `${text ? `<div class="msg owner pend"><div class="bubble">${esc(text)}</div></div>` : ""}<div class="msg kaya pend"><div class="bubble typing"><i></i><i></i><i></i></div></div>`);
+  chat.scrollTop = chat.scrollHeight;
+}
+
 async function sendText(text, source = "typed") {
   if (!text || S.busy) return;
+  closePops();
   setBusy(true);
+  pending(text);
   try {
     const res = await api(`/api/shops/${S.shopId}/say`, {
       method: "POST",
@@ -452,6 +487,7 @@ async function sendText(text, source = "typed") {
     await handleResult(res);
   } catch (e) {
     toast(e.message);
+    document.querySelectorAll(".msg.pend").forEach((n) => n.remove());
   } finally {
     setBusy(false);
   }
@@ -459,6 +495,7 @@ async function sendText(text, source = "typed") {
 
 async function sendVoice(blob, text, confidence) {
   setBusy(true);
+  pending(text || "🎙️ …");
   try {
     const fd = new FormData();
     fd.append("audio", blob, "note" + (blob.type.includes("mp4") ? ".m4a" : blob.type.includes("ogg") ? ".ogg" : ".webm"));
@@ -475,6 +512,7 @@ async function sendVoice(blob, text, confidence) {
     await handleResult(res);
   } catch (e) {
     toast(e.message);
+    document.querySelectorAll(".msg.pend").forEach((n) => n.remove());
   } finally {
     setBusy(false);
   }
@@ -704,6 +742,7 @@ function bindUI() {
   });
   $("#shopSelect").addEventListener("change", (e) => switchShop(Number(e.target.value)));
   $("#statusBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePop("#statusPop", "#statusBtn"); });
+  $("#waBanner").addEventListener("click", () => showTab("whatsapp"));
   $("#menuBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePop("#menuPop", "#menuBtn"); });
   $("#ideasBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePop("#sheet", "#ideasBtn"); });
   $("#typeBtn").addEventListener("click", () => {
