@@ -73,6 +73,7 @@ type Client struct {
 	started time.Time
 	sent    map[types.MessageID]bool
 	renews  int
+	queue   *chatQueue
 }
 
 func New(ctx context.Context, dbURL string, log *slog.Logger, handler Handler) (*Client, error) {
@@ -97,7 +98,7 @@ func newClient(log *slog.Logger, handler Handler, newSession func(ctx context.Co
 	return &Client{
 		log: log, handler: handler, newSession: newSession,
 		renewDelay: 2 * time.Second, maxRenews: 6, waitQR: 5 * time.Second,
-		state: "starting", sent: map[types.MessageID]bool{},
+		state: "starting", sent: map[types.MessageID]bool{}, queue: newChatQueue(time.Minute),
 	}
 }
 
@@ -261,7 +262,7 @@ func (c *Client) PairCode(ctx context.Context, phone string) (string, error) {
 	return s.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, LinkBrowser)
 }
 
-// NormalizePhone keeps only digits: "+91 63867-37246" -> "916386737246".
+// NormalizePhone keeps only digits: "+91 98000-00001" -> "919800000001".
 func NormalizePhone(phone string) string {
 	var b strings.Builder
 	for _, r := range phone {
@@ -323,7 +324,8 @@ func (c *Client) onEvent(ctx context.Context, s session, evt any) {
 			c.setState("connecting", "")
 		}
 	case *events.Message:
-		go c.onMessage(ctx, e)
+		// One chat's messages are answered in the order they were sent.
+		c.queue.Push(e.Info.Chat.String(), func() { c.onMessage(ctx, e) })
 	}
 }
 
