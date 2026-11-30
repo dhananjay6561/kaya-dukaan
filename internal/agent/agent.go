@@ -264,6 +264,9 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 	for _, d := range data.distributors {
 		pc.Distributors = append(pc.Distributors, d.Name)
 	}
+	if last, err := a.Store.LastTurn(ctx, shop.ID, 10*time.Minute); err == nil && last != nil {
+		pc.PrevIntent, pc.PrevProduct, pc.PrevCustomer, pc.PrevReply = last.Intent, last.Product, last.Customer, last.Reply
+	}
 	hint := in.Lang
 	if hint == "" || hint == "auto" {
 		hint = shop.Lang
@@ -695,18 +698,38 @@ func (t *turn) reorder(ctx context.Context) (*Reply, error) {
 	}
 	if len(valid) == 1 {
 		o := valid[0]
-		return t.say(lOrderAsk.f(o.Distributor, o.Qty, o.Unit, o.Product)).with("order_confirm", valid, "Haan, bhej do", "Nahi"), nil
+		ask := lOrderAsk.f(o.Distributor, o.Qty, o.Unit, o.Product)
+		if p := t.product(o.ProductID); p != nil {
+			ask = t.stockStatus(p).join(ask)
+		}
+		return t.say(ask).with("order_confirm", valid, "Haan, bhej do", "Nahi"), nil
 	}
-	var names, dists []string
+	var hi, sp, en, dists []string
 	seen := map[string]bool{}
 	for _, o := range valid {
-		names = append(names, fmt.Sprintf("%s (%d %s)", o.Product, o.Qty, o.Unit))
+		p := t.product(o.ProductID)
+		switch {
+		case p != nil && p.Stock == 0:
+			hi = append(hi, o.Product+" khatam")
+			sp = append(sp, o.Product+" खत्म")
+			en = append(en, o.Product+" out of stock")
+		case p != nil:
+			hi = append(hi, fmt.Sprintf("%s sirf %d %s", o.Product, p.Stock, p.Unit))
+			sp = append(sp, fmt.Sprintf("%s सिर्फ़ %d %s", o.Product, p.Stock, p.Unit))
+			en = append(en, fmt.Sprintf("%s only %d %s", o.Product, p.Stock, p.Unit))
+		}
 		if !seen[o.Distributor] {
 			seen[o.Distributor] = true
 			dists = append(dists, o.Distributor)
 		}
 	}
-	return t.say(lLowStock.f(strings.Join(names, ", "), strings.Join(dists, ", "))).with("order_confirm", valid, "Haan, bhej do", "Nahi"), nil
+	d := strings.Join(dists, ", ")
+	l := line{
+		fmt.Sprintf(lLowStock.hi, strings.Join(hi, ", "), d),
+		fmt.Sprintf(lLowStock.hiSpeak, strings.Join(sp, ", "), d),
+		fmt.Sprintf(lLowStock.en, strings.Join(en, ", "), d),
+	}
+	return t.say(l).with("order_confirm", valid, "Haan, bhej do", "Nahi"), nil
 }
 
 // stock answers "aate ki kitni bori bachi hai?" and offers to reorder when it is low.
@@ -724,10 +747,16 @@ func (t *turn) stock(ctx context.Context) (*Reply, error) {
 	}
 	o := t.orderFor(prod, 0, "")
 	if o.DistributorID == 0 {
-		return t.say(lStockLeft.f(prod.Name, prod.Stock, prod.Unit)).with("stock", data), nil
+		if prod.Stock == 0 {
+			return t.say(lStockOut.f(prod.Name)).with("stock", data), nil
+		}
+		return t.say(lStockStatusLo.f(prod.Name, prod.Stock, prod.Unit)).with("stock", data), nil
 	}
 	if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_order", pendingEntry{Orders: []pendingOrder{o}, Said: t.text}); err != nil {
 		return nil, err
+	}
+	if prod.Stock == 0 {
+		return t.say(lStockOutAsk.f(prod.Name, o.Distributor, o.Qty, o.Unit)).with("order_confirm", []pendingOrder{o}, "Haan, bhej do", "Nahi"), nil
 	}
 	return t.say(lStockLowAsk.f(prod.Name, prod.Stock, prod.Unit, o.Distributor, o.Qty, o.Unit)).with("order_confirm", []pendingOrder{o}, "Haan, bhej do", "Nahi"), nil
 }
@@ -766,6 +795,8 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	var l line
 	if delta > 0 {
 		l = lStockAdded.f(prod.Name, in.Qty, prod.Unit, now, prod.Unit)
+	} else if now == 0 {
+		l = lStockNowOut.f(prod.Name, in.Qty, prod.Unit, prod.Name)
 	} else {
 		l = lStockRemoved.f(prod.Name, in.Qty, prod.Unit, now, prod.Unit)
 	}
@@ -782,6 +813,26 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	r := t.say(l)
 	r.Saved = true
 	return r.with("stock", data, opts...), nil
+}
+
+func (t *turn) product(id int64) *store.Product {
+	for i := range t.data.products {
+		if t.data.products[i].ID == id {
+			return &t.data.products[i]
+		}
+	}
+	return nil
+}
+
+// stockStatus says plainly whether a product is in stock, running low or out.
+func (t *turn) stockStatus(p *store.Product) line {
+	switch {
+	case p.Stock == 0:
+		return lStockOut.f(p.Name)
+	case p.Stock <= p.ReorderLevel:
+		return lStockStatusLo.f(p.Name, p.Stock, p.Unit)
+	}
+	return lStockStatusOK.f(p.Name, p.Stock, p.Unit)
 }
 
 func (t *turn) findProduct(said string) *store.Product {
@@ -1210,6 +1261,7 @@ var rupeeRe = regexp.MustCompile(`₹\s?([\d,]+)`)
 
 // finish fills in the spoken form and translates replies for languages without a written template.
 func (a *Agent) finish(ctx context.Context, r *Reply) {
+	r.Options = localOptions(r.Options, r.Lang)
 	if r.Free {
 		if r.Lang == "hi" || r.Lang == "" {
 			r.Lang = "hi"
