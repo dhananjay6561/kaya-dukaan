@@ -99,22 +99,22 @@
       <button role="tab" data-tab="whatsapp" aria-selected="false">WhatsApp <span class="led" id="tabWa"></span></button>
     </div>
     <div class="panel" id="panel-khata" role="tabpanel">
-      <div class="panel-bar"><span id="overdueNote"></span><button class="small" data-say="आज का हिसाब सुनाओ">▶ आज का हिसाब</button></div>
+      <div class="panel-bar"><span id="overdueNote"></span><button class="small" data-say="आज का हिसाब सुनाओ" data-t="summaryBtn">▶ आज का हिसाब</button></div>
       <ul class="customers" id="customers"></ul>
       <div id="remindersWrap" hidden>
-        <h3>Reminders</h3>
+        <h3 data-t="reminders">Reminders</h3>
         <ul class="rows" id="reminders"></ul>
       </div>
     </div>
     <div class="panel" id="panel-ledger" role="tabpanel" hidden>
-      <div class="panel-note">Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.</div>
+      <div class="panel-note" data-t="ledgerNote">Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.</div>
       <ul class="ledger" id="ledger"></ul>
     </div>
     <div class="panel" id="panel-stock" role="tabpanel" hidden>
-      <div class="panel-note">Say “aata khatam ho raha hai” and Kaya drafts the order. It goes out only after your “haan”.</div>
+      <div class="panel-note" data-t="stockNote">Say “aata khatam ho raha hai” and Kaya drafts the order. It goes out only after your “haan”.</div>
       <ul class="rows stock" id="stock"></ul>
       <div id="ordersWrap" hidden>
-        <h3>Orders</h3>
+        <h3 data-t="orders">Orders</h3>
         <ul class="rows" id="orders"></ul>
       </div>
     </div>

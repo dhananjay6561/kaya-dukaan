@@ -66,6 +66,7 @@ const clock = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric"
 
 const T = {
   "hi-IN": {
+    lblCredit: "उधार लिखा", lblPaid: "जमा हुआ", baaki: "बाकी", reorderAt: "दोबारा ऑर्डर: {n} या कम पर", chipCredit: "उधार", chipPaid: "जमा", low: "कम", out: "खत्म", overdue: "14+ दिन", stockNote: "“आटा खत्म हो रहा है” बोलिए, काया ऑर्डर तैयार करेगी। आपके “हाँ” के बाद ही जाएगा।", ledgerNote: "हर एंट्री के साथ उसकी आवाज़ और शब्द सेव हैं। सुनने के लिए ▶ दबाइए।", reminders: "रिमाइंडर", orders: "ऑर्डर", summaryBtn: "▶ आज का हिसाब", orderDraft: "ऑर्डर तैयार · आपके “हाँ” का इंतज़ार", tapCustomer: "ग्राहक पर टैप करें, उनकी एंट्री दिखेंगी", unpaid: "{n} लोगों ने 14+ दिन से नहीं चुकाया", clear: "साफ़", advance: "एडवांस",
     emptyBig: "माइक दबाइए और बोलिए।", emptySetup: "दुकान सेट करने के लिए “नमस्ते” बोलिए।", emptyText: "काया खाता लिखती है, हर रकम पढ़कर सुनाती है, और किसी और को कुछ भेजने से पहले पूछती है।",
     speakIn: "बोलने की भाषा", hold: "बोलने के लिए दबाए रखें", hint: "या स्पेस बार दबाए रखें", ideas: "क्या बोल सकते हैं?",
     writing: "काया लिख रही है…", moment: "एक पल", listening: "सुन रही हूँ…", sub: "वैसे ही बोलिए जैसे काउंटर पर हेल्पर से बोलते हैं।",
@@ -73,6 +74,7 @@ const T = {
     entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।",
   },
   "en-IN": {
+    lblCredit: "Credit written", lblPaid: "Payment", baaki: "due", reorderAt: "reorder at {n} or less", chipCredit: "credit", chipPaid: "paid", low: "low", out: "out", overdue: "14+ days", stockNote: "Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.", ledgerNote: "Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.", reminders: "Reminders", orders: "Orders", summaryBtn: "▶ Today’s summary", orderDraft: "Order draft · waiting for your “yes”", tapCustomer: "tap a customer for their entries", unpaid: "{n} unpaid for 14+ days", clear: "clear", advance: "advance",
     emptyBig: "Hold the mic and speak.", emptySetup: "Say “namaste” to set up the shop.", emptyText: "Kaya writes the khata, reads every amount back, and asks before anything goes to another person.",
     speakIn: "You speak", hold: "Hold to speak", hint: "or hold the space bar", ideas: "What can I say?",
     writing: "Kaya is writing…", moment: "one moment", listening: "Listening…", sub: "Speak the way you'd tell a helper at the counter.",
@@ -80,6 +82,7 @@ const T = {
     entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.",
   },
   "kn-IN": {
+    lblCredit: "ಸಾಲ ಬರೆಯಲಾಗಿದೆ", lblPaid: "ಜಮಾ", baaki: "ಬಾಕಿ", reorderAt: "{n} ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್", chipCredit: "ಸಾಲ", chipPaid: "ಜಮಾ", low: "ಕಡಿಮೆ", out: "ಖಾಲಿ", overdue: "14+ ದಿನ", stockNote: "ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.", ledgerNote: "ಪ್ರತಿ ನಮೂದು ತನ್ನ ಧ್ವನಿಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತದೆ. ಕೇಳಲು ▶ ಒತ್ತಿ.", reminders: "ನೆನಪಿನ ಸಂದೇಶಗಳು", orders: "ಆರ್ಡರ್\u200cಗಳು", summaryBtn: "▶ ಇಂದಿನ ಲೆಕ್ಕ", orderDraft: "ಆರ್ಡರ್ ಸಿದ್ಧ · ನಿಮ್ಮ ಒಪ್ಪಿಗೆಗಾಗಿ", tapCustomer: "ನಮೂದುಗಳಿಗಾಗಿ ಗ್ರಾಹಕರ ಮೇಲೆ ಒತ್ತಿ", unpaid: "{n} ಜನ 14+ ದಿನಗಳಿಂದ ಪಾವತಿಸಿಲ್ಲ", clear: "ಚುಕ್ತಾ", advance: "ಮುಂಗಡ",
     emptyBig: "ಮೈಕ್ ಒತ್ತಿ ಮಾತನಾಡಿ.", emptySetup: "ಅಂಗಡಿ ಹೊಂದಿಸಲು “ನಮಸ್ತೆ” ಹೇಳಿ.", emptyText: "ಕಾಯಾ ಖಾತೆ ಬರೆಯುತ್ತಾಳೆ, ಪ್ರತಿ ಮೊತ್ತವನ್ನು ಓದಿ ಹೇಳುತ್ತಾಳೆ, ಮತ್ತು ಬೇರೆಯವರಿಗೆ ಏನನ್ನಾದರೂ ಕಳುಹಿಸುವ ಮೊದಲು ಕೇಳುತ್ತಾಳೆ.",
     speakIn: "ಮಾತನಾಡುವ ಭಾಷೆ", hold: "ಮಾತನಾಡಲು ಒತ್ತಿ ಹಿಡಿಯಿರಿ", hint: "ಅಥವಾ ಸ್ಪೇಸ್ ಬಾರ್ ಒತ್ತಿ ಹಿಡಿಯಿರಿ", ideas: "ಏನು ಹೇಳಬಹುದು?",
     writing: "ಕಾಯಾ ಬರೆಯುತ್ತಿದ್ದಾಳೆ…", moment: "ಒಂದು ಕ್ಷಣ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ…", sub: "ಅಂಗಡಿ ಸಹಾಯಕನಿಗೆ ಹೇಳುವಂತೆ ಮಾತನಾಡಿ.",
@@ -87,6 +90,7 @@ const T = {
     entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.",
   },
   "ta-IN": {
+    lblCredit: "கடன் எழுதப்பட்டது", lblPaid: "வரவு", baaki: "பாக்கி", reorderAt: "{n} அல்லது குறைவானால் மீண்டும் ஆர்டர்", chipCredit: "கடன்", chipPaid: "வரவு", low: "குறைவு", out: "காலி", overdue: "14+ நாள்", stockNote: "சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.", ledgerNote: "ஒவ்வொரு பதிவும் அதன் குரலைச் சேமிக்கிறது. கேட்க ▶ அழுத்தவும்.", reminders: "நினைவூட்டல்கள்", orders: "ஆர்டர்கள்", summaryBtn: "▶ இன்றைய கணக்கு", orderDraft: "ஆர்டர் தயார் · உங்கள் சம்மதத்திற்காக", tapCustomer: "பதிவுகளுக்கு வாடிக்கையாளரை அழுத்தவும்", unpaid: "{n} பேர் 14+ நாட்களாக செலுத்தவில்லை", clear: "தீர்ந்தது", advance: "முன்பணம்",
     emptyBig: "மைக்கை அழுத்திப் பேசுங்கள்.", emptySetup: "கடையை அமைக்க “நமஸ்தே” என்று சொல்லுங்கள்.", emptyText: "காயா கணக்கு எழுதுவாள், ஒவ்வொரு தொகையையும் படித்துச் சொல்வாள், வேறொருவருக்கு அனுப்பும் முன் கேட்பாள்.",
     speakIn: "பேசும் மொழி", hold: "பேச அழுத்திப் பிடிக்கவும்", hint: "அல்லது ஸ்பேஸ் பாரை அழுத்திப் பிடிக்கவும்", ideas: "என்ன சொல்லலாம்?",
     writing: "காயா எழுதுகிறாள்…", moment: "ஒரு நொடி", listening: "கேட்கிறேன்…", sub: "கடை உதவியாளரிடம் சொல்வது போல் பேசுங்கள்.",
@@ -94,7 +98,8 @@ const T = {
     entries: "பதிவுகள்", payments: "வரவுகள்", tapSend: "அனுப்ப மீண்டும் அழுத்தவும்", switched: "இப்போது தமிழில் பேசுங்கள்.",
   },
 };
-const t = (k) => (T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k;
+const t = (k, n) => String((T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k).replace("{n}", n ?? "");
+const kindChip = (kind) => `<span class="chip ${kind}">${esc(kind === "credit" ? t("chipCredit") : t("chipPaid"))}</span>`;
 
 function applyLang() {
   document.documentElement.lang = S.lang.slice(0, 2);
@@ -292,8 +297,8 @@ function renderCustomers(list, today) {
   $("#tabKhata").textContent = list.length || "";
   const overdue = (today && today.overdue) || [];
   $("#overdueNote").innerHTML = overdue.length
-    ? `<span class="chip warn">${overdue.length} unpaid for 14+ days</span>`
-    : `<span class="muted" style="font-size:12.5px">${list.length} customers · tap one for their entries</span>`;
+    ? `<span class="chip warn">${esc(t("unpaid", overdue.length))}</span>`
+    : `<span class="muted" style="font-size:12.5px">${esc(t("tapCustomer"))}</span>`;
   if (!list.length) {
     $("#customers").innerHTML = `<li class="muted" style="padding:14px 2px;font-size:13.5px">No customers yet. Say “Ramesh ne 200 udhaar liya” and Kaya opens the khata.</li>`;
     return;
@@ -304,8 +309,8 @@ function renderCustomers(list, today) {
       const open = S.openCustomer === c.id;
       return `<li>
         <button class="cust ${S.flashCustomer === c.id ? "flash" : ""}" data-cust="${c.id}" aria-expanded="${open}">
-          <span><span class="name">${esc(c.name)}</span> ${c.overdue ? '<span class="chip warn">14+ days</span>' : ""}<br><span class="alias">${esc(alias)}</span></span>
-          <span><div class="bal ${c.balance <= 0 ? "zero" : ""}">${c.balance > 0 ? rs(c.balance) : c.balance < 0 ? rs(-c.balance) + " advance" : "clear"}</div>
+          <span><span class="name">${esc(c.name)}</span> ${c.overdue ? `<span class="chip warn">${esc(t("overdue"))}</span>` : ""}<br><span class="alias">${esc(alias)}</span></span>
+          <span><div class="bal ${c.balance <= 0 ? "zero" : ""}">${c.balance > 0 ? rs(c.balance) : c.balance < 0 ? rs(-c.balance) + " " + t("advance") : t("clear")}</div>
           <div class="when">${c.last_entry ? ago(c.last_entry) : ""}</div></span>
         </button>
         ${open ? `<div class="cust-more">${customerEntries(c.id)}</div>` : ""}
@@ -317,7 +322,7 @@ function renderCustomers(list, today) {
 function customerEntries(id) {
   const es = S.data.entries.filter((e) => e.customer_id === id && !e.undone_at).slice(0, 5);
   if (!es.length) return `<span class="muted">No recent entries.</span>`;
-  return `<ul>${es.map((e) => `<li><span>${shortDate(e.created_at)} · <span class="chip ${e.kind}">${e.kind === "credit" ? "udhaar" : "jama"}</span> ${esc(e.items || "")}</span><b>${rs(e.amount)}</b></li>`).join("")}</ul>`;
+  return `<ul>${es.map((e) => `<li><span>${shortDate(e.created_at)} · ${kindChip(e.kind)} ${esc(e.items || "")}</span><b>${rs(e.amount)}</b></li>`).join("")}</ul>`;
 }
 
 function renderLedger(list) {
@@ -328,7 +333,7 @@ function renderLedger(list) {
   $("#ledger").innerHTML = list
     .map(
       (e) => `<li class="${e.undone_at ? "undone" : ""} ${S.flashEntry === e.id ? "flash" : ""}">
-      <span class="who"><span class="nm">${esc(e.customer_name)}</span> <span class="chip ${e.kind}">${e.kind === "credit" ? "udhaar" : "jama"}</span> <span class="ts">${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · undone" : ""}</span></span>
+      <span class="who"><span class="nm">${esc(e.customer_name)}</span> ${kindChip(e.kind)} <span class="ts">${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · undone" : ""}</span></span>
       <span class="amt ${e.kind}">${rs(e.amount)}</span>
       ${e.transcript ? `<span class="said">${e.audio_id ? `<button class="iconbtn" data-audio="${e.audio_id}" title="Play the original voice note">${ICON.play}</button>` : ""}“${esc(e.transcript)}”</span>` : ""}
     </li>`
@@ -338,12 +343,13 @@ function renderLedger(list) {
 
 function renderStock(products, orders) {
   const low = products.filter((p) => p.stock <= p.reorder_level).length;
-  $("#tabStock").textContent = low ? `${low} low` : "";
+  $("#tabStock").textContent = low ? `${low} ${t("low")}` : "";
   $("#stock").innerHTML = products
     .map((p) => {
       const isLow = p.stock <= p.reorder_level;
       const pct = Math.min(100, Math.round((p.stock / Math.max(1, p.reorder_level * 2)) * 100));
-      return `<li><span>${esc(p.name)} ${isLow ? '<span class="chip warn">low</span>' : ""}<br><span class="sm">${esc(p.distributor_name)}</span></span>
+      const chip = p.stock === 0 ? `<span class="chip credit">${esc(t("out"))}</span>` : isLow ? `<span class="chip warn">${esc(t("low"))}</span>` : "";
+      return `<li><span>${esc(p.name)} ${chip}<br><span class="sm">${esc(p.distributor_name)}</span></span>
         <span class="right"><span class="bar"><i class="${isLow ? "low" : ""}" style="width:${pct}%"></i></span><span>${p.stock} ${esc(p.unit)}</span></span></li>`;
     })
     .join("");
@@ -445,20 +451,20 @@ function cardHTML(card) {
   const d = card.data;
   switch (card.type) {
     case "entry":
-      return `<div class="rc"><div class="rc-row"><span class="lbl">${d.kind === "credit" ? "Udhaar likha" : "Jama hua"} · ${esc(d.customer)}</span><span class="chip ${d.kind}">${d.kind === "credit" ? "udhaar" : "jama"}</span></div>
-        <div class="rc-row"><span class="amt ${d.kind}">${rs(d.amount)}</span><span>baaki <b>${rs(d.balance)}</b></span></div>
+      return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.kind === "credit" ? t("lblCredit") : t("lblPaid"))} · ${esc(d.customer)}</span>${kindChip(d.kind)}</div>
+        <div class="rc-row"><span class="amt ${d.kind}">${rs(d.amount)}</span><span>${esc(t("baaki"))} <b>${rs(d.balance)}</b></span></div>
         ${d.items ? `<div class="said">${esc(d.items)}</div>` : ""}</div>`;
     case "balance":
       return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.customer)}</span><span class="amt">${rs(d.balance)}</span></div>
-        <ul>${(d.entries || []).map((e) => `<li><span>${shortDate(e.created_at)} <span class="chip ${e.kind}">${e.kind === "credit" ? "udhaar" : "jama"}</span></span><b>${rs(e.amount)}</b></li>`).join("")}</ul></div>`;
+        <ul>${(d.entries || []).map((e) => `<li><span>${shortDate(e.created_at)} ${kindChip(e.kind)}</span><b>${rs(e.amount)}</b></li>`).join("")}</ul></div>`;
     case "summary":
       return `<div class="rc"><div class="rc-row"><span class="lbl">Aaj ka hisaab</span></div>
         <ul><li><span>Udhaar diya</span><b class="credit">${rs(d.credit_given)}</b></li><li><span>Wapas aaye</span><b class="payment">${rs(d.payments_received)}</b></li><li><span>Kul baaki</span><b>${rs(d.outstanding)}</b></li>
-        ${(d.overdue || []).map((c) => `<li><span>${esc(c.name)} <span class="chip warn">14+ days</span></span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>`;
+        ${(d.overdue || []).map((c) => `<li><span>${esc(c.name)} <span class="chip warn">${esc(t("overdue"))}</span></span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>`;
     case "dues":
       return d && d.length ? `<div class="rc"><ul>${d.slice(0, 6).map((c) => `<li><span>${esc(c.name)}</span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>` : "";
     case "order_confirm":
-      return `<div class="rc"><div class="lbl">Order draft · waiting for your “haan”</div><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)}</span><span class="muted">${esc(o.distributor)}</span></li>`).join("")}</ul></div>`;
+      return `<div class="rc"><div class="lbl">${esc(t("orderDraft"))}</div><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)}</span><span class="muted">${esc(o.distributor)}</span></li>`).join("")}</ul></div>`;
     case "order_placed":
       return `<div class="rc"><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)} → ${esc(o.distributor)}</span><span class="chip ${o.sent ? "ok" : "warn"}">${o.sent ? "sent" : "confirmed"}</span></li>`).join("")}</ul></div>`;
     case "reminders":
@@ -468,7 +474,7 @@ function cardHTML(card) {
     case "status":
       return d && d.length ? `<div class="rc"><ul>${d.map((a) => `<li><span style="${a.undone_at ? "text-decoration:line-through" : ""}">${esc(a.summary)}</span><span class="muted">${ago(a.created_at)}</span></li>`).join("")}</ul></div>` : "";
     case "stock":
-      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}${d.delta ? ` · ${d.delta > 0 ? "+" : ""}${d.delta} ${esc(d.unit)}` : ""}</span><span class="amt ${d.stock <= d.reorder_level ? "credit" : ""}">${d.stock} ${esc(d.unit)}</span></div><div class="said">reorder at ${d.reorder_level} ${esc(d.unit)} or less</div></div>` : "";
+      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}${d.delta ? ` · ${d.delta > 0 ? "+" : ""}${d.delta} ${esc(d.unit)}` : ""}</span><span class="amt ${d.stock <= d.reorder_level ? "credit" : ""}">${d.stock} ${esc(d.unit)}</span></div><div class="said">${esc(t("reorderAt", d.reorder_level + " " + d.unit))}</div></div>` : "";
     case "unclear":
       return d && d.heard ? `<div class="rc"><span class="lbl">Heard (not saved)</span><div class="said">“${esc(d.heard)}”</div></div>` : "";
   }
