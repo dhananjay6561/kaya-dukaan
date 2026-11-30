@@ -123,7 +123,7 @@ sequenceDiagram
     A->>A: Fuzzy-match the name to Ramesh Yadav
     A->>P: Save the entry with its transcript and voice note
     P-->>A: New balance
-    A-->>B: "Ramesh bhaiya ke khaate mein ₹260 likh diya. Ab total baaki ... hai."
+    A-->>B: "Ramesh bhaiya के खाते में ₹260 लिख दिए। अब कुल बाकी ... है।"
     B-->>O: Speaks the reply
     S-->>B: Server-sent event: the ledger refreshes
 ```
