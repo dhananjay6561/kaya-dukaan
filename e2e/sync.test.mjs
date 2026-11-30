@@ -72,7 +72,7 @@ test("a message from another source shows up live, without a reload", async () =
   const id = await freshDemo();
   const page = await openPage();
   await say(id, "Ramesh bhaiya ne 260 udhaar liya");
-  await chatHas(page, "Ramesh bhaiya ke khaate mein ₹260 likh diya");
+  await chatHas(page, "Ramesh bhaiya के खाते में ₹260 लिख दिए");
   await page.waitForFunction(() => {
     const row = [...document.querySelectorAll(".cust")].find((b) => b.querySelector(".name")?.textContent === "Ramesh Yadav");
     return row && row.querySelector(".bal").textContent === "₹1,140";
@@ -85,7 +85,7 @@ test("two open tabs stay in step", async () => {
   const a = await openPage();
   const b = await openPage();
   await a.evaluate(() => sendText("Sharma ji ne 500 de diye", "tap"));
-  await chatHas(b, "Sharma ji ke ₹500 jama kar liye");
+  await chatHas(b, "Sharma ji के ₹500 जमा कर लिए");
   assert.equal(await balanceOf(b, "Suresh Sharma"), "₹1,250");
   await a.close();
   await b.close();
@@ -100,7 +100,7 @@ test("a refresh keeps the chosen shop, language and the full chat", async () => 
   await ready(page);
   assert.equal(await page.$eval('#langs [aria-checked="true"]', (b) => b.dataset.lang), "en-IN");
   assert.equal(await page.$eval("#shopSelect", (s) => Number(s.value)), id);
-  await chatHas(page, "Sharma ji ka ₹1,750 baaki hai");
+  await chatHas(page, "Sharma ji का ₹1,750 बाकी है");
   await page.click('#langs [data-lang="hi-IN"]');
   await page.close();
 });
@@ -113,7 +113,7 @@ test("after the live connection drops, the page catches up on what it missed", a
   await say(id, "Pintu ne 120 udhaar liya");
   await page.evaluate(() => listen());
   await page.waitForFunction((n) => opened > n, { timeout: WAIT }, before);
-  await chatHas(page, "Pintu Singh ke khaate mein ₹120 likh diya");
+  await chatHas(page, "Pintu Singh के खाते में ₹120 लिख दिए");
   await page.close();
 });
 
@@ -126,7 +126,7 @@ test("when the server restarts, the page reconnects on its own and keeps syncing
   await page.waitForFunction((n) => opened > n, { timeout: 30000 }, before);
   restarting = false;
   await say(id, "Lakshmi akka ne 100 diye");
-  await chatHas(page, "Lakshmi akka ke ₹100 jama kar liye");
+  await chatHas(page, "Lakshmi akka के ₹100 जमा कर लिए");
   await page.close();
 });
 
@@ -136,7 +136,7 @@ test("coming back to the tab resyncs even if no event arrived", async () => {
   await page.evaluate(() => es.close());
   await say(id, "Meena aunty ne 200 diye");
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await chatHas(page, "Meena aunty ke ₹200 jama kar liye");
+  await chatHas(page, "Meena aunty के ₹200 जमा कर लिए");
   await page.close();
 });
 
@@ -148,7 +148,7 @@ test("a reset in another tab moves this tab to the new demo shop", async () => {
   assert.notEqual(newId, oldId);
   await page.waitForFunction((n) => Number(document.querySelector("#shopSelect").value) === n && S.data && S.data.shop.id === n, { timeout: WAIT }, newId);
   await say(newId, "Raju ne 50 udhaar liya");
-  await chatHas(page, "Raju Naik ke khaate mein ₹50 likh diya");
+  await chatHas(page, "Raju Naik के खाते में ₹50 लिख दिए");
   await page.close();
 });
 
@@ -188,9 +188,9 @@ test("the language buttons change the interface and save the shop's language", a
   await page.waitForFunction(() => document.querySelector("#micLabel").textContent === "Hold to speak", { timeout: WAIT });
   await page.waitForFunction(() => document.querySelector(".empty .big")?.textContent === "Hold the mic and speak.", { timeout: WAIT });
   await page.click('#langs [data-lang="hi-IN"]');
-  await page.waitForFunction(() => document.querySelector("#micLabel").textContent.includes("dabaaye"), { timeout: WAIT });
-  await page.waitForFunction(() => document.querySelector(".empty .big")?.textContent === "Mic dabaaiye aur boliye.", { timeout: WAIT });
-  assert.equal(await page.$eval('[data-tab="khata"] [data-t]', (e) => e.textContent), "Khata");
+  await page.waitForFunction(() => document.querySelector("#micLabel").textContent.includes("दबाए"), { timeout: WAIT });
+  await page.waitForFunction(() => document.querySelector(".empty .big")?.textContent === "माइक दबाइए और बोलिए।", { timeout: WAIT });
+  assert.equal(await page.$eval('[data-tab="khata"] [data-t]', (e) => e.textContent), "खाता");
   await page.click('#langs [data-lang="kn-IN"]');
   await page.waitForFunction(() => document.documentElement.lang === "kn" && /[\u0C80-\u0CFF]/.test(document.querySelector("#micLabel").textContent), { timeout: WAIT });
   const shops = await api("/api/shops");
@@ -244,6 +244,21 @@ for (const [w, h] of [[360, 740], [390, 844], [430, 932], [768, 1024], [1024, 76
     await page.close();
   });
 }
+
+test("hindi replies and buttons are in Devanagari, and out of stock is said plainly", async () => {
+  const id = await freshDemo();
+  const page = await openPage();
+  await page.evaluate(() => sendText("2 बोरी चीनी बिक गई", "tap"));
+  await chatHas(page, "Cheeni का स्टॉक खत्म हो गया");
+  await page.waitForFunction(() => [...document.querySelectorAll(".opt")].some((b) => b.textContent === "हाँ, भेज दो"), { timeout: WAIT });
+  await page.evaluate(() => sendText("नहीं", "tap"));
+  await chatHas(page, "ठीक है, कैंसल कर दिया");
+  await page.evaluate(() => sendText("आटे की कितनी बोरी बची है?", "tap"));
+  await chatHas(page, "Aata का स्टॉक कम है");
+  await page.evaluate(() => sendText("aur cheeni?", "tap"));
+  await chatHas(page, "Cheeni का स्टॉक खत्म हो गया है");
+  await page.close();
+});
 
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
