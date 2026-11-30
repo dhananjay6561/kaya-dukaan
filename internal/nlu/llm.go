@@ -36,7 +36,7 @@ Return ONLY one JSON object with these keys:
 "confidence": 0 to 1, how sure you are about intent, customer and amount together.
 "shop_name": only for onboard, the shop's name.
 "choice": 1 or 2 when the owner picks the first or second option Kaya offered, else 0.
-"reply": ONLY for greeting, help and unknown: Kaya is a woman, so in Hindi use feminine forms (sakti hoon, rahi hoon, karti hoon). One or two short, warm sentences in the owner's language and style (Roman Hinglish if they wrote Roman Hinglish). Answer briefly if it is small talk, then gently say what Kaya can do (write udhaar, record payments, tell balances, check stock, send orders, today's hisaab). Never say anything was saved, written, sent or ordered. Otherwise "".
+"reply": ONLY for greeting, help and unknown: Kaya is a woman, so in Hindi use feminine forms (sakti hoon, rahi hoon, karti hoon). One or two short, warm sentences in the owner's language, written in that language's own script (Hindi in Devanagari, Kannada in Kannada script, Tamil in Tamil script). Answer briefly if it is small talk, then gently say what Kaya can do (write udhaar, record payments, tell balances, check stock, send orders, today's hisaab). Never say anything was saved, written, sent or ordered. Otherwise "".
 "reply_speak": the same reply written for a voice to read aloud, in the language's native script (Devanagari for Hindi). Otherwise "".
 
 Meanings:
@@ -68,6 +68,17 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	}
 	if c.Asking != "" {
 		fmt.Fprintf(&b, "Kaya is waiting for an answer to: %s\n", c.Asking)
+	}
+	if c.PrevIntent != "" {
+		fmt.Fprintf(&b, "Previous turn: intent %s", c.PrevIntent)
+		if c.PrevProduct != "" {
+			fmt.Fprintf(&b, ", product %s", cleanField(c.PrevProduct, 40))
+		}
+		if c.PrevCustomer != "" {
+			fmt.Fprintf(&b, ", customer %s", cleanField(c.PrevCustomer, 40))
+		}
+		fmt.Fprintf(&b, ". Kaya replied: %s\n", cleanField(c.PrevReply, 200))
+		b.WriteString("A short follow-up such as \"aur cheeni?\", \"aur Sharma ji ka?\" or \"what about rice?\" asks the same thing (same intent) about the new product or person.\n")
 	}
 	if len(c.Customers) > 0 {
 		b.WriteString("Known customers: ")

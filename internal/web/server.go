@@ -213,7 +213,7 @@ func (s *Server) sttPrompt(ctx context.Context, shopID int64) string {
 			}
 		}
 	}
-	return "Ramesh bhaiya ne 260 udhaar liya. Sharma ji ne 500 de diye. Khata, baaki, jama, aata, chawal, order. " + strings.Join(names, ", ")
+	return "रमेश भैया ने 260 उधार लिया। शर्मा जी ने 500 दे दिए। खाता, बाकी, जमा, आटा, चावल, ऑर्डर। " + strings.Join(names, ", ")
 }
 
 // Transcribe runs speech-to-text for a shop's voice note.
