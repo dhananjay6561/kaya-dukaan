@@ -806,7 +806,11 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 			if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_order", pendingEntry{Orders: []pendingOrder{o}, Said: t.text}); err != nil {
 				return nil, err
 			}
-			l = l.join(lStockNowLow.f(o.Distributor, o.Qty, o.Unit))
+			if now == 0 {
+				l = l.join(lOrderAskShort.f(o.Distributor, o.Qty, o.Unit))
+			} else {
+				l = l.join(lStockNowLow.f(o.Distributor, o.Qty, o.Unit))
+			}
 			opts = []string{"Haan, bhej do", "Nahi"}
 		}
 	}

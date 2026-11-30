@@ -50,6 +50,7 @@ var (
 	lAskQty        = line{"%s kitni %s?", "%s कितनी %s?", "How many %[2]s of %[1]s?"}
 	lTooLong       = line{"Message bahut lamba hai. Chhota karke boliye, jaise: 'Ramesh ne 200 udhaar liya'.", "मैसेज बहुत लंबा है। छोटा करके बोलिए।", "That message is too long. Please keep it short, like 'Ramesh took 200 on credit'."}
 	lSlowDown      = line{"Thoda ruk kar boliye, main ek-ek karke likh rahi hoon.", "थोड़ा रुककर बोलिए, मैं एक-एक करके लिख रही हूँ।", "Please slow down a little, I'm writing them one by one."}
+	lOrderAskShort = line{"%s ko %d %s ka order bhejun?", "%s को %d %s का ऑर्डर भेजूँ?", "Send %s an order for %d %s?"}
 	lStockOut      = line{"%s ka stock khatam ho gaya hai.", "%s का स्टॉक खत्म हो गया है।", "%s is out of stock."}
 	lStockOutAsk   = line{"%s ka stock khatam ho gaya hai. %s ko %d %s ka order bhejun?", "%s का स्टॉक खत्म हो गया है। %s को %d %s का ऑर्डर भेजूँ?", "%[1]s is out of stock. Send %[2]s an order for %[3]d %[4]s?"}
 	lStockNowOut   = line{"%s ki %d %s ghata di. Ab %s ka stock khatam ho gaya.", "%s की %d %s घटा दी। अब %s का स्टॉक खत्म हो गया।", "Took %[2]d %[3]s of %[1]s off. %[4]s is now out of stock."}

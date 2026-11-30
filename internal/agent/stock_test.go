@@ -38,3 +38,11 @@ func TestOutOfStockLinesNameTheProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptiedStockIsNotAlsoCalledLow(t *testing.T) {
+	l := lStockNowOut.f("Cheeni", 2, "bori", "Cheeni").join(lOrderAskShort.f("Shree Balaji Agencies", 5, "bori"))
+	text, _ := l.in("hi")
+	if strings.Contains(text, "कम है") {
+		t.Fatalf("out of stock should not also say low: %q", text)
+	}
+}
