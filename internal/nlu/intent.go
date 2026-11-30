@@ -54,6 +54,11 @@ type Context struct {
 	Distributors []string
 	Asking       string // the question Kaya is waiting on, if any
 	Onboarding   bool
+	// The previous turn, for follow-ups like "aur cheeni?" or "aur Sharma ji ka?".
+	PrevIntent   string
+	PrevProduct  string
+	PrevCustomer string
+	PrevReply    string
 }
 
 type Parser interface {

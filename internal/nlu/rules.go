@@ -149,6 +149,11 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 	}
 
 	products := FindNames(toks, c.Products)
+	if f, ok := followUp(toks, canon, c, products, named); ok {
+		in.Type, in.Confidence = f.Type, 0.85
+		in.Product, in.Customer = f.Product, f.Customer
+		return in, nil
+	}
 	orderWords := anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "reorder", "bhej", "bhejo")
 	if len(products) > 0 && named == nil {
 		in2 := anyOf(canon, "aa gaya", "aa gayi", "aa gaye", "aa gai", "aa gae", "aa gyi", "aa gya", "aa gye", "aaya", "aayi", "aaye", "aai", "mil gaya", "mil gayi", "mil gai", "received", "arrived", "delivered", "aa chuka", "aa chuki", "jod do", "add karo", "came")
@@ -177,7 +182,7 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 		}
 		return in, nil
 	}
-	if anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "khatam", "reorder", "stock", "kam ho", "kam hai", "khatam hone") ||
+	if anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "khatam", "khatm", "reorder", "stock", "kam ho", "kam hai", "khatam hone", "khatm hone", "khatm ho") ||
 		(len(products) > 0 && anyOf(canon, "bhej", "bhejo")) {
 		in.Type, in.Confidence = Reorder, 0.9
 		if len(products) > 0 {
@@ -254,6 +259,38 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 		return in, nil
 	}
 	return in, nil
+}
+
+var followWords = set("aur and or what about kya hai hain ka ki ke ji bhi")
+
+// followUp reads "aur cheeni?" after a stock question as a stock question about cheeni, and
+// "aur Sharma ji ka?" after a balance question as a balance question about Sharma ji.
+func followUp(toks, canon []string, c Context, products []Match, named *Match) (Intent, bool) {
+	if c.PrevIntent == "" || len(toks) > 5 {
+		return Intent{}, false
+	}
+	for i, cw := range canon {
+		inName := (named != nil && i >= named.Start && i < named.End)
+		for _, p := range products {
+			if i >= p.Start && i < p.End {
+				inName = true
+			}
+		}
+		if !inName && !followWords[cw] {
+			return Intent{}, false
+		}
+	}
+	switch c.PrevIntent {
+	case Stock, StockIn, StockOut, Reorder:
+		if len(products) > 0 {
+			return Intent{Type: Stock, Product: products[0].Name}, true
+		}
+	case Balance, Remind:
+		if named != nil {
+			return Intent{Type: Balance, Customer: strings.Join(toks[named.Start:named.End], " ")}, true
+		}
+	}
+	return Intent{}, false
 }
 
 // pickAmount prefers a number next to a money word ("260 udhaar", "₹500") and skips quantities

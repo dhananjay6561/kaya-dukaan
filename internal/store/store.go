@@ -507,6 +507,35 @@ func (s *Store) ClearPending(ctx context.Context, shopID int64) error {
 	return err
 }
 
+// LastTurn is what Kaya last answered, so short follow-ups ("aur cheeni?") can carry on from it.
+type LastTurn struct {
+	Intent   string `json:"intent"`
+	Product  string `json:"product"`
+	Customer string `json:"customer"`
+	Reply    string `json:"-"`
+}
+
+func (s *Store) LastTurn(ctx context.Context, shopID int64, within time.Duration) (*LastTurn, error) {
+	var raw []byte
+	var text string
+	err := s.pool.QueryRow(ctx, `
+SELECT COALESCE(meta->'intent', 'null'::jsonb), text FROM messages
+WHERE shop_id = $1 AND role = 'kaya' AND created_at > now() - make_interval(secs => $2)
+ORDER BY id DESC LIMIT 1`, shopID, within.Seconds()).Scan(&raw, &text)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var lt LastTurn
+	if string(raw) != "null" {
+		_ = json.Unmarshal(raw, &lt)
+	}
+	lt.Reply = text
+	return &lt, nil
+}
+
 func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data []byte) (int64, error) {
 	var id int64
 	err := s.pool.QueryRow(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, $2, $3) RETURNING id`, shopID, mime, data).Scan(&id)
