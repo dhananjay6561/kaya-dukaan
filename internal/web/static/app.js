@@ -66,11 +66,11 @@ const clock = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric"
 
 const T = {
   "hi-IN": {
-    emptyBig: "Mic dabaaiye aur boliye.", emptySetup: "Dukaan set karne ke liye “namaste” boliye.", emptyText: "Kaya khata likhti hai, har rakam padh kar sunati hai, aur kisi aur ko kuch bhejne se pehle poochti hai.",
-    speakIn: "Bolne ki bhasha", hold: "Bolne ke liye dabaaye rakhein", hint: "ya space bar dabaaye rakhein", ideas: "Kya bol sakte hain?",
-    writing: "Kaya likh rahi hai…", moment: "ek pal", listening: "Sun rahi hoon…", sub: "Waise boliye jaise counter par helper ko bolte hain.",
-    tabKhata: "Khata", tabLedger: "Ledger", tabStock: "Stock", total: "Kul baaki", owe: "log baaki", today: "Aaj udhaar", paid: "Aaj jama",
-    entries: "entries", payments: "payments", tapSend: "Bhejne ke liye phir dabaaiye", switched: "Ab Hindi mein suniye aur boliye.",
+    emptyBig: "माइक दबाइए और बोलिए।", emptySetup: "दुकान सेट करने के लिए “नमस्ते” बोलिए।", emptyText: "काया खाता लिखती है, हर रकम पढ़कर सुनाती है, और किसी और को कुछ भेजने से पहले पूछती है।",
+    speakIn: "बोलने की भाषा", hold: "बोलने के लिए दबाए रखें", hint: "या स्पेस बार दबाए रखें", ideas: "क्या बोल सकते हैं?",
+    writing: "काया लिख रही है…", moment: "एक पल", listening: "सुन रही हूँ…", sub: "वैसे ही बोलिए जैसे काउंटर पर हेल्पर से बोलते हैं।",
+    tabKhata: "खाता", tabLedger: "लेजर", tabStock: "स्टॉक", total: "कुल बाकी", owe: "लोगों पर बाकी", today: "आज उधार", paid: "आज जमा",
+    entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।",
   },
   "en-IN": {
     emptyBig: "Hold the mic and speak.", emptySetup: "Say “namaste” to set up the shop.", emptyText: "Kaya writes the khata, reads every amount back, and asks before anything goes to another person.",
@@ -365,7 +365,10 @@ function renderReminders(list) {
 
 function ideaGroups() {
   const shop = S.data.shop;
-  if (!shop.onboarded) return [["Set up the shop", ["Namaste", "Meri dukaan ka naam Shree Ganesh Kirana hai, bhasha Hindi"]]];
+  if (!shop.onboarded)
+    return S.lang === "en-IN"
+      ? [["Set up the shop", ["Namaste", "My shop is called Shree Ganesh Kirana, language Hindi"]]]
+      : [["दुकान सेट करें", ["नमस्ते", "मेरी दुकान का नाम श्री गणेश किराना है, भाषा हिंदी"]]];
   if (S.lang === "kn-IN" && S.cfg.keys.groq)
     return [
       ["ಖಾತೆ", ["ರಮೇಶ್ ಭಯ್ಯ 260 ರೂಪಾಯಿ ಸಾಲ ತಗೊಂಡ್ರು", "ಶರ್ಮಾ ಜೀ 500 ರೂಪಾಯಿ ಕೊಟ್ರು", "ಶರ್ಮಾ ಜೀ ಎಷ್ಟು ಬಾಕಿ ಇದೆ?"]],
@@ -385,9 +388,9 @@ function ideaGroups() {
       ["Day and control", ["Today's summary", "That's wrong, remove it", "Status", "Pause"]],
     ];
   return [
-    ["Khata", ["Ramesh bhaiya ne do kilo chawal aur ek tel liya, 260 udhaar likh do", "Sharma ji ne 500 de diye", "Sharma ji ka kitna baaki hai?", "Kis kis ka baaki hai?"]],
-    ["Stock", ["Aate ki kitni bori bachi hai?", "Aate ki 10 bori aa gayi", "2 bori cheeni bik gayi", "Kya kya khatam ho raha hai?"]],
-    ["Day and control", ["Aaj ka hisaab sunao", "Galat hai, hata do", "Status batao", "Ruk jao"]],
+    ["खाता", ["रमेश भैया ने दो किलो चावल और एक तेल लिया, 260 उधार लिख दो", "शर्मा जी ने 500 दे दिए", "शर्मा जी का कितना बाकी है?", "किस किस का बाकी है?"]],
+    ["स्टॉक", ["आटे की कितनी बोरी बची है?", "आटे की 10 बोरी आ गई", "2 बोरी चीनी बिक गई", "क्या क्या खत्म हो रहा है?"]],
+    ["दिन का हिसाब", ["आज का हिसाब सुनाओ", "गलत है, हटा दो", "अब तक क्या किया?", "रुक जाओ"]],
   ];
 }
 
