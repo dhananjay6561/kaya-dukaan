@@ -320,6 +320,53 @@ WHERE o.shop_id = $1 ORDER BY o.created_at DESC LIMIT $2`, shopID, limit)
 	})
 }
 
+// OrderInfo is what is needed to tell a distributor an order was cancelled.
+type OrderInfo struct {
+	ID          int64
+	Status      string
+	Distributor string
+	Phone       string
+	Product     string
+	Qty         int
+	Unit        string
+}
+
+func (s *Store) OrderInfo(ctx context.Context, id int64) (*OrderInfo, error) {
+	var o OrderInfo
+	err := s.pool.QueryRow(ctx, `
+SELECT o.id, o.status, d.name, COALESCE(d.phone, ''), COALESCE(p.name, ''), o.qty, o.unit
+FROM orders o JOIN distributors d ON d.id = o.distributor_id LEFT JOIN products p ON p.id = o.product_id
+WHERE o.id = $1`, id).Scan(&o.ID, &o.Status, &o.Distributor, &o.Phone, &o.Product, &o.Qty, &o.Unit)
+	return &o, err
+}
+
+// QueuedReminder is an approved reminder waiting for WhatsApp.
+type QueuedReminder struct {
+	ID      int64
+	ShopID  int64
+	Phone   string
+	Message string
+}
+
+func (s *Store) QueuedReminders(ctx context.Context, limit int) ([]QueuedReminder, error) {
+	rows, err := s.pool.Query(ctx, `
+SELECT r.id, r.shop_id, c.phone, r.message FROM reminders r JOIN customers c ON c.id = r.customer_id
+WHERE r.status = 'approved' AND COALESCE(c.phone, '') <> '' ORDER BY r.id LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (QueuedReminder, error) {
+		var q QueuedReminder
+		err := r.Scan(&q.ID, &q.ShopID, &q.Phone, &q.Message)
+		return q, err
+	})
+}
+
+func (s *Store) SetReminderStatus(ctx context.Context, id int64, status string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE reminders SET status = $2 WHERE id = $1`, id, status)
+	return err
+}
+
 func (s *Store) CreateReminder(ctx context.Context, shopID, customerID, amount int64, message, status string) (int64, error) {
 	var id int64
 	err := s.pool.QueryRow(ctx, `
@@ -521,6 +568,7 @@ func (s *Store) LastTurn(ctx context.Context, shopID int64, within time.Duration
 	err := s.pool.QueryRow(ctx, `
 SELECT COALESCE(meta->'intent', 'null'::jsonb), text FROM messages
 WHERE shop_id = $1 AND role = 'kaya' AND created_at > now() - make_interval(secs => $2)
+  AND COALESCE(meta->'intent'->>'intent', '') NOT IN ('', 'yes', 'no', 'unknown', 'greeting', 'help', 'pause', 'resume', 'status')
 ORDER BY id DESC LIMIT 1`, shopID, within.Seconds()).Scan(&raw, &text)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

@@ -119,6 +119,22 @@ func main() {
 		}
 	}
 	go dailySummaries(ctx, srv, ag, st, log, env("SUMMARY_TIME", "21:00"))
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if n, err := ag.FlushReminders(ctx); err != nil {
+					log.Warn("flush reminders", "err", err)
+				} else if n > 0 {
+					log.Info("queued reminders sent", "count", n)
+				}
+			}
+		}
+	}()
 
 	addr := ":" + env("PORT", "3000")
 	hs := &http.Server{Addr: addr, Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}
