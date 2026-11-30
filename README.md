@@ -21,7 +21,7 @@
 
 > **Owner:** "Ramesh bhaiya ne do kilo chawal aur ek tel liya, 260 udhaar likh do."
 >
-> **Kaya:** "Ramesh bhaiya ke khaate mein ₹260 likh diya. Ab total baaki ₹1,140 hai."
+> **Kaya:** "Ramesh bhaiya के खाते में ₹260 लिख दिए। अब कुल बाकी ₹1,140 है।"
 
 It works on a web page with a mic button, and as a WhatsApp bot that takes plain voice notes. Speech to text runs on Groq Whisper, or on the browser's own recognizer when there is no key, so the whole app starts with one `docker compose up --build` and no API keys.
 
@@ -60,7 +60,7 @@ Open **http://localhost:3000**. No keys and no `.env` are needed.
 | "Ramesh bhaiya ne 260 udhaar liya" | Writes ₹260 of credit and reads back the new total |
 | "Sharma ji ne 500 de diye" | Records the payment and reads back what is still due |
 | "Sharma ji ka kitna baaki hai?" | Gives the balance and the last three entries with dates |
-| "Aata khatam hone wala hai, 10 bori order bhej do" | Drafts the order for the right distributor and asks first: "Gupta Traders ko 10 bori aata ka order bhejun?" |
+| "Aata khatam hone wala hai, 10 bori order bhej do" | Drafts the order for the right distributor and asks first: "Aata का स्टॉक कम है। Gupta Traders को 10 bori Aata का ऑर्डर भेजूँ?" |
 | "Haan, bhej do" | Places the order (and sends it on WhatsApp when linked) |
 | "Aaj ka hisaab sunao" | Today's credit, payments, total due, and who hasn't paid for 14 days, then "Inko yaad dilaun?" |
 | "Galat hai, hata do" | Undoes the last entry or order (within 10 minutes) |
