@@ -246,9 +246,9 @@ func TestWatchWhatsAppPushesEveryChange(t *testing.T) {
 	st.until("whatsapp", stateIs("qr", "2@two"))
 	f.set(wa.Status{State: "connecting"})
 	st.until("whatsapp", stateIs("connecting", ""))
-	f.set(wa.Status{State: "connected", Phone: "916386737246"})
+	f.set(wa.Status{State: "connected", Phone: "919800000001"})
 	m := st.until("whatsapp", stateIs("connected", ""))
-	if m["status"].(map[string]any)["phone"] != "916386737246" {
+	if m["status"].(map[string]any)["phone"] != "919800000001" {
 		t.Fatalf("connected event lost the phone: %v", m)
 	}
 }
@@ -259,7 +259,7 @@ func TestReconnectGetsCurrentStatus(t *testing.T) {
 	first := openStream(t, ts)
 	first.until("hello", nil)
 	first.cancel()
-	f.set(wa.Status{State: "connected", Phone: "916386737246"})
+	f.set(wa.Status{State: "connected", Phone: "919800000001"})
 	again := openStream(t, ts)
 	m := again.next()
 	if m["type"] != "whatsapp" || m["status"].(map[string]any)["state"] != "connected" {
@@ -288,13 +288,13 @@ func TestPairCodeEndpoint(t *testing.T) {
 		errCode  string
 		wantCode string
 	}{
-		{"off", nil, `{"phone":"916386737246"}`, 400, "whatsapp_off", ""},
+		{"off", nil, `{"phone":"919800000001"}`, 400, "whatsapp_off", ""},
 		{"bad json", &fakeWA{}, `{`, 400, "bad_phone", ""},
-		{"no country code", &fakeWA{}, `{"phone":"63867"}`, 400, "bad_phone", ""},
+		{"no country code", &fakeWA{}, `{"phone":"98000"}`, 400, "bad_phone", ""},
 		{"letters only", &fakeWA{}, `{"phone":"abcdefghijkl"}`, 400, "bad_phone", ""},
-		{"already linked", &fakeWA{pairErr: wa.ErrAlreadyLinked}, `{"phone":"916386737246"}`, 409, "already_linked", ""},
-		{"whatsapp refuses", &fakeWA{pairErr: errors.New("info query returned status 400: bad-request")}, `{"phone":"916386737246"}`, 502, "whatsapp", ""},
-		{"ok", &fakeWA{code: "ABCD-1234"}, `{"phone":"+91 63867 37246"}`, 200, "", "ABCD-1234"},
+		{"already linked", &fakeWA{pairErr: wa.ErrAlreadyLinked}, `{"phone":"919800000001"}`, 409, "already_linked", ""},
+		{"whatsapp refuses", &fakeWA{pairErr: errors.New("info query returned status 400: bad-request")}, `{"phone":"919800000001"}`, 502, "whatsapp", ""},
+		{"ok", &fakeWA{code: "ABCD-1234"}, `{"phone":"+91 98000 00001"}`, 200, "", "ABCD-1234"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -349,7 +349,7 @@ func TestConfigReportsWhatsApp(t *testing.T) {
 	if w := get(off); w["enabled"] != false {
 		t.Fatalf("WhatsApp off reported as %v", w)
 	}
-	_, on := newTestServer(t, &fakeWA{status: wa.Status{State: "connected", Phone: "916386737246"}})
+	_, on := newTestServer(t, &fakeWA{status: wa.Status{State: "connected", Phone: "919800000001"}})
 	w := get(on)
 	if w["enabled"] != true || w["status"].(map[string]any)["state"] != "connected" {
 		t.Fatalf("WhatsApp on reported as %v", w)
