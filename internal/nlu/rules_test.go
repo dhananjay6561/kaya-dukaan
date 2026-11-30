@@ -17,6 +17,7 @@ var testCtx = Context{
 		{ID: 1, Name: "Aata", Aliases: []string{"aata", "atta", "flour"}},
 		{ID: 2, Name: "Sarson tel", Aliases: []string{"tel", "oil"}},
 		{ID: 3, Name: "Chawal", Aliases: []string{"chawal", "rice"}},
+		{ID: 4, Name: "Cheeni", Aliases: []string{"cheeni", "chini", "sugar"}},
 	},
 }
 
@@ -170,5 +171,57 @@ func TestInformalSpellings(t *testing.T) {
 		if in, _ := (Rules{}).Parse(context.Background(), text, "", testCtx); in.Type != want {
 			t.Errorf("%q: got %s want %s", text, in.Type, want)
 		}
+	}
+}
+
+// Every Devanagari button and example on the dashboard must be understood without a key.
+func TestDevanagariButtonsAndExamples(t *testing.T) {
+	ask := testCtx
+	ask.Asking = "confirm"
+	for text, want := range map[string]string{"हाँ": Yes, "नहीं": No, "हाँ, भेज दो": Yes, "हाँ, याद दिलाओ": Yes} {
+		if in, _ := (Rules{}).Parse(context.Background(), text, "", ask); in.Type != want {
+			t.Errorf("button %q: got %s want %s", text, in.Type, want)
+		}
+	}
+	for text, want := range map[string]string{
+		"गलत है, हटा दो": Undo,
+		"रमेश भैया ने दो किलो चावल और एक तेल लिया, 260 उधार लिख दो": AddCredit,
+		"शर्मा जी ने 500 दे दिए":     Payment,
+		"शर्मा जी का कितना बाकी है?": Balance,
+		"किस किस का बाकी है?":        Dues,
+		"आटे की कितनी बोरी बची है?":  Stock,
+		"आटे की 10 बोरी आ गई":        StockIn,
+		"2 बोरी चीनी बिक गई":         StockOut,
+		"क्या क्या खत्म हो रहा है?":  Reorder,
+		"आज का हिसाब सुनाओ":          Summary,
+		"अब तक क्या किया?":           Status,
+		"रुक जाओ":                    Pause,
+	} {
+		if in, _ := (Rules{}).Parse(context.Background(), text, "", testCtx); in.Type != want {
+			t.Errorf("example %q: got %s want %s", text, in.Type, want)
+		}
+	}
+}
+
+func TestFollowUps(t *testing.T) {
+	stockCtx := testCtx
+	stockCtx.PrevIntent, stockCtx.PrevProduct = Stock, "Aata"
+	for text, product := range map[string]string{"aur cheeni?": "Cheeni", "and rice?": "Chawal", "चीनी?": "Cheeni", "aur tel kitna hai": "Sarson tel"} {
+		in, _ := Rules{}.Parse(context.Background(), text, "", stockCtx)
+		if in.Type != Stock || in.Product != product {
+			t.Errorf("%q after a stock question: got %s/%q want stock/%q", text, in.Type, in.Product, product)
+		}
+	}
+	balCtx := testCtx
+	balCtx.PrevIntent, balCtx.PrevCustomer = Balance, "Ramesh bhaiya"
+	in, _ := Rules{}.Parse(context.Background(), "aur Sharma ji ka?", "", balCtx)
+	if in.Type != Balance || canonPhrase(in.Customer) != canonPhrase("Sharma ji") {
+		t.Errorf("balance follow-up: got %s/%q", in.Type, in.Customer)
+	}
+	if in, _ := (Rules{}).Parse(context.Background(), "aur cheeni?", "", testCtx); in.Type == Stock {
+		t.Error("with no previous question, a bare product is not a stock question")
+	}
+	if in, _ := (Rules{}).Parse(context.Background(), "aur cheeni ki 5 bori order bhej do", "", stockCtx); in.Type != Reorder {
+		t.Errorf("a full order request is not a follow-up, got %s", in.Type)
 	}
 }

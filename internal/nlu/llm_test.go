@@ -117,3 +117,17 @@ func TestLLMPromptCarriesShopContext(t *testing.T) {
 		}
 	}
 }
+
+func TestLLMPromptCarriesPreviousTurn(t *testing.T) {
+	f := &fakeChat{out: `{"intent":"stock","product":"Cheeni"}`}
+	ctx := testCtx
+	ctx.PrevIntent, ctx.PrevProduct, ctx.PrevReply = Stock, "Aata", "Aata: 12 bori stock mein hai."
+	if _, err := (LLM{Client: f}).Parse(context.Background(), "aur cheeni?", "hi", ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Previous turn: intent stock", "product Aata", "Aata: 12 bori", "aur cheeni?"} {
+		if !strings.Contains(f.user, want) {
+			t.Errorf("prompt is missing %q", want)
+		}
+	}
+}
