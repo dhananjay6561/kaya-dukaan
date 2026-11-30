@@ -36,6 +36,9 @@ type Agent struct {
 	rmu  sync.Mutex
 	hits map[int64][]time.Time
 
+	lmu   sync.Mutex
+	locks map[int64]*sync.Mutex
+
 	Store     *store.Store
 	Parser    nlu.Parser
 	Fallback  nlu.Parser
@@ -104,8 +107,25 @@ func (d shopData) distributor(id *int64) *store.Distributor {
 	return nil
 }
 
+// lockShop serialises a shop's messages: a quick "haan" must not race the message it answers.
+func (a *Agent) lockShop(shopID int64) func() {
+	a.lmu.Lock()
+	if a.locks == nil {
+		a.locks = map[int64]*sync.Mutex{}
+	}
+	m := a.locks[shopID]
+	if m == nil {
+		m = &sync.Mutex{}
+		a.locks[shopID] = m
+	}
+	a.lmu.Unlock()
+	m.Lock()
+	return m.Unlock
+}
+
 // Handle takes one thing the owner said and returns Kaya's reply. Both sides are kept as messages.
 func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, error) {
+	defer a.lockShop(shopID)()
 	shop, err := a.Store.Shop(ctx, shopID)
 	if err != nil {
 		return nil, err
@@ -284,14 +304,15 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 	if !shop.Onboarded {
 		return t.onboard(ctx)
 	}
+	// A paused Kaya does nothing, not even finish a question she asked before the pause.
+	if shop.Paused && intent.Type != nlu.Resume && intent.Type != nlu.Status {
+		return t.tag(say(lIsPaused, lang).with("paused", nil)), nil
+	}
 	if pending != nil {
 		r, err := t.resolvePending(ctx, pending)
 		if r != nil || err != nil {
 			return t.tag(r), err
 		}
-	}
-	if shop.Paused && intent.Type != nlu.Resume && intent.Type != nlu.Status {
-		return t.tag(say(lIsPaused, lang).with("paused", nil)), nil
 	}
 	r, err := t.dispatch(ctx)
 	return t.tag(r), err
@@ -1011,6 +1032,7 @@ func (t *turn) askRemind(ctx context.Context, cust *store.Customer, call string)
 
 func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 	sent, queued := 0, 0
+	var noPhone []string
 	var out []map[string]any
 	for _, id := range ids {
 		c := t.data.customer(id)
@@ -1019,7 +1041,10 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 		}
 		msg := fmt.Sprintf("Namaste %s, %s se ek chhoti si yaad: aapka %s baaki hai. Jab suvidha ho, chuka dijiye. Dhanyavaad!", c.Name, t.shop.Name, rupees(c.Balance))
 		status := "approved"
-		if t.a.Sender != nil && t.a.Sender.Connected() && c.Phone != "" {
+		switch {
+		case c.Phone == "":
+			status = "no_phone"
+		case t.a.Sender != nil && t.a.Sender.Connected():
 			if err := t.a.Sender.SendText(ctx, c.Phone, msg); err == nil {
 				status = "sent"
 			}
@@ -1028,9 +1053,12 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 			return nil, err
 		}
 		_ = t.a.Store.RecordAction(ctx, t.shop.ID, "reminder", fmt.Sprintf("Reminder: %s (%s)", c.Name, rupees(c.Balance)), "reminders", 0)
-		if status == "sent" {
+		switch status {
+		case "sent":
 			sent++
-		} else {
+		case "no_phone":
+			noPhone = append(noPhone, c.Name)
+		default:
 			queued++
 		}
 		out = append(out, map[string]any{"customer": c.Name, "amount": c.Balance, "status": status, "message": msg})
@@ -1041,6 +1069,9 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 	}
 	if queued > 0 {
 		l = l.join(lRemindQueued.f(queued))
+	}
+	if len(noPhone) > 0 {
+		l = l.join(lRemindNoPhone.f(strings.Join(noPhone, ", ")))
 	}
 	r := t.say(l)
 	r.Saved = true
@@ -1055,9 +1086,49 @@ func (t *turn) undo(ctx context.Context) (*Reply, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := t.say(lUndone.f(act.Summary))
+	l := lUndone.f(act.Summary)
+	// An order that already reached the distributor needs a cancel message, not just a khata change.
+	if act.RefTable == "orders" {
+		if o, err := t.a.Store.OrderInfo(ctx, act.RefID); err == nil && o.Status == "sent" {
+			msg := fmt.Sprintf("Namaste %s ji, %s ka pichla order cancel hai: %s, %d %s. Kripya na bhejein. Dhanyavaad!", o.Distributor, t.shop.Name, o.Product, o.Qty, o.Unit)
+			if t.a.Sender != nil && t.a.Sender.Connected() && o.Phone != "" && t.a.Sender.SendText(ctx, o.Phone, msg) == nil {
+				l = l.join(lCancelSent.f(o.Distributor))
+			} else {
+				l = l.join(lCancelNotSent.f(o.Distributor))
+			}
+		}
+	}
+	r := t.say(l)
 	r.Saved = true
 	return r.with("undo", act), nil
+}
+
+// FlushReminders sends reminders that were approved while WhatsApp was not connected.
+func (a *Agent) FlushReminders(ctx context.Context) (int, error) {
+	if a.Sender == nil || !a.Sender.Connected() {
+		return 0, nil
+	}
+	queued, err := a.Store.QueuedReminders(ctx, 50)
+	if err != nil {
+		return 0, err
+	}
+	sent := 0
+	touched := map[int64]bool{}
+	for _, q := range queued {
+		if err := a.Sender.SendText(ctx, q.Phone, q.Message); err != nil {
+			a.Log.Warn("queued reminder failed", "err", err)
+			continue
+		}
+		if err := a.Store.SetReminderStatus(ctx, q.ID, "sent"); err != nil {
+			return sent, err
+		}
+		sent++
+		touched[q.ShopID] = true
+	}
+	for id := range touched {
+		a.changed(id)
+	}
+	return sent, nil
 }
 
 func (t *turn) status(ctx context.Context) (*Reply, error) {
@@ -1105,6 +1176,11 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 	_ = json.Unmarshal(p.Payload, &pe)
 	in := t.intent
 	clear := func() error { return t.a.Store.ClearPending(ctx, t.shop.ID) }
+	switch in.Type {
+	case nlu.Pause, nlu.Resume, nlu.Status, nlu.Help:
+		// Control words leave the open question as it is.
+		return nil, nil
+	}
 
 	if in.Type == nlu.No {
 		if err := clear(); err != nil {

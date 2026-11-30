@@ -84,6 +84,13 @@ func (Rules) Parse(_ context.Context, text, langHint string, c Context) (Intent,
 	}
 
 	short := len(toks) <= 5
+	if short && c.Asking == "" && len(toks) <= 3 && countIn(canon, yesWords)+countIn(canon, noWords) > 0 && len(Numbers(toks)) == 0 && len(FindNames(toks, c.Customers)) == 0 && len(FindNames(toks, c.Products)) == 0 {
+		in.Type, in.Confidence = Yes, 0.9
+		if countIn(canon, noWords) > 0 {
+			in.Type = No
+		}
+		return in, nil
+	}
 	if short && c.Asking != "" {
 		if countIn(canon, noWords) > 0 {
 			in.Type, in.Confidence = No, 0.95
