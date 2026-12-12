@@ -657,3 +657,15 @@ func TestLogoutClosesAQuietAdminStream(t *testing.T) {
 	r.do("POST", "/api/admin/logout", "", nil)
 	admin.closes("logout with nothing else sent to the stream")
 }
+
+func TestCloseStreamsEndsShopAndAdminStreams(t *testing.T) {
+	r := newAdminRigPinging(t, testPassword, false, time.Hour)
+	r.login()
+	admin := openStreamAt(t, r.ts.URL+"/api/admin/events", r.cookie)
+	admin.until("hello", nil)
+	shop := openStream(t, r.ts)
+	shop.until("hello", nil)
+	r.s.CloseStreams()
+	admin.closes("shutdown")
+	shop.closes("shutdown")
+}
