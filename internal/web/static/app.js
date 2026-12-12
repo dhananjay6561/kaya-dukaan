@@ -1070,11 +1070,29 @@ function setLang(lang, save) {
   if (S.data) {
     render(false);
   }
-  if (save && S.shopId) {
-    api(`/api/shops/${S.shopId}/lang`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) })
-      .then(() => toast(t("switched")))
-      .catch((e) => toast(e.message));
+  if (save && S.shopId) saveLang({ shopId: S.shopId, lang });
+}
+
+// One save at a time, and the newest pick goes last, so the shop ends on the language on screen.
+let langWant = null;
+let langSaving = false;
+async function saveLang(want) {
+  langWant = want;
+  if (langSaving) return;
+  langSaving = true;
+  let sent = null;
+  let err = null;
+  while (sent !== langWant) {
+    sent = langWant;
+    try {
+      await api(`/api/shops/${sent.shopId}/lang`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: sent.lang }) });
+      err = null;
+    } catch (e) {
+      err = e;
+    }
   }
+  langSaving = false;
+  toast(err ? err.message : t("switched"));
 }
 
 function langNote() {
