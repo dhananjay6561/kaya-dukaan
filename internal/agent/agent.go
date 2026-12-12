@@ -1814,7 +1814,7 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 		if amount > limits.Amount {
 			amount, tooBig = 0, true
 		}
-		answer := in.Customer == "" || in.Type == nlu.Unknown || in.Type == nlu.Yes
+		answer := in.Type == nlu.Unknown || in.Type == nlu.Yes || in.Customer == "" && (in.Type == nlu.AddCredit || in.Type == nlu.Payment)
 		if answer && (tooBig || unclear) {
 			l := lAskAmount.f(pe.Call)
 			if tooBig {
