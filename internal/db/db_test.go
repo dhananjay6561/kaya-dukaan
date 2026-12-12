@@ -1,9 +1,11 @@
 package db_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand"
 	"net/url"
 	"os"
@@ -464,6 +466,33 @@ INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_i
 	}
 	if !validated() {
 		t.Fatal("the check was not validated once every row passed")
+	}
+}
+
+func TestACheckLeftUnvalidatedIsLogged(t *testing.T) {
+	ctx := context.Background()
+	setup := dbtest.New(t)
+	if _, err := setup.Exec(ctx, `
+ALTER TABLE reminders DROP CONSTRAINT reminders_status_check;
+WITH s AS (INSERT INTO shops (name) VALUES ('A') RETURNING id),
+     c AS (INSERT INTO customers (shop_id, name) SELECT id, 'Ramesh' FROM s RETURNING shop_id, id)
+INSERT INTO reminders (shop_id, customer_id, amount, message, status) SELECT shop_id, id, 1, 'x', 'lost' FROM c`); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	pool, err := db.Open(ctx, setup.Config().ConnString(), slog.New(slog.NewTextHandler(&out, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "level=WARN") || !strings.Contains(out.String(), "reminders_status_check") {
+		t.Fatalf("no warning about the unvalidated check in the log:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "skipping") {
+		t.Fatalf("notices that are not warnings were logged:\n%s", out.String())
 	}
 }
 
