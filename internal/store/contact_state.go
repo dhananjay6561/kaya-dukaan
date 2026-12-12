@@ -59,6 +59,37 @@ RETURNING TRUE`, phone, key, ttl.Seconds()).Scan(&took)
 	return took, err
 }
 
+// TakeContactState reads the unexpired value under key for phone into v and deletes it, and when
+// putKey is set keeps putValue under putKey for ttl, all in one transaction. Of two calls at once
+// only one finds the value, so held messages are never handed out twice.
+func (s *Store) TakeContactState(ctx context.Context, phone, key string, v any, putKey string, putValue any, ttl time.Duration) (bool, error) {
+	var put []byte
+	if putKey != "" {
+		var err error
+		if put, err = json.Marshal(putValue); err != nil {
+			return false, err
+		}
+	}
+	var raw []byte
+	err := s.inSystem(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `DELETE FROM contact_state WHERE phone = $1 AND key = $2 AND expires_at > now() RETURNING value`, phone, key).Scan(&raw)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if putKey == "" {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `
+INSERT INTO contact_state (phone, key, value, expires_at) VALUES ($1, $2, $3, now() + make_interval(secs => $4))
+ON CONFLICT (phone, key) DO UPDATE SET value = EXCLUDED.value, expires_at = EXCLUDED.expires_at`, phone, putKey, put, ttl.Seconds())
+		return err
+	})
+	if err != nil || raw == nil {
+		return false, err
+	}
+	return true, json.Unmarshal(raw, v)
+}
+
 // DropContactState forgets key for phone.
 func (s *Store) DropContactState(ctx context.Context, phone, key string) error {
 	_, err := s.system().exec(ctx, `DELETE FROM contact_state WHERE phone = $1 AND key = $2`, phone, key)
