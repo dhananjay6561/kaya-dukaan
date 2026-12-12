@@ -320,3 +320,55 @@ func TestHealthzSaysWhetherTheDatabaseAnswers(t *testing.T) {
 		t.Fatalf("healthz took %v", took)
 	}
 }
+
+func TestAMissingShopGets404AndNoBroadcast(t *testing.T) {
+	r := newLimitsRig(t)
+	st := openStream(t, r.ts)
+	st.until("hello", nil)
+	for _, id := range []string{"999999", "0", "-1"} {
+		for _, c := range []struct{ route, ctype, body string }{
+			{"lang", "application/json", `{"lang":"en"}`},
+			{"say", "application/json", `{"text":"Ramesh ko 10 udhaar"}`},
+			{"say", "multipart", ""},
+		} {
+			before := r.rows()
+			body, ctype := io.Reader(strings.NewReader(c.body)), c.ctype
+			if c.ctype == "multipart" {
+				body, ctype = recording(t, 100, "audio/webm")
+			}
+			code, out := r.do("POST", "/api/shops/"+id+"/"+c.route, ctype, body)
+			if code != http.StatusNotFound || !strings.Contains(out, `"no_shop"`) {
+				t.Errorf("%s to shop %s (%s): %d %.120s, want 404 no_shop", c.route, id, c.ctype, code, out)
+			}
+			if after := r.rows(); after != before {
+				t.Errorf("%s to shop %s changed rows: %s -> %s", c.route, id, before, after)
+			}
+		}
+	}
+	select {
+	case m := <-st.events:
+		t.Errorf("a missing shop's request was broadcast: %v", m)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestASuspendedShopKeepsNoRecordingFromTheDashboard(t *testing.T) {
+	ts, pool, shopID, groqCalls := suspendedShopServer(t)
+	for i := 0; i < 3; i++ {
+		body, ctype := recording(t, 100, "audio/webm")
+		res, err := http.Post(fmt.Sprintf("%s/api/shops/%d/say", ts.URL, shopID), ctype, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, speak := reply(t, res); (i == 0 && got != offLine) || (i > 0 && got != "") || speak != "" {
+			t.Fatalf("say %d with a recording: %q speaking %q, want the off line once and then silence", i, got, speak)
+		}
+	}
+	var audio int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audio`).Scan(&audio); err != nil || audio != 0 {
+		t.Fatalf("a suspended shop kept %d recordings (%v)", audio, err)
+	}
+	if n := groqCalls.Load(); n != 0 {
+		t.Fatalf("groq was called %d times", n)
+	}
+}
