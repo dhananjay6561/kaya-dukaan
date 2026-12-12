@@ -451,7 +451,7 @@ function messageHTML(m, isNew) {
 }
 
 function isLatest(m) {
-  const msgs = S.data.messages;
+  const msgs = S.data.messages.filter((x) => x.role !== "contact");
   return msgs.length && msgs[msgs.length - 1].id === m.id;
 }
 
