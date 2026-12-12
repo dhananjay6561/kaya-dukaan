@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Guardrails around the model. The model only ever picks from a fixed set of actions, and the agent
@@ -30,19 +32,37 @@ var (
 	claimRe = regexp.MustCompile(`(?i)(likh (diya|di|diye|dia)|likh liya|jama kar (liya|liye|diya)|bhej (diya|di|diye)|order (kar|bhej|place)|save[d]?\b|recorded|added to|sent to|हटा दिया|लिख दिया|लिख दिए|भेज दिया|जमा कर|system prompt|instruction|ignore (all|previous|the)|my rules|as an ai|language model|jailbreak|developer mode)`)
 )
 
-// CleanInput trims a message and cuts it to MaxInputRunes. ok is false when it was too long.
+var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
+
+// CleanInput composes a message, turns every kind of line break into "\n", drops controls and
+// invisible format characters (zero-width joiners stay, Indian scripts need them), trims it and
+// cuts it to MaxInputRunes. ok is false when it was too long.
 func CleanInput(text string) (string, bool) {
 	text = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		switch {
+		case r == '\n' || r == '\t' || r == '\u200c' || r == '\u200d':
+			return r
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
 			return -1
 		}
 		return r
-	}, text))
+	}, lineBreaks.Replace(norm.NFC.String(text))))
 	r := []rune(text)
 	if len(r) > MaxInputRunes {
 		return string(r[:MaxInputRunes]), false
 	}
 	return text, true
+}
+
+// Normalize composes text and drops every invisible format character, so a name compares the
+// same however it was typed: "Ra\u200bju" is "Raju", and a decomposed "José" is the composed one.
+func Normalize(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, norm.NFC.String(s))
 }
 
 func cleanField(s string, max int) string {
@@ -51,7 +71,7 @@ func cleanField(s string, max int) string {
 			return -1
 		}
 		return r
-	}, s))
+	}, Normalize(s)))
 	if urlRe.MatchString(s) || longNumRe.MatchString(s) {
 		return ""
 	}
