@@ -304,3 +304,19 @@ func TestALongMessageIsKeptOnlyUpToTheLengthLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthzSaysWhetherTheDatabaseAnswers(t *testing.T) {
+	r := newLimitsRig(t)
+	if code, body := r.do("GET", "/healthz", "", nil); code != http.StatusOK || body != "ok" {
+		t.Fatalf("healthz with the database up: %d %q", code, body)
+	}
+	r.pool.Close()
+	start := time.Now()
+	code, body := r.do("GET", "/healthz", "", nil)
+	if code != http.StatusServiceUnavailable || strings.Contains(body, "closed") {
+		t.Fatalf("healthz with the database gone: %d %q, want 503 without the error", code, body)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("healthz took %v", took)
+	}
+}
