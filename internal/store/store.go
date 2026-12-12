@@ -394,7 +394,8 @@ RETURNING id`, shopID, distributorID, productID, qty, unit, message).Scan(&id)
 }
 
 func (s *Store) SetOrderStatus(ctx context.Context, shopID, id int64, status string) error {
-	return changed(s.shop(shopID).exec(ctx, `UPDATE orders SET status = $3 WHERE id = $2 AND shop_id = $1`, shopID, id, status))
+	return changed(s.shop(shopID).exec(ctx, `UPDATE orders SET status = $3, sent_at = CASE WHEN $3 = 'sent' THEN now() ELSE sent_at END
+WHERE id = $2 AND shop_id = $1`, shopID, id, status))
 }
 
 func (s *Store) Orders(ctx context.Context, shopID int64, limit int) ([]Order, error) {
@@ -452,14 +453,15 @@ WHERE r.status = 'approved' AND COALESCE(c.phone, '') <> '' AND c.reminders_off_
 }
 
 func (s *Store) SetReminderStatus(ctx context.Context, shopID, id int64, status string) error {
-	return changed(s.shop(shopID).exec(ctx, `UPDATE reminders SET status = $3 WHERE id = $2 AND shop_id = $1`, shopID, id, status))
+	return changed(s.shop(shopID).exec(ctx, `UPDATE reminders SET status = $3, sent_at = CASE WHEN $3 = 'sent' THEN now() ELSE sent_at END
+WHERE id = $2 AND shop_id = $1`, shopID, id, status))
 }
 
 func (s *Store) CreateReminder(ctx context.Context, shopID, customerID, amount int64, message, status string) (int64, error) {
 	var id int64
 	err := s.shop(shopID).row(ctx, `
-INSERT INTO reminders (shop_id, customer_id, amount, message, status)
-SELECT $1, c.id, $3::bigint, $4, $5 FROM customers c WHERE c.id = $2 AND c.shop_id = $1
+INSERT INTO reminders (shop_id, customer_id, amount, message, status, sent_at)
+SELECT $1, c.id, $3::bigint, $4, $5, CASE WHEN $5 = 'sent' THEN now() END FROM customers c WHERE c.id = $2 AND c.shop_id = $1
 RETURNING id`, shopID, customerID, amount, message, status).Scan(&id)
 	return id, found(err)
 }

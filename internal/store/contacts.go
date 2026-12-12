@@ -75,11 +75,11 @@ func (s *Store) ContactsByPhone(ctx context.Context, phone string) ([]ContactRef
 	return query(ctx, s.system(), `
 SELECT shop_id, kind, id, last > now() - make_interval(secs => $3) FROM (
   SELECT c.shop_id, 'customer' AS kind, c.id,
-         (SELECT max(r.created_at) FROM reminders r WHERE r.customer_id = c.id AND r.shop_id = c.shop_id AND r.status = 'sent') AS last
+         (SELECT max(r.sent_at) FROM reminders r WHERE r.customer_id = c.id AND r.shop_id = c.shop_id) AS last
   FROM customers c WHERE `+phoneKey("c.phone")+` = ANY($1)
   UNION ALL
   SELECT d.shop_id, 'distributor', d.id,
-         (SELECT max(o.created_at) FROM orders o WHERE o.distributor_id = d.id AND o.shop_id = d.shop_id AND o.status = 'sent')
+         (SELECT max(o.sent_at) FROM orders o WHERE o.distributor_id = d.id AND o.shop_id = d.shop_id)
   FROM distributors d WHERE `+phoneKey("d.phone")+` = ANY($1)
 ) x WHERE last > now() - make_interval(secs => $2)
 ORDER BY last DESC, kind, shop_id, id`, []any{keys, ContactWindow.Seconds(), FreshWindow.Seconds()}, func(r pgx.CollectableRow) (ContactRef, error) {
