@@ -57,15 +57,16 @@ type Shop struct {
 }
 
 type Customer struct {
-	ID          int64      `json:"id"`
-	Name        string     `json:"name"`
-	Aliases     []string   `json:"aliases"`
-	Phone       string     `json:"phone,omitempty"`
-	Balance     int64      `json:"balance"`
-	LastPayment *time.Time `json:"last_payment,omitempty"`
-	LastEntry   *time.Time `json:"last_entry,omitempty"`
-	FirstEntry  *time.Time `json:"first_entry,omitempty"`
-	Overdue     bool       `json:"overdue"`
+	ID           int64      `json:"id"`
+	Name         string     `json:"name"`
+	Aliases      []string   `json:"aliases"`
+	Phone        string     `json:"phone,omitempty"`
+	Balance      int64      `json:"balance"`
+	LastPayment  *time.Time `json:"last_payment,omitempty"`
+	LastEntry    *time.Time `json:"last_entry,omitempty"`
+	FirstEntry   *time.Time `json:"first_entry,omitempty"`
+	Overdue      bool       `json:"overdue"`
+	RemindersOff bool       `json:"reminders_off"`
 }
 
 type Entry struct {
@@ -279,7 +280,8 @@ SELECT c.id, c.name, c.aliases, COALESCE(c.phone, ''),
        COALESCE(SUM(CASE WHEN e.kind = 'credit' THEN e.amount ELSE -e.amount END) FILTER (WHERE e.undone_at IS NULL), 0)::BIGINT,
        MAX(e.created_at) FILTER (WHERE e.kind = 'payment' AND e.undone_at IS NULL),
        MAX(e.created_at) FILTER (WHERE e.undone_at IS NULL),
-       MIN(e.created_at) FILTER (WHERE e.kind = 'credit' AND e.undone_at IS NULL)
+       MIN(e.created_at) FILTER (WHERE e.kind = 'credit' AND e.undone_at IS NULL),
+       c.reminders_off_at IS NOT NULL
 FROM customers c
 LEFT JOIN entries e ON e.customer_id = c.id AND e.shop_id = c.shop_id
 WHERE c.shop_id = $1 %s
@@ -288,7 +290,7 @@ ORDER BY 5 DESC, c.name`
 
 func scanCustomer(r pgx.CollectableRow) (Customer, error) {
 	var c Customer
-	err := r.Scan(&c.ID, &c.Name, &c.Aliases, &c.Phone, &c.Balance, &c.LastPayment, &c.LastEntry, &c.FirstEntry)
+	err := r.Scan(&c.ID, &c.Name, &c.Aliases, &c.Phone, &c.Balance, &c.LastPayment, &c.LastEntry, &c.FirstEntry, &c.RemindersOff)
 	cutoff := time.Now().Add(-OverdueAfter)
 	c.Overdue = c.Balance > 0 && c.FirstEntry != nil && c.FirstEntry.Before(cutoff) && (c.LastPayment == nil || c.LastPayment.Before(cutoff))
 	return c, err

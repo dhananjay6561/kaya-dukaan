@@ -179,3 +179,5 @@ CREATE TABLE IF NOT EXISTS admin_audit (
     detail      JSONB NOT NULL DEFAULT '{}',
     actor       TEXT NOT NULL DEFAULT ''
 );
+
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS reminders_off_at TIMESTAMPTZ;
