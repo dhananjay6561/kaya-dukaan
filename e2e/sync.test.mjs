@@ -446,10 +446,16 @@ test("a long shop name without spaces wraps instead of spilling", async () => {
       const r = await page.evaluate(() => {
         const h1 = document.querySelector("#shopName");
         const box = document.querySelector(".talk").getBoundingClientRect();
-        return { name: h1.textContent, right: h1.getBoundingClientRect().right, edge: box.right, over: h1.scrollWidth - h1.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+        const chat = document.querySelector("#chat").getBoundingClientRect();
+        const bubbles = [...document.querySelectorAll("#chat .bubble")].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.left < chat.left - 1 || r.right > chat.right + 1 || b.scrollWidth > b.clientWidth;
+        }).length;
+        return { name: h1.textContent, right: h1.getBoundingClientRect().right, edge: box.right, over: h1.scrollWidth - h1.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, bubbles };
       });
       assert.ok(r.name.length >= 40 && !/\s/.test(r.name), `the shop was not named: ${r.name}`);
       assert.ok(r.right <= r.edge && r.over <= 0 && r.page <= 0, `the name spills at ${w}px: ${JSON.stringify(r)}`);
+      assert.equal(r.bubbles, 0, `chat bubbles spill at ${w}px`);
     }
   } finally {
     await page.evaluate(() => localStorage.removeItem("kd.shop"));
