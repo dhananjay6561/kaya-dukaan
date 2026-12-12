@@ -636,7 +636,7 @@ function pending(text) {
 }
 
 async function sendText(text, source = "typed") {
-  if (!text || S.busy) return;
+  if (!text || S.busy || R.phase !== "idle") return;
   closePops();
   setBusy(true);
   pending(text);
@@ -690,7 +690,9 @@ function setBusy(b) {
 /* ---------- recording ---------- */
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const R = { stream: null, rec: null, chunks: [], sr: null, final: "", interim: "", conf: 0, started: 0, toggle: false, active: false, raf: 0, ctx: null, srDone: null };
+// phase: idle -> recording -> stopping (until the note is sent) -> idle. take tells a late
+// getUserMedia from an earlier press apart from the current one.
+const R = { phase: "idle", take: 0, stream: null, rec: null, chunks: [], sr: null, final: "", interim: "", conf: 0, started: 0, toggle: false, raf: 0, ctx: null, srDone: null };
 
 function pickMime() {
   if (!window.MediaRecorder) return "";
@@ -699,13 +701,15 @@ function pickMime() {
 }
 
 async function startRec() {
-  if (R.active || S.busy) return;
+  if (R.phase !== "idle" || S.busy) return;
   if (!S.cfg.keys.groq && !SR) {
     toast("This browser has no built-in speech recognition. Use Chrome or Edge, set GROQ_API_KEY, or type below.", 6000);
     $("#typeForm").hidden = false;
     return;
   }
-  R.active = true;
+  R.phase = "recording";
+  const take = ++R.take;
+  R.stream = R.rec = null;
   R.final = R.interim = "";
   R.conf = 0;
   R.chunks = [];
@@ -714,14 +718,18 @@ async function startRec() {
   $("#micLabel").textContent = "Bol rahe hain…";
   $("#live").hidden = false;
   $("#liveText").textContent = t("listening");
+  let stream;
   try {
-    R.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
+    if (take !== R.take) return;
+    R.phase = "idle";
     stopUI();
     toast("Microphone permission is needed to speak to Kaya.");
     return;
   }
-  if (!R.active) { R.stream.getTracks().forEach((t) => t.stop()); return; }
+  if (take !== R.take || R.phase !== "recording") { stream.getTracks().forEach((t) => t.stop()); return; }
+  R.stream = stream;
   const mime = pickMime();
   try {
     R.rec = new MediaRecorder(R.stream, mime ? { mimeType: mime } : undefined);
@@ -757,9 +765,22 @@ async function startRec() {
 }
 
 async function stopRec() {
-  if (!R.active) return;
-  R.active = false;
+  if (R.phase !== "recording") return;
   R.toggle = false;
+  if (!R.stream) {
+    R.phase = "idle";
+    stopUI();
+    return;
+  }
+  R.phase = "stopping";
+  try {
+    await finishRec();
+  } finally {
+    R.phase = "idle";
+  }
+}
+
+async function finishRec() {
   const held = performance.now() - R.started;
   const recStopped = R.rec && R.rec.state !== "inactive" ? new Promise((r) => { R.rec.onstop = r; R.rec.stop(); }) : Promise.resolve();
   if (R.sr) { try { R.sr.stop(); } catch {} }
@@ -832,11 +853,11 @@ function bindMic() {
   const btn = $("#micBtn");
   btn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    if (R.active && R.toggle) { stopRec(); return; }
+    if (R.phase === "recording" && R.toggle) { stopRec(); return; }
     startRec();
   });
   const up = () => {
-    if (!R.active) return;
+    if (R.phase !== "recording") return;
     if (performance.now() - R.started < 300) {
       R.toggle = true;
       $("#micLabel").textContent = t("tapSend");
