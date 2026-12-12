@@ -35,7 +35,7 @@ func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	_, own := c.sent[info.ID]
 	cli, started := c.raw(), c.started
 	c.mu.Unlock()
-	if cli == nil || own || info.IsGroup || info.Chat.Server == types.BroadcastServer || info.Timestamp.Before(started.Add(-time.Minute)) {
+	if cli == nil || own || sentHere(info, cli.Store.ID) || info.IsGroup || info.Chat.Server == types.BroadcastServer || info.Timestamp.Before(started.Add(-time.Minute)) {
 		return
 	}
 	if info.IsFromMe && !c.isSelfChat(ctx, cli, info.Chat) {
@@ -82,6 +82,12 @@ func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 			c.log.Warn("text reply failed", "err", err)
 		}
 	}
+}
+
+// sentHere reports a message this linked device sent itself, which needs no memory of its id: the
+// owner's phone is device 0, and each linked device has its own number.
+func sentHere(info types.MessageInfo, me *types.JID) bool {
+	return info.IsFromMe && me != nil && me.Device != 0 && info.Sender.Device == me.Device
 }
 
 func (c *Client) isSelfChat(ctx context.Context, cli *whatsmeow.Client, chat types.JID) bool {
