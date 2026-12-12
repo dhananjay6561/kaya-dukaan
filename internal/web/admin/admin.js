@@ -30,6 +30,7 @@ let confirming = null;
 let fresh = new Set();
 let events = null;
 let loaded = false;
+let session = 0;
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -47,9 +48,10 @@ function h(tag, props, ...kids) {
 }
 
 async function api(path, method = "GET") {
+  const asked = session;
   const res = await fetch(path, { method, credentials: "same-origin", headers: method === "GET" ? {} : { "Content-Type": "application/json" } });
   const body = await res.json().catch(() => ({}));
-  if (res.status === 401) showLogin();
+  if (res.status === 401 && asked === session) showLogin();
   if (!res.ok) throw Object.assign(new Error(body.message || res.statusText), { status: res.status, code: body.error });
   return body;
 }
@@ -260,14 +262,16 @@ async function run(id, action) {
   confirming = null;
   results.set(id, { kind: "", text: "Saving…" });
   render();
+  const asked = session;
   try {
     const out = await api(`/api/admin/shops/${id}/${action}`, "POST");
+    if (asked !== session) return;
     shops.set(out.shop.id, out.shop);
     const [status, , sub] = billingText(out.shop);
     const done = `Done: ${status}${sub ? ", " + sub : ""}`;
     results.set(id, out.audited ? { kind: "ok", text: done } : { kind: "bad", text: `${done}. Not written to the audit log.` });
   } catch (err) {
-    if (err.status === 401) return;
+    if (err.status === 401 || asked !== session) return;
     results.set(id, { kind: "bad", text: err.code === "demo_shop" ? "The demo shop is never billed." : `Not done: ${err.message}` });
   }
   render();
@@ -355,6 +359,7 @@ function showLogin() {
   if (events) { events.close(); events = null; }
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
   loaded = false;
+  session++;
   loadSeq++;
   missed = null;
   confirming = null;
