@@ -736,6 +736,21 @@ func saysWrongNumber(canon []string) bool {
 // stopping reminders, and only "START" or "chalu karo" as restarting them. A message that says
 // anything else ("doodh band kar do", "bus stop pe hun") or negates the command ("start mat
 // karo") is a reply for the shop.
+// ReminderWord is a STOP or START that can only be about reminders: "stop", "unsubscribe", "mat
+// bhejo" or "start", never "band karo" or "chalu karo", which are also an owner's pause and resume.
+func ReminderWord(text string) string {
+	w, _ := Rules{}.ContactWants(context.Background(), text)
+	if w != WantStop && w != WantStart {
+		return ""
+	}
+	for _, t := range Tokens(text) {
+		if c := Canon(t); c == Canon("band") || c == Canon("chalu") {
+			return ""
+		}
+	}
+	return w
+}
+
 func (Rules) ContactWants(_ context.Context, text string) (string, error) {
 	toks := Tokens(text)
 	if len(toks) == 0 || len(toks) > 6 {
