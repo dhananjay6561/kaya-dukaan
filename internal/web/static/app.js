@@ -223,6 +223,7 @@ function onWhatsApp(status) {
   if (!S.cfg.whatsapp) S.cfg.whatsapp = {};
   const was = S.cfg.whatsapp.status?.state;
   S.cfg.whatsapp.status = status;
+  if (was === "qr" && status.state !== "qr") S.pairCode = null;
   if (status.state === "connected") {
     S.pairCode = null;
     if (was && was !== "connected") {
