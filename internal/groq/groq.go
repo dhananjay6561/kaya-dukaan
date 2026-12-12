@@ -10,6 +10,7 @@ import (
 	"math"
 	"mime/multipart"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -29,11 +30,11 @@ type Client struct {
 }
 
 // New takes the chat models in order of preference. When one is rate limited or down, the next one
-// answers, since each model has its own limits.
+// answers, since each model has its own limits. A model named twice is tried once.
 func New(key, sttModel string, chatModels ...string) *Client {
 	var models []string
 	for _, m := range chatModels {
-		if m = strings.TrimSpace(m); m != "" {
+		if m = strings.TrimSpace(m); m != "" && !slices.Contains(models, m) {
 			models = append(models, m)
 		}
 	}
