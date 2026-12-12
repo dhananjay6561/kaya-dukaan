@@ -71,9 +71,30 @@ func Roles(database string) (app, system string) {
 	return base + "_app", base + "_system"
 }
 
+// migrateLock is the advisory lock that lets one start migrate at a time; Postgres scopes it to the database.
+const migrateLock = 0x6b647567
+
 // Migrate creates the tables, the two roles and the row-level security policies. It refuses to
-// finish when the roles cannot be set up, so the app never runs without them.
+// finish when the roles cannot be set up, so the app never runs without them. Starts that run at
+// once take turns, because concurrent DDL on the same objects fails with "tuple concurrently updated".
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrateLock); err != nil {
+		return err
+	}
+	defer func() {
+		if _, err := conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrateLock); err != nil {
+			_ = conn.Conn().Close(context.WithoutCancel(ctx))
+		}
+	}()
+	return migrate(ctx, conn)
+}
+
+func migrate(ctx context.Context, pool *pgxpool.Conn) error {
 	var version int
 	var shown string
 	if err := pool.QueryRow(ctx, `SELECT current_setting('server_version_num')::int, current_setting('server_version')`).Scan(&version, &shown); err != nil {
@@ -106,7 +127,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 // backfill fills in rows from before a column existed: an owner member for every shop with a phone
 // and no owner, and sent_at for messages sent before it was kept. It runs as the system role,
 // because row-level security hides every shop's rows from a login user that is not a superuser.
-func backfill(ctx context.Context, pool *pgxpool.Pool, system string) error {
+func backfill(ctx context.Context, pool *pgxpool.Conn, system string) error {
 	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{BeginQuery: "BEGIN; SET LOCAL ROLE " + pgx.Identifier{system}.Sanitize()}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 INSERT INTO shop_members (shop_id, phone, role)
@@ -138,7 +159,7 @@ func rolesErr(app, system, user string, err error) error {
 		"CREATE ROLE %[1]s NOLOGIN; CREATE ROLE %[2]s NOLOGIN; GRANT %[1]s, %[2]s TO %[3]s WITH INHERIT FALSE: %[4]w", app, system, user, err)
 }
 
-func checkRoles(ctx context.Context, pool *pgxpool.Pool, app, system, user string) error {
+func checkRoles(ctx context.Context, pool *pgxpool.Conn, app, system, user string) error {
 	for _, role := range []string{app, system} {
 		var super, bypass, login bool
 		err := pool.QueryRow(ctx, `SELECT rolsuper, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname = $1`, role).Scan(&super, &bypass, &login)
