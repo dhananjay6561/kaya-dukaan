@@ -24,10 +24,23 @@ var roles string
 //go:embed rls.sql
 var rls string
 
+// timeouts keep one stuck query or held lock from taking a pooled connection for good, which with a
+// small pool stalls every request. A setting given in the URL wins.
+var timeouts = map[string]string{
+	"statement_timeout":                   "10s",
+	"lock_timeout":                        "3s",
+	"idle_in_transaction_session_timeout": "30s",
+}
+
 func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
+	}
+	for k, v := range timeouts {
+		if _, set := cfg.ConnConfig.RuntimeParams[k]; !set {
+			cfg.ConnConfig.RuntimeParams[k] = v
+		}
 	}
 	cfg.ConnConfig.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
 		if n.SeverityUnlocalized == "WARNING" {
@@ -86,12 +99,23 @@ const migrateLock = 0x6b647567
 // Migrate creates the tables, the two roles and the row-level security policies. It refuses to
 // finish when the roles cannot be set up, so the app never runs without them. Starts that run at
 // once take turns, because concurrent DDL on the same objects fails with "tuple concurrently updated".
+// It runs without Open's timeouts, since waiting for the other start and filling in a big table take longer.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SET statement_timeout = 0; SET lock_timeout = 0`); err != nil {
+		return err
+	}
+	defer func() {
+		reset, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(reset, `RESET statement_timeout; RESET lock_timeout`); err != nil {
+			_ = conn.Conn().Close(reset)
+		}
+	}()
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrateLock); err != nil {
 		return err
 	}
