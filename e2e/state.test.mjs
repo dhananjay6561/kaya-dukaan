@@ -299,6 +299,49 @@ test("letting go of the mic outside the button still sends the note", async () =
   await page.close();
 });
 
+test("only the newest reply is spoken, and its audio is freed when the next sound plays", async () => {
+  const cfg = await api("/api/config");
+  const page = await openPage({
+    init: () => {
+      const sizes = new Map();
+      window.played = [];
+      window.revoked = [];
+      const create = URL.createObjectURL;
+      URL.createObjectURL = (b) => {
+        const u = create(b);
+        sizes.set(u, b.size);
+        return u;
+      };
+      const revoke = URL.revokeObjectURL;
+      URL.revokeObjectURL = (u) => {
+        window.revoked.push(sizes.get(u));
+        revoke(u);
+      };
+      HTMLMediaElement.prototype.play = function () {
+        window.played.push(sizes.get(this.src) ?? this.src);
+        return Promise.resolve();
+      };
+    },
+    routes: async (r, url) => {
+      if (url.pathname === "/api/config") {
+        r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ ...cfg, tts: "elevenlabs" }) });
+        return true;
+      }
+      if (url.pathname !== "/api/tts") return false;
+      const { text } = JSON.parse(r.postData());
+      if (text === "first") await sleep(1500);
+      r.respond({ status: 200, contentType: "audio/wav", body: silentWav(text === "first" ? 100 : 200) });
+      return true;
+    },
+  });
+  await page.evaluate(() => { speak("first", "hi"); speak("second", "hi"); });
+  await sleep(2000);
+  assert.deepEqual(await page.evaluate(() => window.played), [444]);
+  await page.evaluate(() => playURL("data:audio/wav;base64,"));
+  assert.deepEqual(await page.evaluate(() => window.revoked), [444]);
+  await page.close();
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
