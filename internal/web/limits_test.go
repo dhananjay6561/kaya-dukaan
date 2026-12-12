@@ -169,6 +169,64 @@ func TestAnOversizedRecordingIsRefusedNotCut(t *testing.T) {
 	}
 }
 
+func TestOnlyAudioIsStoredAndItIsServedAsAudio(t *testing.T) {
+	r := newLimitsRig(t)
+	ctx := context.Background()
+	for _, mime := range []string{"text/html", "text/html; charset=utf-8", "image/svg+xml", "application/javascript"} {
+		before := r.rows()
+		body, ctype := recording(t, 100, mime)
+		if code, out := r.do("POST", fmt.Sprintf("/api/shops/%d/say", r.shop), ctype, body); code != http.StatusUnsupportedMediaType {
+			t.Errorf("say with a %s recording: %d %.120s, want 415", mime, code, out)
+		}
+		if after := r.rows(); after != before {
+			t.Errorf("say with a %s recording changed rows: %s -> %s", mime, before, after)
+		}
+		if _, err := r.st.SaveAudio(ctx, r.shop, mime, []byte("<script>alert(1)</script>")); err == nil {
+			t.Errorf("the store kept a %s recording", mime)
+		}
+	}
+	for _, c := range []struct{ sent, kept string }{
+		{"audio/webm;codecs=opus", "audio/webm"},
+		{"audio/ogg; codecs=opus", "audio/ogg"},
+		{"audio/mp4", "audio/mp4"},
+		{"application/octet-stream", "audio/webm"},
+	} {
+		body, ctype := recording(t, 100, c.sent)
+		if code, out := r.do("POST", fmt.Sprintf("/api/shops/%d/say", r.shop), ctype, body); code != http.StatusOK {
+			t.Fatalf("say with a %s recording: %d %.200s", c.sent, code, out)
+		}
+		var mime string
+		if err := r.pool.QueryRow(ctx, `SELECT mime FROM audio ORDER BY id DESC LIMIT 1`).Scan(&mime); err != nil || mime != c.kept {
+			t.Errorf("a %s recording was kept as %q (%v), want %s", c.sent, mime, err, c.kept)
+		}
+	}
+
+	var old int64
+	if err := r.pool.QueryRow(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, 'text/html', '<script>alert(1)</script>') RETURNING id`, r.shop).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	var good int64
+	if err := r.pool.QueryRow(ctx, `SELECT max(id) FROM audio WHERE mime = 'audio/mp4'`).Scan(&good); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		id        int64
+		ctype, cd string
+	}{{old, "application/octet-stream", "attachment"}, {good, "audio/mp4", "inline"}} {
+		resp, err := http.Get(fmt.Sprintf("%s/api/shops/%d/audio/%d", r.ts.URL, r.shop, c.id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		h := resp.Header
+		if resp.StatusCode != http.StatusOK || h.Get("Content-Type") != c.ctype || h.Get("X-Content-Type-Options") != "nosniff" ||
+			!strings.Contains(h.Get("Content-Security-Policy"), "sandbox") || !strings.HasPrefix(h.Get("Content-Disposition"), c.cd) {
+			t.Errorf("audio %d served as %d %q nosniff=%q csp=%q disposition=%q, want %s, nosniff, a sandbox and %s",
+				c.id, resp.StatusCode, h.Get("Content-Type"), h.Get("X-Content-Type-Options"), h.Get("Content-Security-Policy"), h.Get("Content-Disposition"), c.ctype, c.cd)
+		}
+	}
+}
+
 func TestALongMessageIsKeptOnlyUpToTheLengthLimit(t *testing.T) {
 	r := newLimitsRig(t)
 	ctx := context.Background()
