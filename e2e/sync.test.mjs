@@ -619,6 +619,63 @@ test("the owner sees the helper code on the dashboard, and the saved chat never 
   await page.close();
 });
 
+for (const [w, h] of [[390, 844], [1440, 900]]) {
+  test(`a customer's reply shows in the chat as theirs at ${w}px`, { skip: !process.env.KD_DB_EXEC && "set KD_DB_EXEC" }, async () => {
+    await freshDemo();
+    const text = "Bhaiya kal shaam tak de dunga, abhi bahar hoon aur paise ghar par rakhe hain";
+    execSync(process.env.KD_DB_EXEC, {
+      input: `INSERT INTO messages (shop_id, role, text, source, meta)
+              SELECT id, 'contact', '${text}', 'whatsapp', '{"contact": {"kind": "customer", "id": 1, "name": "Ramesh Yadav"}}' FROM shops WHERE is_demo;`,
+      stdio: ["pipe", "ignore", "inherit"],
+    });
+    const page = await openPage();
+    await page.setViewport({ width: w, height: h });
+    await chatHas(page, text);
+    const seen = await page.evaluate(() => {
+      const msg = document.querySelector("#chat .msg.contact");
+      const bubble = msg.querySelector(".bubble");
+      const chat = document.querySelector("#chat").getBoundingClientRect();
+      const b = bubble.getBoundingClientRect();
+      const style = getComputedStyle(bubble);
+      const token = (name) => {
+        const probe = document.createElement("div");
+        probe.style.color = `var(${name})`;
+        document.body.append(probe);
+        const c = getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+      };
+      const kaya = document.querySelector("#chat .msg.kaya:not(.contact) .bubble");
+      return {
+        left: b.left - chat.left,
+        right: chat.right - b.right,
+        inside: b.left >= chat.left && b.right <= chat.right,
+        pageWidth: document.documentElement.scrollWidth,
+        background: style.backgroundColor,
+        border: style.borderTopStyle,
+        borderColor: style.borderTopColor,
+        color: style.color,
+        surface: token("--surface"),
+        control: token("--control"),
+        ink: token("--ink-2"),
+        kayaBackground: kaya && getComputedStyle(kaya).backgroundColor,
+        meta: msg.querySelector(".meta").textContent,
+        speak: msg.querySelectorAll("[data-speak]").length,
+      };
+    });
+    assert.ok(seen.inside && seen.pageWidth <= w, `the contact's bubble spills: ${JSON.stringify(seen)}`);
+    assert.ok(seen.left < seen.right, `the contact's bubble should sit on the left, not the owner's side: ${JSON.stringify(seen)}`);
+    assert.equal(seen.background, seen.surface);
+    assert.equal(seen.border, "dashed");
+    assert.equal(seen.borderColor, seen.control);
+    assert.equal(seen.color, seen.ink);
+    assert.notEqual(seen.background, seen.kayaBackground, "the contact's bubble looks like Kaya's");
+    assert.match(seen.meta, /Ramesh Yadav \(customer\)/);
+    assert.equal(seen.speak, 0, "a contact's message has no 'hear it again' button");
+    await page.close();
+  });
+}
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
