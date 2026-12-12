@@ -30,7 +30,7 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 		return nil, err
 	}
 	cfg.ConnConfig.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
-		if n.Severity == "WARNING" {
+		if n.SeverityUnlocalized == "WARNING" {
 			log.Warn("postgres", "message", n.Message)
 		}
 	}
