@@ -208,3 +208,26 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ;
 ALTER TABLE reminders ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS contact_state_expires ON contact_state (expires_at);
+
+-- A check is added NOT VALID so old rows never stop a start, then validated once they all pass.
+-- To change one, give it a new name and drop the old one.
+DO $$
+DECLARE
+    c record;
+BEGIN
+    FOR c IN SELECT * FROM (VALUES
+        ('orders', 'orders_status_check', $q$status IN ('confirmed', 'sent')$q$),
+        ('reminders', 'reminders_status_check', $q$status IN ('approved', 'sent', 'no_phone', 'expired', 'opted_out')$q$)
+    ) v(tbl, name, def) LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = c.tbl::regclass AND conname = c.name) THEN
+            EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID', c.tbl, c.name, c.def);
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = c.tbl::regclass AND conname = c.name AND NOT convalidated) THEN
+            BEGIN
+                EXECUTE format('ALTER TABLE %I VALIDATE CONSTRAINT %I', c.tbl, c.name);
+            EXCEPTION WHEN check_violation THEN
+                RAISE WARNING '% has rows that break %, so only new rows are checked', c.tbl, c.name;
+            END;
+        END IF;
+    END LOOP;
+END $$;

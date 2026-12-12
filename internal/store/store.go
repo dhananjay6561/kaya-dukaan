@@ -103,6 +103,20 @@ type Product struct {
 	DistributorName string   `json:"distributor_name"`
 }
 
+// The statuses an order or a reminder is stored with. The database refuses any other.
+// OrderCancelled is only shown, for an undone order.
+const (
+	OrderConfirmed = "confirmed"
+	OrderSent      = "sent"
+	OrderCancelled = "cancelled"
+
+	ReminderApproved = "approved"
+	ReminderSent     = "sent"
+	ReminderNoPhone  = "no_phone"
+	ReminderExpired  = "expired"
+	ReminderOptedOut = "opted_out"
+)
+
 type Order struct {
 	ID              int64     `json:"id"`
 	DistributorName string    `json:"distributor_name"`
