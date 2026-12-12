@@ -215,7 +215,7 @@ sequenceDiagram
 
 ## 🧾 Database schema
 
-Every shop lives in one shared Postgres database, and every row belongs to a shop through `shop_id`, except the super admin's `admin_audit` log and `contact_state`, what Kaya keeps about a customer's or distributor's number across shops. The whole schema is [`internal/db/schema.sql`](internal/db/schema.sql). It runs on every start, so new columns are added with `ALTER TABLE … ADD COLUMN IF NOT EXISTS`.
+Every shop lives in one shared Postgres database, and every row belongs to a shop through `shop_id`, except the super admin's `admin_audit` log and `contact_state`, what Kaya keeps about a customer's or distributor's number across shops. The whole schema is [`internal/db/schema.sql`](internal/db/schema.sql). It runs on every start, so new columns are added with `ALTER TABLE … ADD COLUMN IF NOT EXISTS`. A check on an existing table is added `NOT VALID` and validated once every old row passes it, so an old row never stops a start: until then only new rows are checked, and Postgres logs a warning. Rows from before a column existed are filled in by the system role after the schema runs, because row-level security hides them from a login that is not a superuser.
 
 ```mermaid
 erDiagram
@@ -260,14 +260,14 @@ Amounts are whole rupees (`BIGINT`, no paise). Every `shop_id` is `NOT NULL` wit
 | `lang` | `TEXT` | not null, default `'hi'` | Reply language code, like `hi` (Hindi and Hinglish), `en`, `kn` or `ta`. |
 | `onboarded` | `BOOLEAN` | not null, default `false` | Set once setup is done. |
 | `paused` | `BOOLEAN` | not null, default `false` | "Ruk jao" sets it, "Chalu karo" clears it. |
-| `is_demo` | `BOOLEAN` | not null, default `false` | The seeded demo shop. A demo reset deletes and reseeds it. It is never billed. |
+| `is_demo` | `BOOLEAN` | not null, default `false`, at most one `true` | The seeded demo shop. A demo reset deletes and reseeds it, and two resets at once still leave one. It is never billed. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `paid_until` | `TIMESTAMPTZ` | nullable | End of the trial or the paid time. Set when setup is done (`TRIAL_PERIOD` from then); null for a shop that never finished setup and for the demo shop. |
-| `plan` | `TEXT` | not null, default `'trial'` | `trial`, or `paid` once a super admin marks the shop paid. |
+| `plan` | `TEXT` | not null, default `'trial'`, `CHECK` in (`trial`, `paid`) | `trial`, or `paid` once a super admin marks the shop paid. A `paid` shop always has a `paid_until` (`CHECK`). |
 | `admin_paused` | `BOOLEAN` | not null, default `false` | The super admin's pause. It suspends the shop, and no owner message can change it (unlike `paused`). |
 | `due_warned_at` | `TIMESTAMPTZ` | nullable | When the last "plan is over" line went out, so it goes out at most once a day (IST). |
 
-The billing status (`trial`, `active`, `due`, `suspended`) is not stored. It is worked out on every read from `paid_until`, `plan`, `admin_paused` and `GRACE_PERIOD`; see [Trial, due and paused shops](#-trial-due-and-paused-shops).
+Unique index `shops_one_demo` on `(is_demo) WHERE is_demo`. The billing status (`trial`, `active`, `due`, `suspended`) is not stored. It is worked out on every read from `paid_until`, `plan`, `admin_paused` and `GRACE_PERIOD`; see [Trial, due and paused shops](#-trial-due-and-paused-shops).
 
 </details>
 
@@ -373,9 +373,9 @@ Index `products_shop` on `(shop_id)`.
 | `qty` | `INT` | not null | How many. |
 | `unit` | `TEXT` | not null, default `''` | In what unit. |
 | `message` | `TEXT` | not null | The order text for the distributor. |
-| `status` | `TEXT` | not null, default `'confirmed'` | `confirmed` after the owner's "haan", `sent` once it went out on WhatsApp. |
+| `status` | `TEXT` | not null, default `'confirmed'`, `CHECK` in (`confirmed`, `sent`) | `confirmed` after the owner's "haan", `sent` once it went out on WhatsApp. An undone order is shown as `cancelled` but keeps its status. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
-| `sent_at` | `TIMESTAMPTZ` | nullable | When it went out on WhatsApp. A distributor's replies reach the shop for 30 days from here. |
+| `sent_at` | `TIMESTAMPTZ` | nullable | When it went out on WhatsApp. A distributor's replies reach the shop for 30 days from here. Sent orders from before it was kept get their `created_at` on start. |
 | `undone_at` | `TIMESTAMPTZ` | nullable | Set by undo. The dashboard then shows the order as cancelled. |
 
 Index `orders_shop_created` on `(shop_id, created_at DESC)`.
@@ -409,9 +409,9 @@ Index `stock_moves_shop` on `(shop_id)`.
 | `customer_id` | `BIGINT` | not null, FK `customers`, cascade | Who is reminded. |
 | `amount` | `BIGINT` | not null | The balance due when the reminder was made, in rupees. |
 | `message` | `TEXT` | not null | The reminder text. |
-| `status` | `TEXT` | not null, default `'approved'` | `approved` (owner said yes, waiting for WhatsApp, and held while the shop is suspended), `sent`, `no_phone`, `expired` (held reminders dropped when the shop pays or the admin lifts the pause), or `opted_out` (held reminders dropped when the customer replied STOP). |
+| `status` | `TEXT` | not null, default `'approved'`, `CHECK` in the five below | `approved` (owner said yes, waiting for WhatsApp, and held while the shop is suspended), `sent`, `no_phone`, `expired` (held reminders dropped when the shop pays or the admin lifts the pause), or `opted_out` (held reminders dropped when the customer replied STOP). |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
-| `sent_at` | `TIMESTAMPTZ` | nullable | When it went out on WhatsApp, which for a queued reminder is later than `created_at`. A customer's replies reach the shop for 30 days from here. |
+| `sent_at` | `TIMESTAMPTZ` | nullable | When it went out on WhatsApp, which for a queued reminder is later than `created_at`. A customer's replies reach the shop for 30 days from here. Sent reminders from before it was kept get their `created_at` on start. |
 
 Index `reminders_shop_created` on `(shop_id, created_at DESC)`.
 
@@ -426,7 +426,7 @@ Index `reminders_shop_created` on `(shop_id, created_at DESC)`.
 | `shop_id` | `BIGINT` | FK `shops`, cascade | Owning shop. |
 | `kind` | `TEXT` | not null | `entry`, `order`, `stock`, `reminder`, `customer` or `helper` (joined or removed). |
 | `summary` | `TEXT` | not null | One readable line, like "Order: 10 bori Aata → Gupta Traders". |
-| `ref_table` | `TEXT` | not null, default `''` | Table of the row this action made. |
+| `ref_table` | `TEXT` | not null, default `''`, `CHECK` in (`''`, `customers`, `entries`, `orders`, `reminders`, `stock_moves`, `shop_members`) | Table of the row this action made. |
 | `ref_id` | `BIGINT` | not null, default `0` | Id of that row (0 for `reminder`). Not a foreign key. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `undone_at` | `TIMESTAMPTZ` | nullable | Set when undone. Undo covers `entries`, `orders` and `stock_moves` within 10 minutes. |
