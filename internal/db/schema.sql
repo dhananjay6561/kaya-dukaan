@@ -203,3 +203,4 @@ CREATE TABLE IF NOT EXISTS contact_state (
     PRIMARY KEY (phone, key)
 );
 CREATE INDEX IF NOT EXISTS contact_state_phone_expires ON contact_state (phone, expires_at);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ;
