@@ -71,6 +71,36 @@ func TestAnAdminStreamThatJoinsAfterALogoutIsRefused(t *testing.T) {
 	}
 }
 
+func TestALoginWorksWhenTheClockIsBehindTheLastLogout(t *testing.T) {
+	r := newAdminRig(t, testPassword, true)
+	ahead := time.Now().Add(time.Hour).UnixMilli()
+	if _, err := r.st.Audit(context.Background(), "logout", nil, map[string]int64{"sessions_before": ahead}, "admin@test"); err != nil {
+		t.Fatal(err)
+	}
+	r.login()
+	if got := r.do("GET", "/api/admin/session", "", nil); got.status != http.StatusOK {
+		t.Fatalf("a login after a logout stamped an hour ahead: %d", got.status)
+	}
+	if got := r.do("POST", "/api/admin/logout", "", nil); got.status != http.StatusOK {
+		t.Fatalf("logout: %d", got.status)
+	}
+	if got := r.do("GET", "/api/admin/session", "", nil); got.status != http.StatusUnauthorized {
+		t.Fatalf("the logout left the session open: %d", got.status)
+	}
+	r.login()
+	if got := r.do("GET", "/api/admin/session", "", nil); got.status != http.StatusOK {
+		t.Fatalf("a login after that logout: %d", got.status)
+	}
+
+	far := newAdminRig(t, testPassword, true)
+	if _, err := far.st.Audit(context.Background(), "logout", nil, map[string]int64{"sessions_before": time.Now().Add(adminSession + time.Minute).UnixMilli()}, "admin@test"); err != nil {
+		t.Fatal(err)
+	}
+	if got := far.do("POST", "/api/admin/login", `{"password":"`+testPassword+`"}`, nil); got.status != http.StatusServiceUnavailable || got.body["error"] != "clock_behind" {
+		t.Fatalf("a login a whole session behind the last logout: %d %v", got.status, got.body)
+	}
+}
+
 func TestThePagesHandleWhatTheServerSends(t *testing.T) {
 	read := func(fsys fs.FS, name string) string {
 		raw, err := fs.ReadFile(fsys, name)
