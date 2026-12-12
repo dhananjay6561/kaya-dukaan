@@ -259,7 +259,7 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 		return "", err
 	}
 	suspended := shop.Billing.Status == billing.Suspended
-	texts, wants := make([]string, len(msgs)), make([]string, len(msgs))
+	texts, wants, cut := make([]string, len(msgs)), make([]string, len(msgs)), make([]bool, len(msgs))
 	for i, m := range msgs {
 		text := m.text
 		if m.voice && len(m.audio) > 0 && !suspended && in.Hear != nil {
@@ -268,7 +268,9 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 				text = ""
 			}
 		}
-		texts[i], _ = nlu.CleanInput(text)
+		var fits bool
+		texts[i], fits = nlu.CleanInput(text)
+		cut[i] = !fits
 		if customer {
 			wants[i] = a.contactWants(ctx, texts[i], !suspended)
 		}
@@ -281,6 +283,9 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 			continue
 		}
 		said := shown(texts[i], m.voice)
+		if cut[i] {
+			said += " …"
+		}
 		state, notes, err := a.contactOpts(ctx, shop, in.Phone, wants[i])
 		if err != nil {
 			return "", err
@@ -322,6 +327,9 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 		}
 		if err := a.keepContact(ctx, shop, c, said, audioID, state); err != nil {
 			return "", err
+		}
+		if cut[i] {
+			notes = append([]line{lContactCut.f(nlu.MaxInputRunes)}, notes...)
 		}
 		forwards = append(forwards, append([]line{lContactSaid.fl(same(c.Name), contactKind(c.Kind), same(quoted(said)), same(showPhone(in.Phone)))}, notes...))
 		a.changed(shop.ID)

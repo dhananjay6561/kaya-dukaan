@@ -86,6 +86,7 @@ var (
 	lContactSaid    = line{"%s (%s) ne Kaya ke number par jawab diya:\n%s\nKhata mein kuch nahi badla. Unhe jawab dena ho to seedha %s par likhiye.", "%s (%s) ने काया के नंबर पर जवाब दिया:\n%s\nखाते में कुछ नहीं बदला। उन्हें जवाब देना हो तो सीधे %s पर लिखिए।", "%s (%s) replied on Kaya's number:\n%s\nNothing in the khata changed. To answer them, write to %s directly."}
 	lContactWrong   = line{"%s kehte hain ye galat number hai. Khate mein unka number theek kar lijiye.", "%s कहते हैं ये गलत नंबर है। खाते में उनका नंबर ठीक कर लीजिए।", "%s says this is the wrong number. Please fix their number in the khata."}
 	lContactReplied = line{"Kaya ne unhe ye jawab bheja:\n%s", "काया ने उन्हें ये जवाब भेजा:\n%s", "Kaya sent them this reply:\n%s"}
+	lContactCut     = line{"(Message lamba tha, upar sirf pehle %d akshar hain.)", "(मैसेज लंबा था, ऊपर सिर्फ़ पहले %d अक्षर हैं।)", "(The message was long; only the first %d characters are above.)"}
 	lContactOff     = line{"%s ne reminders band karwa diye. Ab unhe reminder nahi jayega.", "%s ने रिमाइंडर बंद करवा दिए। अब उन्हें रिमाइंडर नहीं जाएगा।", "%s turned reminders off. No more reminders will go to them."}
 	lContactOn      = line{"%s ne reminders phir se chalu karwa diye.", "%s ने रिमाइंडर फिर से चालू करवा दिए।", "%s turned reminders back on."}
 	lCancelSent     = line{"%s ko order cancel ka message bhej diya.", "%s को ऑर्डर कैंसल का मैसेज भेज दिया।", "Sent %s a message cancelling the order."}
