@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -566,6 +567,13 @@ func TestSentIDsAreForgottenAfterAWhile(t *testing.T) {
 	c.mu.Unlock()
 	if old || !recent || n != 2 {
 		t.Fatalf("old kept %v, recent kept %v, %d ids held; want only the last ten minutes", old, recent, n)
+	}
+}
+
+func TestAFailedFirstConnectionKeepsRetrying(t *testing.T) {
+	s := newRealSession(&store.Device{})
+	if !s.InitialAutoReconnect || !s.EnableAutoReconnect {
+		t.Fatal("a device that starts while the network is down would stay in connecting until someone repairs it")
 	}
 }
 
