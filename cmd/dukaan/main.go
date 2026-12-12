@@ -169,7 +169,7 @@ func main() {
 		if err != nil {
 			log.Error("whatsapp disabled", "err", err)
 		} else {
-			client.OnFail = func(err error) string { return agent.FailedLine(errors.Is(err, wa.ErrTryAgain)) }
+			client.OnFail = failReply
 			srv.WA = client
 			ag.Sender = client
 			if err := client.Start(ctx); err != nil {
@@ -271,11 +271,16 @@ func applyDemoPhones(ctx context.Context, st *store.Store, demoID int64, log *sl
 // helper code, or be a shop's customer or distributor answering a message Kaya sent them; with
 // WHATSAPP_SIGNUP=code anything else gets where to sign up and nothing is saved, and otherwise it
 // starts a shop.
-func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, owner string, in wa.Incoming) (*wa.Outgoing, error) {
+func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, owner string, in wa.Incoming) (_ *wa.Outgoing, err error) {
 	shop, member, err := st.MemberByPhone(ctx, in.Phone)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", wa.ErrTryAgain, err)
 	}
+	defer func() {
+		if err != nil && member != nil {
+			err = fmt.Errorf("%w: %w", errFromMember, err)
+		}
+	}()
 	if len(in.Audio) > wa.MaxAudioBytes {
 		in.Audio, in.TooBig = nil, true
 	}
@@ -428,6 +433,22 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		}
 	}
 	return out, nil
+}
+
+// errFromMember marks a failed message from a shop's owner or helper, the only senders asked to
+// check "status batao" before sending it again.
+var errFromMember = errors.New("message from a member")
+
+// failReply is the WhatsApp answer to a message that failed for good: that nothing was saved, to
+// anyone, and to check what was written, only to a member; a contact or stranger gets nothing else.
+func failReply(err error) string {
+	switch {
+	case errors.Is(err, wa.ErrTryAgain):
+		return agent.FailedLine(true)
+	case errors.Is(err, errFromMember):
+		return agent.FailedLine(false)
+	}
+	return ""
 }
 
 // contactInput is a contact's message for the agent. A voice note is only heard with Groq, and
