@@ -214,6 +214,39 @@ func TestAContactCannotBreakOutOfTheQuote(t *testing.T) {
 	}
 }
 
+func (h *hub) remindersOff(shop int64, phone string) bool {
+	h.t.Helper()
+	var off bool
+	if err := h.pool.QueryRow(context.Background(), `SELECT reminders_off_at IS NOT NULL FROM customers WHERE shop_id = $1 AND phone = $2`, shop, phone).Scan(&off); err != nil {
+		h.t.Fatal(err)
+	}
+	return off
+}
+
+func TestAMembersStopToAnotherShopsReminderIsTheirOptOut(t *testing.T) {
+	h := newHub(t)
+	a := h.openShop(ownerA, "Shree Ganesh Kirana")
+	b := h.openShop(ownerB, "Balaji Stores")
+	h.addHelper(ownerA, helperA)
+	h.wrote(b, "customer", h.saved(b, "customer", "Raju", helperA, 400), "1 hour")
+	h.wrote(b, "customer", h.saved(b, "customer", "Seema", ownerA, 300), "1 hour")
+
+	h.expect(ownerA, "STOP", "Balaji Stores", "reminder nahi aayenge")
+	if shop, _ := h.whoIs(ownerA); shop.Paused || !h.remindersOff(b, ownerA) {
+		t.Fatalf("the owner's STOP to another shop's reminder: own shop paused %v, opted out %v", shop.Paused, h.remindersOff(b, ownerA))
+	}
+	h.expect(helperA, "stop", "Balaji Stores", "reminder nahi aayenge")
+	if !h.remindersOff(b, helperA) {
+		t.Fatal("the helper's STOP did not turn off the other shop's reminders")
+	}
+	h.expect(ownerA, "START", "Balaji Stores", "phir se chalu")
+	h.expect(ownerA, "band karo", "रुक गई")
+	if shop, _ := h.whoIs(ownerA); !shop.Paused || shop.ID != a {
+		t.Fatal("an owner's own pause word stopped pausing their shop")
+	}
+	h.expect(ownerB, "STOP", "paused")
+}
+
 func TestAZeroWidthSpaceNeverMakesANewKhata(t *testing.T) {
 	h := newHub(t)
 	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
