@@ -242,6 +242,34 @@ test("a reply that lands after switching shops stays with its own shop", async (
   await page.close();
 });
 
+test("switching shops while a reply's khata is still loading keeps the reply out of the new shop", async () => {
+  const demo = await freshDemo();
+  const other = (await api("/api/shops", {})).id;
+  await say(other, "namaste");
+  let holding = false;
+  const page = await openPage({
+    routes: async (r, url) => {
+      if (!holding || url.pathname !== `/api/shops/${demo}/state`) return false;
+      await sleep(1500);
+      r.continue();
+      return true;
+    },
+  });
+  holding = true;
+  const answered = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/shops/${demo}/say`, { timeout: WAIT });
+  await page.evaluate(() => { sendText("Helper add karo", "typed"); });
+  await answered;
+  await page.evaluate((id) => switchShop(id), other);
+  await page.waitForFunction(() => !S.busy, { timeout: WAIT });
+  holding = false;
+  const seen = await page.evaluate(() => ({
+    shop: S.data.shop.id,
+    code: [...document.querySelectorAll("#chat .bubble")].some((b) => /\d{6}/.test(b.textContent)),
+  }));
+  assert.deepEqual(seen, { shop: other, code: false });
+  await page.close();
+});
+
 test("on a slow network a reply still flashes its row and the helper code lands on the reply", async () => {
   const id = await freshDemo();
   const page = await openPage({
