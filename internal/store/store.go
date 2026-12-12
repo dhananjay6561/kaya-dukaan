@@ -26,7 +26,9 @@ type Store struct {
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, Periods: billing.Defaults()} }
 
-// ErrNotFound means the row does not exist in this shop.
+// ErrNotFound means the row the caller named by id does not exist in this shop. A lookup that may
+// find nothing (Shop, DemoShop, Member, Owner, MemberByPhone, AdminShop, GetPending, LastTurn)
+// returns nil and no error instead, so callers check for nil.
 var ErrNotFound = errors.New("not found in this shop")
 
 func found(err error) error {
