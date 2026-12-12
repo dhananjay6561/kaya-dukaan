@@ -6,6 +6,24 @@ import (
 	"testing"
 )
 
+func TestReminderWordsLeaveThePauseWordsAlone(t *testing.T) {
+	for text, want := range map[string]string{
+		"STOP":               WantStop,
+		"stop.":              WantStop,
+		"unsubscribe":        WantStop,
+		"mat bhejo":          WantStop,
+		"START":              WantStart,
+		"band karo":          "",
+		"chalu karo":         "",
+		"ruk jao":            "",
+		"Ramesh ne 500 diye": "",
+	} {
+		if got := ReminderWord(text); got != want {
+			t.Errorf("ReminderWord(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestAnUndoCanNameWhoseEntry(t *testing.T) {
 	for _, c := range []struct {
 		text, customer string
