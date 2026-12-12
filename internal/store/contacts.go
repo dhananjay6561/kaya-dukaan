@@ -129,3 +129,18 @@ RETURNING id, name`, shopID, keys, off)
 	})
 	return names, err
 }
+
+// IsMember reports whether phone, in any form a shop may have saved it, is a current owner or
+// helper of some shop. It reads across shops, so only the answer leaves the store.
+func (s *Store) IsMember(ctx context.Context, phone string) (bool, error) {
+	keys := PhoneKeys(phone)
+	if len(keys) == 0 {
+		return false, nil
+	}
+	if ten := keys[len(keys)-1]; len(ten) == 10 {
+		keys = append(keys, "91"+ten)
+	}
+	var yes bool
+	err := s.system().row(ctx, `SELECT EXISTS (SELECT 1 FROM shop_members WHERE phone = ANY($1) AND removed_at IS NULL)`, keys).Scan(&yes)
+	return yes, err
+}
