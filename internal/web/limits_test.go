@@ -1,13 +1,17 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +19,7 @@ import (
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
+	"github.com/dhananjay6561/kaya-dukaan/internal/groq"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 	"github.com/dhananjay6561/kaya-dukaan/internal/store"
 )
@@ -97,6 +102,70 @@ func TestOversizedJSONBodiesAreRefusedBeforeAnythingIsSaved(t *testing.T) {
 	}
 	if code, body := r.do("POST", fmt.Sprintf("/api/shops/%d/say", r.shop), "application/json", strings.NewReader(`{"text":"Ramesh ka hisaab"}`)); code != http.StatusOK {
 		t.Fatalf("a normal say: %d %s", code, body)
+	}
+}
+
+// recording is a multipart body with an audio file of size bytes, sent as mime.
+func recording(t *testing.T, size int, mime string) (io.Reader, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("text", "Ramesh ko 10 udhaar")
+	_ = mw.WriteField("lang", "hi-IN")
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", `form-data; name="audio"; filename="note.webm"`)
+	h.Set("Content-Type", mime)
+	part, err := mw.CreatePart(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write(bytes.Repeat([]byte{1}, size))
+	_ = mw.Close()
+	return &buf, mw.FormDataContentType()
+}
+
+// withGroq points the server at a fake Groq and counts its calls.
+func (r *limitsRig) withGroq() *atomic.Int32 {
+	calls := &atomic.Int32{}
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		http.Error(w, "should not be called", http.StatusInternalServerError)
+	}))
+	r.t.Cleanup(fake.Close)
+	old := groq.BaseURL
+	groq.BaseURL = fake.URL
+	r.t.Cleanup(func() { groq.BaseURL = old })
+	r.s.Groq = groq.New("test-key", "whisper-large-v3-turbo", "test-model")
+	return calls
+}
+
+func TestAnOversizedRecordingIsRefusedNotCut(t *testing.T) {
+	r := newLimitsRig(t)
+	calls := r.withGroq()
+	for _, route := range []string{"say", "voice"} {
+		for _, size := range []int{4<<20 + 1, 20 << 20} {
+			before := r.rows()
+			body, ctype := recording(t, size, "audio/webm")
+			code, out := r.do("POST", fmt.Sprintf("/api/shops/%d/%s", r.shop, route), ctype, body)
+			if code != http.StatusRequestEntityTooLarge {
+				t.Errorf("%s with %d bytes: %d %.120s, want 413", route, size, code, out)
+			}
+			if after := r.rows(); after != before {
+				t.Errorf("%s with %d bytes changed rows: %s -> %s", route, size, before, after)
+			}
+		}
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("speech to text ran %d times on refused recordings", n)
+	}
+	r.s.Groq = nil
+	body, ctype := recording(t, 4<<20, "audio/webm")
+	if code, out := r.do("POST", fmt.Sprintf("/api/shops/%d/say", r.shop), ctype, body); code != http.StatusOK {
+		t.Fatalf("a recording of exactly the limit: %d %.200s", code, out)
+	}
+	var size int
+	if err := r.pool.QueryRow(context.Background(), `SELECT length(data) FROM audio ORDER BY id DESC LIMIT 1`).Scan(&size); err != nil || size != 4<<20 {
+		t.Fatalf("kept %d bytes (%v), want all %d", size, err, 4<<20)
 	}
 }
 
