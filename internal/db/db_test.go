@@ -426,6 +426,47 @@ FROM shops s LEFT JOIN shop_members m ON m.shop_id = s.id`, &got)
 	}
 }
 
+func TestOldRowsThatBreakACheckDoNotStopAStart(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	validated := func() bool {
+		var ok bool
+		if err := pool.QueryRow(ctx, `SELECT convalidated FROM pg_constraint WHERE conname = 'orders_status_check'`).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !validated() {
+		t.Fatal("the check on a new database is not validated")
+	}
+	if _, err := pool.Exec(ctx, `
+ALTER TABLE orders DROP CONSTRAINT orders_status_check;
+WITH s AS (INSERT INTO shops (name) VALUES ('A') RETURNING id),
+     d AS (INSERT INTO distributors (shop_id, name) SELECT id, 'Gupta' FROM s RETURNING shop_id, id)
+INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_id, id, 1, 'x', 'shipped' FROM d`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("an old row with an unknown status stopped the start: %v", err)
+	}
+	if validated() {
+		t.Fatal("the check says it is validated though an old row breaks it")
+	}
+	var pgErr *pgconn.PgError
+	if _, err := pool.Exec(ctx, `UPDATE orders SET status = 'lost'`); !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Fatalf("a new unknown status was written: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE orders SET status = 'confirmed'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if !validated() {
+		t.Fatal("the check was not validated once every row passed")
+	}
+}
+
 func TestMigrateFillsSentAtUnderRowSecurity(t *testing.T) {
 	ctx := context.Background()
 	o := newOwner(t, "CREATEROLE")

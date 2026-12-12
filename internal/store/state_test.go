@@ -1,0 +1,57 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
+)
+
+func checkFailed(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23514"
+}
+
+func TestOnlyKnownStatusesAreStored(t *testing.T) {
+	ctx := context.Background()
+	st := New(dbtest.New(t))
+	shop, _ := newShop(t, st, "919800000101")
+	cust := mustCustomer(t, st, shop.ID)
+	for _, status := range []string{ReminderApproved, ReminderSent, ReminderNoPhone, ReminderExpired, ReminderOptedOut} {
+		if _, err := st.CreateReminder(ctx, shop.ID, cust, 100, "yaad", status); err != nil {
+			t.Fatalf("reminder status %q: %v", status, err)
+		}
+	}
+	if _, err := st.CreateReminder(ctx, shop.ID, cust, 100, "yaad", "pending"); !checkFailed(err) {
+		t.Fatalf("an unknown reminder status was stored: %v", err)
+	}
+	rem, err := st.CreateReminder(ctx, shop.ID, cust, 100, "yaad", ReminderApproved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetReminderStatus(ctx, shop.ID, rem, "Sent"); !checkFailed(err) {
+		t.Fatalf("a reminder was moved to an unknown status: %v", err)
+	}
+
+	var dist int64
+	if err := st.shop(shop.ID).row(ctx, `INSERT INTO distributors (shop_id, name) VALUES ($1, 'Gupta Traders') RETURNING id`, shop.ID).Scan(&dist); err != nil {
+		t.Fatal(err)
+	}
+	order, err := st.CreateOrder(ctx, shop.ID, dist, nil, 1, "bori", "1 bori aata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{OrderSent, OrderConfirmed} {
+		if err := st.SetOrderStatus(ctx, shop.ID, order, status); err != nil {
+			t.Fatalf("order status %q: %v", status, err)
+		}
+	}
+	for _, status := range []string{OrderCancelled, "shipped"} {
+		if err := st.SetOrderStatus(ctx, shop.ID, order, status); !checkFailed(err) {
+			t.Fatalf("order status %q was stored: %v", status, err)
+		}
+	}
+}
