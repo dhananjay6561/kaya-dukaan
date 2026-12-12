@@ -2,6 +2,7 @@ package wa
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -37,6 +38,10 @@ type Outgoing struct {
 
 type Handler func(ctx context.Context, in Incoming) (*Outgoing, error)
 
+// ErrTryAgain marks a handler error from before anything was saved, so the message can be handled
+// again.
+var ErrTryAgain = errors.New("nothing was saved")
+
 func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	info := e.Info
 	c.mu.Lock()
@@ -71,15 +76,10 @@ func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	default:
 		return
 	}
-	_ = cli.MarkRead(ctx, []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender)
 	_ = cli.SendChatPresence(ctx, info.Chat, types.ChatPresenceComposing, types.ChatPresenceMediaAudio)
-
-	out, err := c.handler(ctx, in)
+	out := c.handle(ctx, in)
 	_ = cli.SendChatPresence(ctx, info.Chat, types.ChatPresencePaused, "")
-	if err != nil {
-		c.log.Warn("handling whatsapp message failed", "err", err)
-		return
-	}
+	defer func() { _ = cli.MarkRead(ctx, []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender) }()
 	if out == nil {
 		return
 	}
@@ -92,6 +92,33 @@ func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	if out.Text != "" {
 		if err := c.send(ctx, to, &waE2E.Message{Conversation: proto.String(out.Text)}); err != nil {
 			c.log.Warn("text reply failed", "err", err)
+		}
+	}
+}
+
+// handle runs the handler, again after a pause when it failed before saving anything, and turns a
+// final failure into the OnFail reply, so a message is never silently lost. The blue ticks only
+// show once it is handled.
+func (c *Client) handle(ctx context.Context, in Incoming) *Outgoing {
+	for try := 0; ; try++ {
+		out, err := c.handler(ctx, in)
+		if err == nil {
+			return out
+		}
+		c.log.Warn("handling whatsapp message failed", "err", err, "try", try+1)
+		if !errors.Is(err, ErrTryAgain) || try >= len(c.retryWaits) {
+			if c.OnFail == nil {
+				return nil
+			}
+			if text := c.OnFail(err); text != "" {
+				return &Outgoing{Text: text}
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(c.retryWaits[try]):
 		}
 	}
 }
