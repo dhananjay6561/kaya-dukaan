@@ -126,3 +126,30 @@ func TestAnExampleFilePlaceholderCountsAsUnset(t *testing.T) {
 		t.Fatalf("a blank value read as %q, want the default", got)
 	}
 }
+
+func TestAnUnknownSecuritySwitchStopsTheStart(t *testing.T) {
+	for _, c := range []struct {
+		value string
+		on    bool
+		ok    bool
+	}{
+		{"", false, true},
+		{"open", false, true},
+		{"required", true, true},
+		{"Required", true, true},
+		{" REQUIRED ", true, true},
+		{"yes", false, false},
+		{"closed", false, false},
+		{"requird", false, false},
+	} {
+		t.Setenv("WEB_LOGIN", c.value)
+		on, err := switchSetting("WEB_LOGIN", "open", "required")
+		if on != c.on || (err == nil) != c.ok {
+			t.Errorf("WEB_LOGIN=%q: on %v, err %v; want on %v, ok %v", c.value, on, err, c.on, c.ok)
+		}
+	}
+	t.Setenv("WHATSAPP_SIGNUP", "closed")
+	if on, err := switchSetting("WHATSAPP_SIGNUP", "open", "code"); err == nil || on {
+		t.Fatalf("WHATSAPP_SIGNUP=closed ran with code %v (err %v); it must stop the start", on, err)
+	}
+}
