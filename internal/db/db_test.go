@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -564,5 +565,38 @@ INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_i
 	asSystem(t, o.pool, `SELECT (SELECT count(*) FROM reminders WHERE sent_at IS NULL) + (SELECT count(*) FROM orders WHERE sent_at IS NULL)`, &missing)
 	if missing != 0 {
 		t.Fatalf("%d sent rows still have no sent_at after a migrate by a login that is not a superuser", missing)
+	}
+}
+
+func TestAWrongPasswordOrMissingDatabaseStopsTheStartAtOnce(t *testing.T) {
+	admin := os.Getenv("KD_TEST_DB")
+	if admin == "" {
+		t.Skip("set KD_TEST_DB to run tests against Postgres")
+	}
+	wrongPassword, err := url.Parse(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongPassword.User = url.UserPassword(wrongPassword.User.Username(), "not-the-password")
+	noDatabase, _ := url.Parse(admin)
+	noDatabase.Path = "/kd_no_such_database"
+	for code, u := range map[string]*url.URL{"28P01": wrongPassword, "3D000": noDatabase} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		start := time.Now()
+		var out bytes.Buffer
+		pool, err := db.Open(ctx, u.String(), slog.New(slog.NewTextHandler(&out, nil)))
+		cancel()
+		if pool != nil {
+			pool.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), code) {
+			t.Fatalf("%s: err %v", code, err)
+		}
+		if took := time.Since(start); took > 3*time.Second {
+			t.Fatalf("%s: the start waited %s before giving up:\n%s", code, took, out.String())
+		}
+		if strings.Contains(out.String(), "waiting for postgres") {
+			t.Fatalf("%s was waited on like a server still starting:\n%s", code, out.String())
+		}
 	}
 }
