@@ -153,14 +153,16 @@ test("the live stream comes back after the server answers it with an error", asy
   const id = await freshDemo();
   let refused = 0;
   const page = await openPage({
-    routes: (r, url) => {
+    routes: async (r, url) => {
       if (url.pathname !== "/api/events" || refused > 0) return false;
       refused++;
+      await say(id, "Meena aunty ne 200 diye");
       r.respond({ status: 503, contentType: "text/plain", body: "deploying" });
       return true;
     },
   });
   assert.equal(refused, 1);
+  await chatHas(page, "Meena aunty के ₹200 जमा कर लिए");
   await say(id, "Pintu ne 120 udhaar liya");
   await chatHas(page, "Pintu Singh के खाते में ₹120 लिख दिए");
   await page.close();
