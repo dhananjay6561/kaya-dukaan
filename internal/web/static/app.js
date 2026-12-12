@@ -754,6 +754,7 @@ async function startRec() {
     return;
   }
   R.phase = "recording";
+  R.toggle = false;
   const take = ++R.take;
   R.stream = R.rec = null;
   R.final = R.interim = "";
