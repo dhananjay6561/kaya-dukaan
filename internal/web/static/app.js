@@ -23,6 +23,7 @@ const S = {
   pairCode: null,
   flashCustomer: null,
   flashEntry: null,
+  code: null,
 };
 
 const ICON = {
