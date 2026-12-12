@@ -82,6 +82,7 @@ var (
 	lReminded      = line{"%d logon ko yaad dila diya.", "%d लोगों को याद दिला दिया।", "Reminded %d customers."}
 	lRemindQueued  = line{"%d reminder taiyaar hain, WhatsApp judte hi chale jayenge.", "%d रिमाइंडर तैयार हैं, व्हाट्सऐप जुड़ते ही चले जाएँगे।", "%d reminders are ready and go out once WhatsApp is connected."}
 	lRemindNoPhone = line{"%s ka number khata mein nahi hai, isliye unhe reminder nahi gaya.", "%s का नंबर खाते में नहीं है, इसलिए उन्हें रिमाइंडर नहीं गया।", "No phone number saved for %s, so no reminder went to them."}
+	lRemindOff     = line{"%s ne reminders band kar diye hain, isliye unhe reminder nahi bheja.", "%s ने रिमाइंडर बंद कर दिए हैं, इसलिए उन्हें रिमाइंडर नहीं भेजा।", "%s turned reminders off, so no reminder went to them."}
 	lCancelSent    = line{"%s ko order cancel ka message bhej diya.", "%s को ऑर्डर कैंसल का मैसेज भेज दिया।", "Sent %s a message cancelling the order."}
 	lCancelNotSent = line{"Par %s ko order mil chuka tha aur cancel ka message nahi ja paya. Unhe bata dijiye.", "पर %s को ऑर्डर मिल चुका था और कैंसल का मैसेज नहीं जा पाया। उन्हें बता दीजिए।", "But %s already got the order and the cancel message could not be sent. Please tell them."}
 	lUndone        = line{"Hata diya: %s.", "हटा दिया: %s।", "Removed: %s."}

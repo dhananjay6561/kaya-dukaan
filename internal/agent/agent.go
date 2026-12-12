@@ -1199,6 +1199,9 @@ func (t *turn) askRemind(ctx context.Context, cust *store.Customer, call string)
 	if cust.Balance <= 0 {
 		return t.say(lBalanceClear.f(call)).with("balance", nil), nil
 	}
+	if cust.RemindersOff {
+		return t.say(lRemindOff.f(call)).with("reminders", nil), nil
+	}
 	if err := t.setPending(ctx, "send_reminders", pendingEntry{Customers: []int64{cust.ID}, Said: t.text}); err != nil {
 		return nil, err
 	}
@@ -1207,12 +1210,16 @@ func (t *turn) askRemind(ctx context.Context, cust *store.Customer, call string)
 
 func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 	sent, queued := 0, 0
-	var noPhone []string
+	var noPhone, off []string
 	var out []map[string]any
 	from := t.a.sentFor(ctx, t.shop)
 	for _, id := range ids {
 		c := t.data.customer(id)
 		if c == nil || c.Balance <= 0 {
+			continue
+		}
+		if c.RemindersOff {
+			off = append(off, c.Name)
 			continue
 		}
 		recent, err := t.a.Store.CustomerEntries(ctx, t.shop.ID, c.ID, recentLines+1)
@@ -1252,6 +1259,9 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 	}
 	if len(noPhone) > 0 {
 		l = l.join(lRemindNoPhone.f(strings.Join(noPhone, ", ")))
+	}
+	if len(off) > 0 {
+		l = l.join(lRemindOff.f(strings.Join(off, ", ")))
 	}
 	r := t.say(l)
 	r.Saved = true
