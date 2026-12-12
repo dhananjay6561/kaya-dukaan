@@ -73,11 +73,11 @@ func (a *Agent) offLineDue(shopID int64, m *store.Member, now time.Time) bool {
 	return true
 }
 
-// suspendedLine is only ever Hindi or English, so it never costs a translation, and has nothing
-// to speak, so it never costs a voice.
 // OffLine is what a suspended shop is told, in its language.
 func OffLine(lang string) string { return suspendedLine(lang).Text }
 
+// suspendedLine is only ever Hindi or English, so it never costs a translation, and has nothing
+// to speak, so it never costs a voice.
 func suspendedLine(lang string) *Reply {
 	if lang != "en" {
 		lang = "hi"

@@ -720,7 +720,7 @@ The server refuses what no real shop sends, so one page or script cannot fill th
 | A JSON body (`say`, `lang`, `/api/tts`, `pair-code`) | 16 KB | `413 too_large`, nothing saved |
 | A recording (`say`, `voice`) | 4 MB, and only an audio type (`audio/webm`, `audio/ogg`, `audio/mp4`, `audio/mpeg`, `audio/wav` and a few aliases; none or `application/octet-stream` is read from the file name) | `413 too_large` or `415 not_audio`, nothing saved and no speech to text |
 | A shop's recordings | 30 MB in any 24 hours, each kept 30 days | the message is still written, without its recording |
-| A message kept in the chat | 600 characters (the rest is cut, and Kaya says it was too long) | |
+| A message kept in the chat | 600 characters (the rest is cut to "…", and Kaya says it was too long) | |
 | Text read out by `/api/tts` | 2000 characters | `413 too_large` |
 | Open live streams (`/api/events`, `/api/admin/events`) | 50 per client, 500 in all | `429 too_many_streams`; the dashboard tries again |
 | The voice cache | 300 lines and 32 MB; a line over 1 MB is not cached | the oldest lines go first |
