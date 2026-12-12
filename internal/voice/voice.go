@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -208,6 +210,45 @@ func Duration(ctx context.Context, audio []byte) uint32 {
 		return 0
 	}
 	return uint32(secs + 0.5)
+}
+
+var (
+	samplesRe = regexp.MustCompile(`n_samples: (\d+)`)
+	peakRe    = regexp.MustCompile(`max_volume: (-?[\d.]+|-inf) dB`)
+)
+
+// Silent reports a recording too short or too quiet to hold words, which speech-to-text would
+// still turn into some. Audio ffmpeg cannot read, or no ffmpeg, is not called silent.
+func Silent(ctx context.Context, audio []byte) bool {
+	if !FFmpegAvailable() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-nostats", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-af", "volumedetect", "-f", "null", "-")
+	cmd.Stdin = bytes.NewReader(audio)
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	if cmd.Run() != nil {
+		return false
+	}
+	return silent(errb.String())
+}
+
+// silent reads ffmpeg's volumedetect report, whose last lines are for the whole recording: under half
+// a second, or nothing louder than -45 dB.
+func silent(report string) bool {
+	ns, ps := samplesRe.FindAllStringSubmatch(report, -1), peakRe.FindAllStringSubmatch(report, -1)
+	if len(ns) == 0 || len(ps) == 0 {
+		return false
+	}
+	n, p := ns[len(ns)-1], ps[len(ps)-1]
+	samples, _ := strconv.Atoi(n[1])
+	if samples < 8000 || p[1] == "-inf" {
+		return true
+	}
+	peak, err := strconv.ParseFloat(p[1], 64)
+	return err == nil && peak <= -45
 }
 
 // FFmpegAvailable reports whether ffmpeg is on PATH.

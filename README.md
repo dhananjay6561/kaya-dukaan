@@ -73,7 +73,7 @@ Every day at 9 pm IST (set by `SUMMARY_TIME`, which the first-entry message also
 
 ## ✨ Built for noisy shops and real speech
 
-- **Nothing saved on a bad hearing.** An empty or low-confidence transcript (traffic, TV, customers talking) gets "Awaaz saaf nahi aayi, ek baar phir boliye" and nothing is written.
+- **Nothing saved on a bad hearing.** An empty or low-confidence transcript (traffic, TV, customers talking) gets "Awaaz saaf nahi aayi, ek baar phir boliye" and nothing is written. A voice note under half a second, or with nothing louder than -45 dB, never goes to speech to text at all (checked with ffmpeg), because Whisper turns silence into words with high confidence.
 - **Amounts are always read back.** If no amount was said, Kaya asks "Kitne rupaye likhun?". When the LLM is on, an amount that does not appear in what was actually said is dropped, so a made-up number is never saved.
 - **Spoken numbers in Hindi and English.** "do sau saath" → 260, "dhai sau" → 250, "sade teen sau" → 350, "dedh hazaar" → 1,500, "two fifty" → 250, and Devanagari "पाँच सौ" → 500.
 - **Names are fuzzy-matched** against each customer's aliases ("Sharma ji", "Ramesh bhaiya"). With two matches Kaya asks "Ramesh Yadav ya Ramesh Kumar?". An unknown name opens a new khata only after a "haan".
