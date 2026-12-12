@@ -598,23 +598,14 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var text, lang, source string
 	conf := -1.0
-	var audioID *int64
-	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+	recorded := strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/")
+	if recorded {
 		if !readForm(w, r) {
 			return
 		}
 		text, lang, source = r.FormValue("text"), r.FormValue("lang"), r.FormValue("source")
 		if c, err := strconv.ParseFloat(r.FormValue("confidence"), 64); err == nil && c > 0 {
 			conf = c
-		}
-		data, mime, _, err := readAudio(r)
-		if audioRefused(w, err) {
-			return
-		}
-		if err == nil && len(data) > 0 {
-			if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
-				audioID = &aid
-			}
 		}
 	} else {
 		var body struct {
@@ -647,6 +638,25 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
 		return
+	}
+	said := text
+	if strings.TrimSpace(said) == "" {
+		said = "…"
+	}
+	if s.offLine(ctx, w, id, agent.Input{Text: said, Lang: lang, Source: source, Member: who}) {
+		return
+	}
+	var audioID *int64
+	if recorded {
+		data, mime, _, err := readAudio(r)
+		if audioRefused(w, err) {
+			return
+		}
+		if err == nil && len(data) > 0 {
+			if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
+				audioID = &aid
+			}
+		}
 	}
 	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: text, Lang: lang, STTConfidence: conf, AudioID: audioID, Source: source, Member: who})
 	if err != nil {
