@@ -156,6 +156,34 @@ func TestIsWebPhone(t *testing.T) {
 	}
 }
 
+func TestLookupsThatFindNothingReturnNil(t *testing.T) {
+	ctx := context.Background()
+	st := New(dbtest.New(t))
+	shop, _ := newShop(t, st, "919800000107")
+	nothing := func(name string, found bool, err error) {
+		t.Helper()
+		if found || err != nil {
+			t.Errorf("%s found something or failed: %v", name, err)
+		}
+	}
+	sh, err := st.Shop(ctx, shop.ID+1000)
+	nothing("Shop", sh != nil, err)
+	demo, err := st.DemoShop(ctx)
+	nothing("DemoShop", demo != nil, err)
+	m, err := st.Member(ctx, shop.ID, 999999)
+	nothing("Member", m != nil, err)
+	o, err := st.Owner(ctx, shop.ID+1000)
+	nothing("Owner", o != nil, err)
+	bySh, byM, err := st.MemberByPhone(ctx, "919800000999")
+	nothing("MemberByPhone", bySh != nil || byM != nil, err)
+	a, err := st.AdminShop(ctx, shop.ID+1000)
+	nothing("AdminShop", a != nil, err)
+	p, err := st.GetPending(ctx, shop.ID)
+	nothing("GetPending", p != nil, err)
+	lt, err := st.LastTurn(ctx, shop.ID, time.Hour, nil)
+	nothing("LastTurn", lt != nil, err)
+}
+
 func TestAMissingOrderHasNoInfo(t *testing.T) {
 	st := New(dbtest.New(t))
 	shop, _ := newShop(t, st, "919800000104")
