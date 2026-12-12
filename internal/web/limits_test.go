@@ -534,20 +534,25 @@ func openFrom(t *testing.T, ts *httptest.Server, addr string) (int, string, func
 func TestLiveStreamsAreCappedPerClientAndInAll(t *testing.T) {
 	s, ts := newTestServer(t, nil)
 	s.TrustProxy, _ = ParseTrustProxy("loopback")
-	s.maxStreams, s.maxClientStreams = 3, 2
+	s.maxStreams, s.maxClientStreams = 4, 2
 	var closers []func()
-	for _, addr := range []string{"198.51.100.1", "198.51.100.1", "198.51.100.2"} {
+	open := func(addr string) {
+		t.Helper()
 		code, body, end := openFrom(t, ts, addr)
 		if code != http.StatusOK {
 			t.Fatalf("stream from %s: %d %s", addr, code, body)
 		}
 		closers = append(closers, end)
 	}
-	if code, body, _ := openFrom(t, ts, "198.51.100.1"); code != http.StatusTooManyRequests || !strings.Contains(body, "too_many_streams") {
-		t.Fatalf("a third stream from one client: %d %s, want 429 too_many_streams", code, body)
+	for _, addr := range []string{"198.51.100.1", "198.51.100.1", "198.51.100.2"} {
+		open(addr)
 	}
-	if code, body, _ := openFrom(t, ts, "198.51.100.3"); code != http.StatusTooManyRequests || !strings.Contains(body, "too_many_streams") {
-		t.Fatalf("a fourth stream in all: %d %s, want 429 too_many_streams", code, body)
+	if code, body, _ := openFrom(t, ts, "198.51.100.1"); code != http.StatusTooManyRequests || !strings.Contains(body, "too_many_streams") {
+		t.Fatalf("a third stream from one client, with room in all: %d %s, want 429 too_many_streams", code, body)
+	}
+	open("198.51.100.3")
+	if code, body, _ := openFrom(t, ts, "198.51.100.4"); code != http.StatusTooManyRequests || !strings.Contains(body, "too_many_streams") {
+		t.Fatalf("a fifth stream in all: %d %s, want 429 too_many_streams", code, body)
 	}
 	closers[0]()
 	waitUntil(t, "a closed stream to free its place", func() bool {
