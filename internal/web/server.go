@@ -437,6 +437,11 @@ func sttLang(uiLang string) string {
 	return uiLang
 }
 
+// sayOrigins are what a message to say may be saved as coming from: the dashboard's "web", "typed"
+// and "tap", and "whatsapp", which the browser tests use to stand in for a phone. Anything else is
+// saved as "web".
+var sayOrigins = map[string]bool{"web": true, "typed": true, "tap": true, "whatsapp": true}
+
 // say takes text from the browser's own speech recognition (no key needed), plus the recording.
 func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.shopID(w, r)
@@ -477,7 +482,7 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 			conf = body.Confidence
 		}
 	}
-	if source == "" {
+	if !sayOrigins[source] {
 		source = "web"
 	}
 	if i := strings.Index(lang, "-"); i > 0 {
