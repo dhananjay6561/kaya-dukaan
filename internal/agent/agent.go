@@ -144,6 +144,24 @@ func (d shopData) distributor(id *int64) *store.Distributor {
 	return nil
 }
 
+// ErrNotHandled wraps an error from before Handle kept anything, so the message can be sent to
+// Handle again without writing twice.
+var ErrNotHandled = errors.New("message not handled")
+
+func notHandled(err error) error { return fmt.Errorf("%w: %w", ErrNotHandled, err) }
+
+// FailedLine is the reply to a message that failed: saying it again is safe when nothing was saved,
+// and otherwise the owner is asked to check what was written first. It needs no database, so it
+// is Hindi.
+func FailedLine(nothingSaved bool) string {
+	l := lFailedMaybe
+	if nothingSaved {
+		l = lFailedNothing
+	}
+	text, _ := l.in("hi")
+	return text
+}
+
 // lockShop serialises a shop's messages, on this instance and across every instance on the
 // database: a quick "haan" must not race the message it answers.
 func (a *Agent) lockShop(ctx context.Context, shopID int64) (func(), error) {
@@ -178,18 +196,18 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 	defer cancel()
 	unlock, err := a.lockShop(ctx, shopID)
 	if err != nil {
-		return nil, err
+		return nil, notHandled(err)
 	}
 	defer unlock()
 	shop, err := a.Store.Shop(ctx, shopID)
 	if err != nil {
-		return nil, err
+		return nil, notHandled(err)
 	}
 	if shop == nil {
 		return nil, errors.New("shop not found")
 	}
 	if in.Member, err = a.member(ctx, shopID, in.Member); err != nil {
-		return nil, err
+		return nil, notHandled(err)
 	}
 	who := memberID(in.Member)
 	var slow *Reply
@@ -209,7 +227,7 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 			text = "…"
 		}
 		if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "owner", Text: text, Lang: in.Lang, AudioID: in.AudioID, Source: in.Source, MemberID: who}); err != nil {
-			return nil, err
+			return nil, notHandled(err)
 		}
 	}
 	r := slow
