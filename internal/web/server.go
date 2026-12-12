@@ -696,11 +696,18 @@ func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
 		return
 	}
-	if i := strings.Index(mime, ";"); i > 0 {
-		mime = mime[:i]
+	// Only ever audio, and never a page: a recording from before types were checked could be anything.
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Cache-Control", "private, max-age=86400")
+	if mime, ok := store.AudioType(mime); ok {
+		h.Set("Content-Type", mime)
+		h.Set("Content-Disposition", `inline; filename="note`+extFor(mime)+`"`)
+	} else {
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Disposition", `attachment; filename="note.bin"`)
 	}
-	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "private, max-age=86400")
 	_, _ = w.Write(data)
 }
 
