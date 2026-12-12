@@ -52,9 +52,11 @@ type contactMsg struct {
 
 type contactAsk struct {
 	shops []int64
-	held  contactMsg
+	held  []contactMsg
 	until time.Time
 }
+
+const heldMax = 5
 
 type contactPick struct {
 	shop  int64
@@ -80,18 +82,19 @@ func (a *Agent) Contact(ctx context.Context, in ContactInput) (reply string, han
 		return "", true, nil
 	}
 	msg := contactMsg{text: strings.TrimSpace(in.Text), voice: len(in.Audio) > 0, audio: in.Audio, mime: in.AudioMime}
-	ref, msg, picked, reply, err := a.routeContact(ctx, in.Phone, msg, refs, now)
+	ref, msgs, picked, reply, err := a.routeContact(ctx, in.Phone, msg, refs, now)
 	if err != nil || ref == nil {
 		return reply, true, err
 	}
-	reply, err = a.contactSaid(ctx, *ref, in, msg, picked, now)
+	customer := slices.ContainsFunc(refs, func(r store.ContactRef) bool { return r.ShopID == ref.ShopID && r.Kind == store.KindCustomer })
+	reply, err = a.contactSaid(ctx, *ref, in, msgs, picked, customer, now)
 	return reply, true, err
 }
 
 // routeContact picks the shop a contact's message is for: the only shop that saved the phone, else
 // the one that last sent it a reminder or an order, else the one the contact picked. With none it
-// asks the contact and holds the message until they answer.
-func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, refs []store.ContactRef, now time.Time) (*store.ContactRef, contactMsg, bool, string, error) {
+// asks the contact and holds their messages until they answer.
+func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, refs []store.ContactRef, now time.Time) (*store.ContactRef, []contactMsg, bool, string, error) {
 	var shops []int64
 	first := map[int64]store.ContactRef{}
 	for _, r := range refs {
@@ -101,38 +104,45 @@ func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, 
 		}
 	}
 	if len(shops) == 1 || refs[0].Sent {
-		return &refs[0], msg, false, "", nil
+		return &refs[0], []contactMsg{msg}, false, "", nil
 	}
 	if id, ok := a.pickedShop(phone, now); ok {
 		if r, ok := first[id]; ok {
-			return &r, msg, false, "", nil
+			return &r, []contactMsg{msg}, false, "", nil
 		}
 	}
 	names := make([]string, len(shops))
 	for i, id := range shops {
 		sh, err := a.Store.Shop(ctx, id)
 		if err != nil {
-			return nil, msg, false, "", err
+			return nil, nil, false, "", err
 		}
 		if names[i] = fmt.Sprintf("Dukaan %d", i+1); sh != nil && sh.Name != "" {
 			names[i] = sh.Name
 		}
 	}
-	if ask, ok := a.openAsk(phone, now); ok && !msg.voice && slices.Equal(ask.shops, shops) {
-		if i := pickShop(msg.text, names); i >= 0 {
+	ask, open := a.openAsk(phone, now)
+	if open && slices.Equal(ask.shops, shops) {
+		if i := pickShop(msg.text, names); i >= 0 && !msg.voice {
 			a.pick(phone, shops[i], now)
 			r := first[shops[i]]
 			return &r, ask.held, true, "", nil
 		}
+	} else {
+		ask = contactAsk{shops: shops}
 	}
 	held := msg
 	held.audio = nil
-	a.ask(phone, contactAsk{shops: shops, held: held, until: now.Add(contactPickFor)}, now)
+	if len(ask.held) < heldMax {
+		ask.held = append(slices.Clip(ask.held), held)
+	}
+	ask.until = now.Add(contactPickFor)
+	a.ask(phone, ask, now)
 	var list []string
 	for i, n := range names {
 		list = append(list, fmt.Sprintf("%d. %s", i+1, n))
 	}
-	return nil, msg, false, fmt.Sprintf(cWhichShop, strings.Join(list, "\n")), nil
+	return nil, nil, false, fmt.Sprintf(cWhichShop, strings.Join(list, "\n")), nil
 }
 
 // pickShop reads the contact's answer to "kis dukaan ke liye hai?": the number of a shop in the
@@ -171,9 +181,10 @@ func canonJoin(toks []string) string {
 	return strings.Join(out, " ")
 }
 
-// contactSaid passes the message on to the shop. A suspended shop gets nothing but a customer's
-// STOP or START; the contact is told once a day that the shop is not on Kaya.
-func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in ContactInput, msg contactMsg, picked bool, now time.Time) (string, error) {
+// contactSaid passes the messages on to the shop, each with any STOP or START it carries. A
+// suspended shop gets nothing but a customer's STOP or START; the contact is told once a day that
+// the shop is not on Kaya.
+func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in ContactInput, msgs []contactMsg, picked, customer bool, now time.Time) (string, error) {
 	shop, err := a.Store.Shop(ctx, ref.ShopID)
 	if err != nil || shop == nil {
 		return "", err
@@ -186,55 +197,83 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 		return "", err
 	}
 	suspended := shop.Billing.Status == billing.Suspended
-	text := msg.text
-	if msg.voice && len(msg.audio) > 0 && !suspended && in.Hear != nil {
-		if text, err = in.Hear(ctx, shop); err != nil {
-			a.Log.Warn("contact voice note", "shop", shop.ID, "err", err)
-			text = ""
+	texts, wants := make([]string, len(msgs)), make([]string, len(msgs))
+	for i, m := range msgs {
+		text := m.text
+		if m.voice && len(m.audio) > 0 && !suspended && in.Hear != nil {
+			if text, err = in.Hear(ctx, shop); err != nil {
+				a.Log.Warn("contact voice note", "shop", shop.ID, "err", err)
+				text = ""
+			}
+		}
+		texts[i], _ = nlu.CleanInput(text)
+		if customer {
+			wants[i] = a.contactWants(ctx, texts[i], !suspended)
 		}
 	}
-	text, _ = nlu.CleanInput(text)
 	defer a.lockShop(shop.ID)()
-	if c.Kind == store.KindCustomer {
-		if want := a.contactWants(ctx, text, !suspended); want != "" {
-			return a.contactOpts(ctx, shop, c, in.Phone, want, shown(text, msg.voice), suspended)
+	reply := ""
+	for i, m := range msgs {
+		if texts[i] == "" && !m.voice {
+			continue
 		}
-	}
-	if suspended {
-		if a.ackDue(in.Phone, shop.ID, now) {
-			return fmt.Sprintf(cShopOff, shop.Name), nil
-		}
-		return "", nil
-	}
-	if text == "" && !msg.voice {
-		return "", nil
-	}
-	var audioID *int64
-	if msg.voice && len(msg.audio) > 0 {
-		mime := msg.mime
-		if mime == "" {
-			mime = "audio/ogg"
-		}
-		id, err := a.Store.SaveAudio(ctx, shop.ID, mime, msg.audio)
+		said := shown(texts[i], m.voice)
+		state, notes, err := a.contactOpts(ctx, shop, in.Phone, wants[i])
 		if err != nil {
 			return "", err
 		}
-		audioID = &id
+		if wants[i] == nlu.WantStop {
+			reply = fmt.Sprintf(cStopped, shop.Name)
+		} else if wants[i] == nlu.WantStart {
+			reply = fmt.Sprintf(cStarted, shop.Name)
+		}
+		if suspended {
+			if state != "" {
+				if err := a.keepContact(ctx, shop, c, said, nil, state); err != nil {
+					return "", err
+				}
+				a.changed(shop.ID)
+			}
+			continue
+		}
+		var audioID *int64
+		if m.voice && len(m.audio) > 0 {
+			mime := m.mime
+			if mime == "" {
+				mime = "audio/ogg"
+			}
+			id, err := a.Store.SaveAudio(ctx, shop.ID, mime, m.audio)
+			if err != nil {
+				return "", err
+			}
+			audioID = &id
+		}
+		if err := a.keepContact(ctx, shop, c, said, audioID, state); err != nil {
+			return "", err
+		}
+		a.tellOwner(ctx, shop, append([]line{lContactSaid.fl(same(c.Name), contactKind(c.Kind), same(quoted(said)), same(showPhone(in.Phone)))}, notes...)...)
+		a.changed(shop.ID)
 	}
-	said := shown(text, msg.voice)
-	if err := a.keepContact(ctx, shop, c, said, audioID, ""); err != nil {
-		return "", err
-	}
-	a.tellOwner(ctx, shop, lContactSaid.fl(same(c.Name), contactKind(c.Kind), same(said), same(showPhone(in.Phone))))
-	a.changed(shop.ID)
 	due := a.ackDue(in.Phone, shop.ID, now)
 	switch {
+	case reply != "":
+		return reply, nil
+	case suspended && due:
+		return fmt.Sprintf(cShopOff, shop.Name), nil
+	case suspended:
+		return "", nil
 	case picked:
 		return fmt.Sprintf(cPicked, shop.Name), nil
 	case due:
 		return fmt.Sprintf(cAck, shop.Name), nil
 	}
 	return "", nil
+}
+
+// quoted marks every line of a contact's message as a WhatsApp quote, so nothing they write can
+// pass for Kaya's own words.
+func quoted(s string) string {
+	return "> " + strings.ReplaceAll(s, "\n", "\n> ")
 }
 
 // contactWants reads a customer's STOP or START: the built-in parser first, then the model when
@@ -259,31 +298,22 @@ func (a *Agent) contactWants(ctx context.Context, text string, model bool) strin
 	return w
 }
 
-// contactOpts turns the shop's reminders to this phone off or on, and tells the owner when that
-// changed anything. A suspended shop's owner sees it on the dashboard only.
-func (a *Agent) contactOpts(ctx context.Context, shop *store.Shop, c *store.Contact, phone, want, said string, suspended bool) (string, error) {
+// contactOpts turns the shop's reminders to this phone off or on for want, and returns the new
+// state and the note for the owner when that changed anything. A suspended shop's owner is not
+// sent the note; the chat shows it.
+func (a *Agent) contactOpts(ctx context.Context, shop *store.Shop, phone, want string) (string, []line, error) {
+	if want == "" {
+		return "", nil, nil
+	}
 	off := want == nlu.WantStop
 	names, err := a.Store.SetRemindersOff(ctx, shop.ID, phone, off)
-	if err != nil {
-		return "", err
-	}
-	if len(names) > 0 {
-		state, l := "on", lContactOn
-		if off {
-			state, l = "off", lContactOff
-		}
-		if err := a.keepContact(ctx, shop, c, said, nil, state); err != nil {
-			return "", err
-		}
-		if !suspended {
-			a.tellOwner(ctx, shop, l.fl(same(strings.Join(names, ", "))))
-		}
-		a.changed(shop.ID)
+	if err != nil || len(names) == 0 {
+		return "", nil, err
 	}
 	if off {
-		return fmt.Sprintf(cStopped, shop.Name), nil
+		return "off", []line{lContactOff.fl(same(strings.Join(names, ", ")))}, nil
 	}
-	return fmt.Sprintf(cStarted, shop.Name), nil
+	return "on", []line{lContactOn.fl(same(strings.Join(names, ", ")))}, nil
 }
 
 func shown(text string, voice bool) string {
@@ -319,9 +349,9 @@ func (a *Agent) keepContact(ctx context.Context, shop *store.Shop, c *store.Cont
 	return err
 }
 
-// tellOwner sends the owner a note on WhatsApp in Hindi or English, never translated by the model,
-// since it carries the contact's own words.
-func (a *Agent) tellOwner(ctx context.Context, shop *store.Shop, l line) {
+// tellOwner sends the owner one WhatsApp message of these lines in Hindi or English, never
+// translated by the model, since it carries the contact's own words.
+func (a *Agent) tellOwner(ctx context.Context, shop *store.Shop, ls ...line) {
 	if a.Sender == nil || !a.Sender.Connected() {
 		return
 	}
@@ -336,8 +366,12 @@ func (a *Agent) tellOwner(ctx context.Context, shop *store.Shop, l line) {
 	if shop.Lang == "en" {
 		lang = "en"
 	}
-	text, _ := l.in(lang)
-	if err := a.Sender.SendText(ctx, owner.Phone, text); err != nil {
+	var parts []string
+	for _, l := range ls {
+		text, _ := l.in(lang)
+		parts = append(parts, text)
+	}
+	if err := a.Sender.SendText(ctx, owner.Phone, strings.Join(parts, "\n")); err != nil {
 		a.Log.Warn("contact's message to the owner", "shop", shop.ID, "err", err)
 	}
 }
