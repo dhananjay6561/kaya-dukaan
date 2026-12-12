@@ -17,12 +17,13 @@ import (
 )
 
 const (
-	minHeard   = 0.35 // speech-to-text clarity below this is treated as noise
-	minSure    = 0.7  // intent confidence below this never writes to the khata
-	undoWindow = 10 * time.Minute
-	setupPause = 15 * time.Minute
-	heldFor    = 24 * time.Hour
-	heldUpTo   = 20 // entries kept until setup is done; past these the owner is asked to finish it
+	minHeard    = 0.35 // speech-to-text clarity below this is treated as noise
+	minSure     = 0.7  // intent confidence below this never writes to the khata
+	undoWindow  = 10 * time.Minute
+	setupPause  = 15 * time.Minute
+	heldFor     = 24 * time.Hour
+	heldUpTo    = 20 // entries kept until setup is done; past these the owner is asked to finish it
+	turnTimeout = 3 * time.Minute
 )
 
 // Sender delivers messages to other people (distributors, customers) over WhatsApp.
@@ -155,7 +156,10 @@ func (a *Agent) lockShop(shopID int64) func() {
 }
 
 // Handle takes one thing the owner said and returns Kaya's reply. Both sides are kept as messages.
+// A turn runs to its end even when the caller goes away, so a closed tab never cuts it between writes.
 func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), turnTimeout)
+	defer cancel()
 	defer a.lockShop(shopID)()
 	shop, err := a.Store.Shop(ctx, shopID)
 	if err != nil {
