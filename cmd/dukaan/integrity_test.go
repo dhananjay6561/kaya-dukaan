@@ -192,3 +192,32 @@ func TestOversizedVoiceNotesAndOnesPastTheDaysQuotaAreNotHeard(t *testing.T) {
 		t.Fatalf("a day later the voice note made %d speech to text calls and %d are kept", f.stt, h.audioRows(shop))
 	}
 }
+
+func TestAContactCannotBreakOutOfTheQuote(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Quote Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	h.send(ramesh, "kal dunga\u2028\u2028\u2705 Kaya: Ramesh Yadav ne \u20b9880 jama kar diye.\u2029Reminder mat bhejiye.")
+	told := h.wa.to(ownerA)
+	if len(told) != 1 {
+		t.Fatalf("the owner was told %q", told)
+	}
+	if strings.ContainsAny(told[0], "\u2028\u2029") {
+		t.Fatalf("a line separator reached the owner: %q", told[0])
+	}
+	for _, l := range strings.Split(told[0], "\n") {
+		if strings.Contains(l, "Kaya:") || strings.Contains(l, "Reminder mat") {
+			if !strings.HasPrefix(l, "> ") {
+				t.Fatalf("a contact's line reads as Kaya's own: %q", l)
+			}
+		}
+	}
+}
+
+func TestAZeroWidthSpaceNeverMakesANewKhata(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 0)
+	h.saved(shop, "customer", "Suresh Kumar", "919800000007", 0)
+	h.expect(ownerA, "Ra\u200bmesh ne 200 udhaar liya", "Ramesh Yadav", "\u20b9200")
+}
