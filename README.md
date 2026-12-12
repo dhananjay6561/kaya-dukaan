@@ -310,7 +310,7 @@ Index `customers_shop` on `(shop_id)`, and `customers_phone_key` on the phone's 
 | `undone_at` | `TIMESTAMPTZ` | nullable | Set by "galat hai, hata do". The row stays but no longer counts. |
 | `member_id` | `BIGINT` | FK `shop_members`, set null | Who said it: the owner (also for the dashboard) or a helper. Null for seed data and entries from before members. The dashboard gets it as `written_by`. |
 
-Index `entries_shop_customer` on `(shop_id, customer_id, created_at DESC)`, and `entries_member` on `(member_id)` so deleting a member row (a shop delete) does not scan every entry.
+Index `entries_shop_customer` on `(shop_id, customer_id, created_at DESC)`, `entries_member` on `(member_id)` so deleting a member row (a shop delete) does not scan every entry, and `entries_audio` on `(audio_id)` where set, so an expiring recording does not either.
 
 </details>
 
@@ -325,7 +325,7 @@ Index `entries_shop_customer` on `(shop_id, customer_id, created_at DESC)`, and 
 | `data` | `BYTEA` | not null | The recording, played back from the ledger and the chat. At most 4 MB from the dashboard. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 
-Indexes `audio_shop` on `(shop_id)` and `audio_shop_created` on `(shop_id, created_at)`. Each shop may store 30 MB of recordings in any 24 hours; past that its messages are still taken and written, only without the recording. A recording is kept for 30 days: each new one of the shop first deletes that shop's older ones, and the messages and entries that pointed at them keep their text.
+Indexes `audio_shop` on `(shop_id)` and `audio_shop_created` on `(shop_id, created_at)`. Each shop may store 30 MB of recordings in any 24 hours; past that its messages are still taken and written, only without the recording. A recording is kept for 30 days, including the one behind a khata entry: after each new one is saved, up to 100 of that shop's older ones are deleted, and the messages and entries that pointed at them keep their text.
 
 </details>
 
@@ -454,7 +454,7 @@ Index `actions_shop_id` on `(shop_id, id DESC)`, and `actions_member` on `(membe
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `member_id` | `BIGINT` | FK `shop_members`, set null | Who sent it, or whom Kaya answered. `role` stays `owner` for anything from the shop's side; this column says which member. Follow-ups only carry on the same member's last turn. Shown as `member`. |
 
-Index `messages_shop` on `(shop_id, id DESC)`, and `messages_member` on `(member_id)`.
+Index `messages_shop` on `(shop_id, id DESC)`, `messages_member` on `(member_id)`, and `messages_audio` on `(audio_id)` where set, for expiring recordings.
 
 </details>
 

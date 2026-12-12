@@ -732,9 +732,6 @@ func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data [
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('kd-audio:' || $1::bigint, 0))`, shopID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM audio WHERE shop_id = $1 AND created_at < now() - make_interval(secs => $2)`, shopID, q.Keep.Seconds()); err != nil {
-			return err
-		}
 		var used int64
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(length(data)), 0) FROM audio WHERE shop_id = $1 AND created_at > now() - interval '1 day'`, shopID).Scan(&used); err != nil {
 			return err
@@ -744,6 +741,13 @@ func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data [
 		}
 		return tx.QueryRow(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, $2, $3) RETURNING id`, shopID, mime, data).Scan(&id)
 	})
+	if err == nil {
+		// Old recordings go a batch at a time, after the new one is safe; a failure only leaves them for the next save.
+		_, _ = s.shop(shopID).exec(ctx, `
+DELETE FROM audio WHERE id IN (
+  SELECT id FROM audio WHERE shop_id = $1 AND created_at < now() - make_interval(secs => $2) ORDER BY created_at LIMIT 100
+)`, shopID, q.Keep.Seconds())
+	}
 	return id, err
 }
 
