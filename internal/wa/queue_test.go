@@ -12,7 +12,7 @@ func TestOneChatRunsInOrder(t *testing.T) {
 	var mu sync.Mutex
 	var got []int
 	var wg sync.WaitGroup
-	for i := 0; i < 200; i++ {
+	for i := 0; i < maxWaiting; i++ {
 		wg.Add(1)
 		n := i
 		q.Push("chat-a", func() {

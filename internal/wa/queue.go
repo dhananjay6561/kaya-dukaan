@@ -5,8 +5,13 @@ import (
 	"time"
 )
 
+// maxWaiting is how many messages one chat may have waiting; more than that is a flood and the
+// extra ones are dropped, so one chat cannot hold the others up.
+const maxWaiting = 100
+
 // chatQueue runs each chat's jobs one at a time, in arrival order, while different chats run in
-// parallel. A chat's worker goes away after it has been idle, and comes back with the next job.
+// parallel. Push never waits, because it runs on WhatsApp's event loop. A chat's worker goes away
+// after it has been idle, and comes back with the next job.
 type chatQueue struct {
 	idle time.Duration
 
@@ -15,53 +20,60 @@ type chatQueue struct {
 }
 
 type worker struct {
-	jobs    chan func()
-	pending int
+	jobs []func()
+	wake chan struct{}
 }
 
 func newChatQueue(idle time.Duration) *chatQueue {
 	return &chatQueue{idle: idle, workers: map[string]*worker{}}
 }
 
-func (q *chatQueue) Push(key string, job func()) {
+// Push queues job for the chat, or reports false when the chat already has maxWaiting waiting.
+func (q *chatQueue) Push(key string, job func()) bool {
 	q.mu.Lock()
+	defer q.mu.Unlock()
 	w := q.workers[key]
 	if w == nil {
-		w = &worker{jobs: make(chan func(), 64)}
+		w = &worker{wake: make(chan struct{}, 1)}
 		q.workers[key] = w
 		go q.run(key, w)
 	}
-	w.pending++
-	q.mu.Unlock()
-	w.jobs <- job
+	if len(w.jobs) >= maxWaiting {
+		return false
+	}
+	w.jobs = append(w.jobs, job)
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+	return true
 }
 
 func (q *chatQueue) run(key string, w *worker) {
-	timer := time.NewTimer(q.idle)
-	defer timer.Stop()
+	idle := time.NewTimer(q.idle)
+	defer idle.Stop()
 	for {
-		select {
-		case job := <-w.jobs:
-			job()
-			q.mu.Lock()
-			w.pending--
+		q.mu.Lock()
+		if len(w.jobs) > 0 {
+			job := w.jobs[0]
+			w.jobs[0] = nil
+			w.jobs = w.jobs[1:]
 			q.mu.Unlock()
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			timer.Reset(q.idle)
-		case <-timer.C:
+			job()
+			continue
+		}
+		q.mu.Unlock()
+		idle.Reset(q.idle)
+		select {
+		case <-w.wake:
+		case <-idle.C:
 			q.mu.Lock()
-			if w.pending == 0 {
+			if len(w.jobs) == 0 {
 				delete(q.workers, key)
 				q.mu.Unlock()
 				return
 			}
 			q.mu.Unlock()
-			timer.Reset(q.idle)
 		}
 	}
 }
