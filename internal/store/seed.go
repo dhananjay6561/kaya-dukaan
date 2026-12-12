@@ -146,8 +146,10 @@ func (s *Store) SetDistributorPhone(ctx context.Context, shopID int64, name, pho
 	return err
 }
 
+// SetCustomersPhone points every demo customer at one real number. It counts as having replied,
+// so reminders on stage show the full khata lines.
 func (s *Store) SetCustomersPhone(ctx context.Context, shopID int64, phone string) error {
-	_, err := s.shop(shopID).exec(ctx, `UPDATE customers SET phone = $2 WHERE shop_id = $1`, shopID, phone)
+	_, err := s.shop(shopID).exec(ctx, `UPDATE customers SET phone = $2, replied_at = COALESCE(replied_at, now()) WHERE shop_id = $1`, shopID, phone)
 	return err
 }
 

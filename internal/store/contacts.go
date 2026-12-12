@@ -138,6 +138,18 @@ RETURNING id, name`, shopID, keys, off)
 	return names, err
 }
 
+// MarkReplied records that the customers of the shop saved with phone have replied to Kaya's
+// number, so their next reminder may carry the khata lines.
+func (s *Store) MarkReplied(ctx context.Context, shopID int64, phone string) error {
+	keys := PhoneKeys(phone)
+	if len(keys) == 0 {
+		return nil
+	}
+	_, err := s.shop(shopID).exec(ctx, `UPDATE customers SET replied_at = now()
+WHERE shop_id = $1 AND `+phoneKey("phone")+` = ANY($2) AND replied_at IS NULL`, shopID, keys)
+	return err
+}
+
 // IsMember reports whether phone, in any form a shop may have saved it, is a current owner or
 // helper of some shop. It reads across shops, so only the answer leaves the store.
 func (s *Store) IsMember(ctx context.Context, phone string) (bool, error) {
