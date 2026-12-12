@@ -1,13 +1,47 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/web"
 )
+
+func TestAnOpenLiveStreamDoesNotHoldShutdown(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	srv := &web.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	go func() { done <- serve(ctx, httpServer(srv), ln, 10*time.Second) }()
+	resp, err := http.Get("http://" + ln.Addr().String() + "/api/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := bufio.NewReader(resp.Body).ReadString('\n'); err != nil {
+		t.Fatalf("the stream never opened: %v", err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("an open dashboard held shutdown for the whole grace period")
+	}
+}
 
 func startServe(t *testing.T, h http.HandlerFunc, grace time.Duration) (string, context.CancelFunc, chan error) {
 	t.Helper()
