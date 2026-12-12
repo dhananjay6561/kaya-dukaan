@@ -553,6 +553,22 @@ func TestPairingErrorEventKeepsWaiting(t *testing.T) {
 	}
 }
 
+func TestSentIDsAreForgottenAfterAWhile(t *testing.T) {
+	_, c := newRig(t)
+	now := time.Now()
+	c.mu.Lock()
+	c.remember("old", now)
+	c.remember("recent", now.Add(sentMemory/2))
+	c.remember("new", now.Add(sentMemory+time.Second))
+	_, old := c.sent["old"]
+	_, recent := c.sent["recent"]
+	n := len(c.sent)
+	c.mu.Unlock()
+	if old || !recent || n != 2 {
+		t.Fatalf("old kept %v, recent kept %v, %d ids held; want only the last ten minutes", old, recent, n)
+	}
+}
+
 func TestStatesAreTheWordsTheDashboardReads(t *testing.T) {
 	words := map[State]string{
 		Starting: "starting", Connecting: "connecting", WaitingQR: "qr",
