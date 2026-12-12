@@ -280,19 +280,14 @@ func (a *Agent) VerifySignup(ctx context.Context, phone, text string, shop *stor
 	}
 	isNew := shop == nil
 	if isNew {
-		if shop, err = a.Store.CreateShop(ctx, phone); err != nil {
+		// A failure lets the code be sent again, which then signs in to whatever shop was made.
+		if shop, member, err = a.signupShop(ctx, phone, su.lang); err != nil {
 			s.mu.Lock()
 			su.claimed = false
 			s.mu.Unlock()
 			return nil, false, err
 		}
-		if member, err = a.Store.Owner(ctx, shop.ID); err != nil {
-			return nil, false, err
-		}
 		if su.lang != "" {
-			if err := a.Store.SetLang(ctx, shop.ID, su.lang); err != nil {
-				return nil, false, err
-			}
 			lang = su.lang
 		}
 	}
@@ -321,6 +316,24 @@ func (a *Agent) VerifySignup(ctx context.Context, phone, text string, shop *stor
 	}
 	a.changed(shop.ID)
 	return r, true, nil
+}
+
+// signupShop makes a signed-up number's shop and its owner, in lang ("" leaves it to setup).
+func (a *Agent) signupShop(ctx context.Context, phone, lang string) (*store.Shop, *store.Member, error) {
+	shop, err := a.Store.CreateShop(ctx, phone)
+	if err != nil {
+		return nil, nil, err
+	}
+	owner, err := a.Store.Owner(ctx, shop.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if lang != "" {
+		if err := a.Store.SetLang(ctx, shop.ID, lang); err != nil {
+			return nil, nil, err
+		}
+	}
+	return shop, owner, nil
 }
 
 // Stranger answers a number that belongs to no shop: where to sign up, once a day. nil means stay
