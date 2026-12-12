@@ -555,3 +555,50 @@ func TestTheOwnerPhoneAttachesTheDemoShopEvenWhenSavedAsAContact(t *testing.T) {
 		t.Fatalf("the owner's message was kept as a contact's: %d", n)
 	}
 }
+
+func TestAStopNeverHidesTheShopOffLine(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	if err := h.st.MakeSuspended(context.Background(), shop); err != nil {
+		t.Fatal(err)
+	}
+	h.expect(ramesh, "STOP", "reminder nahi aayenge")
+	h.expect(ramesh, "kal tak de dunga", "abhi Kaya par nahi hai")
+
+	h2 := newHub(t)
+	a := h2.openShop(ownerA, "Shree Ganesh Kirana")
+	h2.saved(a, "customer", "Ramesh Yadav", ramesh, 880)
+	h2.expect(ramesh, "STOP", "reminder nahi aayenge")
+	h2.expect(ramesh, "kal tak de dunga", "jawab unhe bhej diya")
+}
+
+func TestAPickThatSaysMoreIsPassedOnAndANumberInASentenceIsNoPick(t *testing.T) {
+	h := newHub(t)
+	a := h.openShop(ownerA, "Shree Ganesh Kirana")
+	b := h.openShop(ownerB, "Balaji Stores")
+	h.saved(a, "customer", "Ramesh Yadav", ramesh, 880)
+	h.saved(b, "customer", "Ramesh", ramesh, 150)
+
+	h.expect(ramesh, "hisaab bhejo", "kis dukaan ke liye")
+	h.expect(ramesh, "2 baje aaunga", "kis dukaan ke liye")
+	h.expect(ramesh, "Balaji Stores wale bhaiya ko bolo 500 kal de dunga", "*Balaji Stores* ko bhej diya")
+	told := h.wa.to(ownerB)
+	if len(told) != 3 || !strings.Contains(told[0], "> hisaab bhejo") || !strings.Contains(told[1], "> 2 baje aaunga") || !strings.Contains(told[2], "500 kal de dunga") {
+		t.Fatalf("every held message and the pick that says more should reach shop B: %q", told)
+	}
+
+	h2 := newHub(t)
+	a2 := h2.openShop(ownerA, "Shree Ganesh Kirana")
+	b2 := h2.openShop(ownerB, "Balaji Stores")
+	h2.saved(a2, "customer", "Ramesh Yadav", ramesh, 880)
+	h2.saved(b2, "customer", "Ramesh", ramesh, 150)
+	h2.expect(ramesh, "STOP", "kis dukaan ke liye")
+	got := h2.expect(ramesh, "number 1", "*Shree Ganesh Kirana* ko bhej diya", "reminder nahi aayenge")
+	if strings.Contains(got, "Balaji") {
+		t.Fatalf("the pick went to the wrong shop: %q", got)
+	}
+	if told := h2.wa.to(ownerA); len(told) != 1 || !strings.Contains(told[0], "> STOP") || !strings.Contains(told[0], "बंद करवा दिए") {
+		t.Fatalf("shop A's owner should get the held STOP with its note: %q", told)
+	}
+}
