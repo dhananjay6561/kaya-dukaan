@@ -611,3 +611,28 @@ func TestAnInternalErrorIsNotShownToTheClient(t *testing.T) {
 		t.Fatalf("state with a broken grant: %d %s, want 500 without the database's words", code, body)
 	}
 }
+
+func TestExpiringRecordingsIsCheapAndNeverStopsASave(t *testing.T) {
+	r := newLimitsRig(t)
+	ctx := context.Background()
+	for _, table := range []string{"messages", "entries"} {
+		var n int
+		if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE tablename = $1 AND indexdef LIKE '%(audio_id)%'`, table).Scan(&n); err != nil || n == 0 {
+			t.Errorf("%s has no index on audio_id (%v): expiring a recording scans the whole table", table, err)
+		}
+	}
+	if _, err := r.pool.Exec(ctx, `INSERT INTO audio (shop_id, mime, data, created_at) SELECT $1, 'audio/ogg', 'old', now() - interval '40 days' FROM generate_series(1, 3)`, r.shop); err != nil {
+		t.Fatal(err)
+	}
+	var database string
+	if err := r.pool.QueryRow(ctx, `SELECT current_database()`).Scan(&database); err != nil {
+		t.Fatal(err)
+	}
+	app, _ := db.Roles(database)
+	if _, err := r.pool.Exec(ctx, `REVOKE DELETE ON audio FROM `+app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.SaveAudio(ctx, r.shop, "audio/ogg", []byte("new")); err != nil {
+		t.Fatalf("a save whose expiry failed: %v, want the recording kept", err)
+	}
+}
