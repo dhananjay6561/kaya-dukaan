@@ -715,6 +715,12 @@ func (s *Store) LastKayaAt(ctx context.Context, shopID int64) (*time.Time, error
 	return at, err
 }
 
+// Ping checks that the database answers, as the app's own roles.
+func (s *Store) Ping(ctx context.Context) error {
+	var one int
+	return s.system().row(ctx, `SELECT 1`).Scan(&one)
+}
+
 func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data []byte) (int64, error) {
 	mime, ok := AudioType(mime)
 	if !ok {

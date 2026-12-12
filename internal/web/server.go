@@ -118,8 +118,22 @@ func (s *Server) Routes() http.Handler {
 	s.adminRoutes(mux)
 	s.signupRoutes(mux)
 	s.authRoutes(mux)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /healthz", s.healthz)
 	return logRequests(s.Log, mux)
+}
+
+// healthz is ok only while the database answers, so a proxy or Docker sees an outage.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	if s.Store != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.Store.Ping(ctx); err != nil {
+			s.Log.Warn("healthz: database not answering", "err", err)
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	_, _ = w.Write([]byte("ok"))
 }
 
 func logRequests(log *slog.Logger, h http.Handler) http.Handler {
