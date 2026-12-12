@@ -32,7 +32,16 @@ CREATE TRIGGER refuse_lang BEFORE UPDATE OF lang ON shops FOR EACH ROW EXECUTE F
 	if err != nil || !handled || rep == nil {
 		t.Fatalf("the code sent again got %+v, %v, %v", rep, handled, err)
 	}
-	if got := r.a.SignupStatus(st.Token, time.Now()); got.Status != "verified" || got.ShopID != shop.ID {
+	if rep.Card == nil || rep.Card.Type != "welcome" || rep.Lang != "en" {
+		t.Fatalf("the code sent again did not start setup in English: %+v", rep)
+	}
+	if got := r.a.SignupStatus(st.Token, time.Now()); got.Status != "verified" || got.ShopID != shop.ID || !got.New {
 		t.Fatalf("the app sees %+v", got)
+	}
+	if s, err := r.st.Shop(ctx, shop.ID); err != nil || s.Lang != "en" {
+		t.Fatalf("the shop is in %q (err %v)", s.Lang, err)
+	}
+	if msgs, err := r.st.Messages(ctx, shop.ID, 5); err != nil || len(msgs) != 1 {
+		t.Fatalf("the welcome is not in the shop's chat: %d (err %v)", len(msgs), err)
 	}
 }
