@@ -173,6 +173,9 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	case anyOf(canon, "galat", "galti", "hata", "hatao", "hata do", "undo", "mita", "mitao", "wrong", "remove last") ||
 		(c.Asking == "" && has(canon, "cancel")):
 		in.Type, in.Confidence = Undo, 0.9
+		if in.Customer == "" {
+			in.Customer = undoName(toks, canon)
+		}
 		return in, nil
 	case anyOf(canon, "ruk jao", "ruko", "ruk ja", "pause", "band karo", "stop"):
 		in.Type, in.Confidence = Pause, 0.9
@@ -315,6 +318,31 @@ var (
 	entryWords  = set("entry entri entries likha likhi likhe galat galti")
 	moneyWords  = set("udhar udhaar credit rupaye rupees rs")
 )
+
+var (
+	ofWords     = set("wali wala wale ki ke ka")
+	notOneWords = set("ye yeh wo woh is us pichhli pichhla last aakhri galat entry entri meri mera apni apna")
+)
+
+// undoName is the name an undo is about when no khata matched it: "Mahesh" in "Mahesh wali entry
+// hata do", so a name Kaya does not know is never taken for no name at all.
+func undoName(toks, canon []string) string {
+	for i := 1; i < len(canon); i++ {
+		if !ofWords[canon[i]] {
+			continue
+		}
+		start := max(0, i-2)
+		for j := start; j < i; j++ {
+			if notOneWords[canon[j]] || helperWords[canon[j]] || isDigitStr(canon[j]) {
+				start = j + 1
+			}
+		}
+		if start < i {
+			return strings.Join(toks[start:i], " ")
+		}
+	}
+	return ""
+}
 
 // MentionsHelper reports whether text talks about a helper, as in "helper wali entry hata do".
 func MentionsHelper(text string) bool {
@@ -732,10 +760,6 @@ func saysWrongNumber(canon []string) bool {
 	return false
 }
 
-// ContactWants reads a message from a customer that is only "STOP", "band karo" or "mat bhejo" as
-// stopping reminders, and only "START" or "chalu karo" as restarting them. A message that says
-// anything else ("doodh band kar do", "bus stop pe hun") or negates the command ("start mat
-// karo") is a reply for the shop.
 // ReminderWord is a STOP or START that can only be about reminders: "stop", "unsubscribe", "mat
 // bhejo" or "start", never "band karo" or "chalu karo", which are also an owner's pause and resume.
 func ReminderWord(text string) string {
@@ -751,6 +775,10 @@ func ReminderWord(text string) string {
 	return w
 }
 
+// ContactWants reads a message from a customer that is only "STOP", "band karo" or "mat bhejo" as
+// stopping reminders, and only "START" or "chalu karo" as restarting them. A message that says
+// anything else ("doodh band kar do", "bus stop pe hun") or negates the command ("start mat
+// karo") is a reply for the shop.
 func (Rules) ContactWants(_ context.Context, text string) (string, error) {
 	toks := Tokens(text)
 	if len(toks) == 0 || len(toks) > 6 {
