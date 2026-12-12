@@ -478,6 +478,15 @@ test("at 1920 the totals and the WhatsApp banner line up with the khata list", a
   await page.close();
 });
 
+test("the language button fonts swap in instead of hiding the labels", async () => {
+  await freshDemo();
+  const page = await openPage();
+  await page.waitForFunction(() => [...document.fonts].some((f) => f.family.includes("Label")), { timeout: WAIT });
+  const faces = await page.evaluate(() => [...document.fonts].filter((f) => f.family.includes("Label")).map((f) => `${f.family} ${f.weight} ${f.display}`));
+  assert.ok(faces.length >= 2 && faces.every((f) => f.endsWith(" swap")), faces.join(", "));
+  await page.close();
+});
+
 test("a start-up error is shown on a wide screen", async () => {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
