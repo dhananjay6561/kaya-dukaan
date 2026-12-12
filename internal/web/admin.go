@@ -313,7 +313,8 @@ func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !fresh {
-		fail(w, http.StatusServiceUnavailable, "clock_behind", "this server's clock is behind the last logout; fix the clock, then log in")
+		at := time.UnixMilli(cutoff).UTC().Format(time.RFC3339)
+		fail(w, http.StatusServiceUnavailable, "clock_behind", "this server's clock is more than 12 hours behind the last logout ("+at+"); fix the clock, or that logout line in admin_audit, then log in")
 		return
 	}
 	http.SetCookie(w, sessionCookie(r, s.adminTokenFor(issued), int(adminSession.Seconds())))
