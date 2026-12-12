@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -224,6 +225,51 @@ func TestOnlyAudioIsStoredAndItIsServedAsAudio(t *testing.T) {
 			t.Errorf("audio %d served as %d %q nosniff=%q csp=%q disposition=%q, want %s, nosniff, a sandbox and %s",
 				c.id, resp.StatusCode, h.Get("Content-Type"), h.Get("X-Content-Type-Options"), h.Get("Content-Security-Policy"), h.Get("Content-Disposition"), c.ctype, c.cd)
 		}
+	}
+}
+
+func TestEachShopHasADailyAudioQuotaAndOldRecordingsExpire(t *testing.T) {
+	r := newLimitsRig(t)
+	ctx := context.Background()
+	r.st.AudioQuota = store.AudioQuota{Day: 1000, Keep: 30 * 24 * time.Hour}
+	other, err := r.st.CreateShop(ctx, "919800000072")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old int64
+	if err := r.pool.QueryRow(ctx, `INSERT INTO audio (shop_id, mime, data, created_at) VALUES ($1, 'audio/ogg', 'old', now() - interval '31 days') RETURNING id`, r.shop).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pool.Exec(ctx, `INSERT INTO messages (shop_id, role, text, audio_id) VALUES ($1, 'owner', 'purana', $2)`, r.shop, old); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.st.SaveAudio(ctx, r.shop, "audio/ogg", make([]byte, 600)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.SaveAudio(ctx, r.shop, "audio/ogg", make([]byte, 600)); !errors.Is(err, store.ErrAudioQuota) {
+		t.Fatalf("a recording past the day's quota: %v, want ErrAudioQuota", err)
+	}
+	if _, err := r.st.SaveAudio(ctx, other.ID, "audio/ogg", make([]byte, 600)); err != nil {
+		t.Fatalf("another shop's quota was used up: %v", err)
+	}
+	var n int
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM audio WHERE id = $1`, old).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("a 31 day old recording is still kept (%d, %v)", n, err)
+	}
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM messages WHERE text = 'purana' AND audio_id IS NULL`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the message of an expired recording: %d, %v", n, err)
+	}
+
+	// Past the quota the dashboard still writes the entry, only without the recording.
+	before := r.rows()
+	body, ctype := recording(t, 600, "audio/webm")
+	if code, out := r.do("POST", fmt.Sprintf("/api/shops/%d/say", r.shop), ctype, body); code != http.StatusOK {
+		t.Fatalf("say past the quota: %d %.200s", code, out)
+	}
+	var audio int
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM audio WHERE shop_id = $1`, r.shop).Scan(&audio); err != nil || audio != 1 {
+		t.Fatalf("shop has %d recordings (%v) after say past its quota, want 1; rows %s -> %s", audio, err, before, r.rows())
 	}
 }
 
