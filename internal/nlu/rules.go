@@ -698,3 +698,23 @@ func titleCase(s string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// ContactWants reads a short "STOP", "band karo" or "mat bhejo" from a customer as stopping
+// reminders, and "START" or "chalu karo" as restarting them. A longer message is a reply for the shop.
+func (Rules) ContactWants(_ context.Context, text string) (string, error) {
+	toks := Tokens(text)
+	if len(toks) == 0 || len(toks) > 6 {
+		return "", nil
+	}
+	canon := make([]string, len(toks))
+	for i, t := range toks {
+		canon[i] = Canon(t)
+	}
+	switch {
+	case anyOf(canon, "stop", "unsubscribe", "mat bhejo", "mat bhejiye", "mat bhejna", "band karo", "band kar do", "band kijiye", "band kariye", "band kardo"):
+		return WantStop, nil
+	case anyOf(canon, "start", "chalu karo", "chalu kar do", "chalu kijiye", "chalu kardo", "phir se bhejo", "fir se bhejo"):
+		return WantStart, nil
+	}
+	return "", nil
+}

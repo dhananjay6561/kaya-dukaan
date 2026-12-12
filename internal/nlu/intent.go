@@ -80,6 +80,18 @@ type Parser interface {
 	Name() string
 }
 
+// What a customer's reply to Kaya's number can ask for. Anything else is passed on to the shop as it is.
+const (
+	WantStop  = "stop"
+	WantStart = "start"
+)
+
+// ContactReader reads a reply from a shop's customer for the one thing Kaya acts on herself:
+// stopping or restarting reminders. It returns WantStop, WantStart or "".
+type ContactReader interface {
+	ContactWants(ctx context.Context, text string) (string, error)
+}
+
 // DetectLang guesses the language from script and common Hindi words.
 func DetectLang(text string) string {
 	if l := ScriptLang(text); l != "" {
