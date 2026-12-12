@@ -31,10 +31,7 @@ func (a *Agent) SuspendedReply(ctx context.Context, shop *store.Shop, in Input) 
 		return nil, true, err
 	}
 	in.Member = m
-	lang := in.Lang
-	if lang == "" || lang == "auto" {
-		lang = shop.Lang
-	}
+	lang := inputLang(in.Lang, shop.Lang)
 	if in.Text != "" {
 		now := time.Now()
 		if !a.allow(shop.ID, now) {

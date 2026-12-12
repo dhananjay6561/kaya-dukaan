@@ -78,6 +78,12 @@ type Context struct {
 	PrevReply    string
 }
 
+// The parsers, as Intent.Engine names them.
+const (
+	EngineLLM   = "groq-llm"
+	EngineRules = "built-in"
+)
+
 type Parser interface {
 	Parse(ctx context.Context, text, langHint string, c Context) (Intent, error)
 	Name() string

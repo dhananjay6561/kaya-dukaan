@@ -12,7 +12,7 @@ import (
 // Hinglish and English; the LLM parser takes over when a key is set.
 type Rules struct{}
 
-func (Rules) Name() string { return "built-in" }
+func (Rules) Name() string { return EngineRules }
 
 var (
 	yesWords      = set("haan ha han haa hanji haanji ok okay theek thik yes yeah yep sure bilkul chalega sahi correct right done kardo")
@@ -106,7 +106,7 @@ func countIn(canon []string, m map[string]bool) int {
 }
 
 func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Intent, error) {
-	in := Intent{Type: Unknown, Engine: "built-in", Lang: LangOr(text, langHint)}
+	in := Intent{Type: Unknown, Engine: EngineRules, Lang: LangOr(text, langHint)}
 	toks := Tokens(text)
 	canon := make([]string, len(toks))
 	for i, t := range toks {

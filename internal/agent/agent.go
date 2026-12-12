@@ -376,10 +376,7 @@ func stalePending(p *store.Pending, shop *store.Shop) bool {
 
 func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply, error) {
 	text := strings.TrimSpace(in.Text)
-	lang := in.Lang
-	if lang == "" || lang == "auto" {
-		lang = shop.Lang
-	}
+	lang := inputLang(in.Lang, shop.Lang)
 	if !a.allow(shop.ID, time.Now()) {
 		return say(lSlowDown, replyLang(lang, text)).with("limited", nil), nil
 	}
@@ -433,12 +430,9 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 	if last, err := a.Store.LastTurn(ctx, shop.ID, 10*time.Minute, memberID(in.Member)); err == nil && last != nil {
 		pc.PrevIntent, pc.PrevProduct, pc.PrevCustomer, pc.PrevReply = last.Intent, last.Product, last.Customer, last.Reply
 	}
-	hint := in.Lang
-	if hint == "" || hint == "auto" {
-		hint = shop.Lang
-	}
+	hint := inputLang(in.Lang, shop.Lang)
 	intent := a.parse(ctx, text, hint, pc)
-	if detected := nlu.DetectLang(text); detected != "" && (intent.Engine != "groq-llm" || intent.Lang == "" || nlu.OwnScript(detected)) {
+	if detected := nlu.DetectLang(text); detected != "" && (intent.Engine != nlu.EngineLLM || intent.Lang == "" || nlu.OwnScript(detected)) {
 		intent.Lang = detected
 	}
 	if intent.Lang == "" {
@@ -463,6 +457,15 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 	}
 	r, err := t.dispatch(ctx)
 	return t.tag(r), err
+}
+
+// inputLang is the language a message came in, as the app or speech to text named it, else the
+// shop's. "" and "auto" name none.
+func inputLang(named, shop string) string {
+	if named == "" || named == "auto" {
+		return shop
+	}
+	return named
 }
 
 func replyLang(lang, text string) string {

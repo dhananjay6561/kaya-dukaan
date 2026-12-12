@@ -17,7 +17,7 @@ type LLM struct {
 	Client ChatJSON
 }
 
-func (LLM) Name() string { return "groq-llm" }
+func (LLM) Name() string { return EngineLLM }
 
 const systemPrompt = `You turn a kirana shop owner's message into JSON for "Kaya", a voice khata (credit ledger) and reorder assistant in India.
 Owners speak or type in any Indian language, English, or a code-mixed mix, in any script, with spelling mistakes and speech-to-text errors. Understand the meaning, not exact words.
@@ -132,7 +132,7 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
 		return Intent{}, fmt.Errorf("llm returned bad json: %w", err)
 	}
-	in.Engine = "groq-llm"
+	in.Engine = EngineLLM
 	Sanitize(&in)
 	if in.Type == "" {
 		in.Type = Unknown
