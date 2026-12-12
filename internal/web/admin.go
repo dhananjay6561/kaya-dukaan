@@ -396,6 +396,7 @@ func (s *Server) adminShopAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if before == nil {
+		s.audit(r, act.audit, &id, map[string]any{"result": "refused: not found"})
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 		return
 	}
