@@ -302,10 +302,7 @@ func (s *Server) adminLogout(w http.ResponseWriter, r *http.Request) {
 	s.authMu.Lock()
 	s.sessionsBefore = max(s.sessionsBefore, before)
 	s.authMu.Unlock()
-	s.mu.Lock()
-	close(s.adminKick)
-	s.adminKick = make(chan struct{})
-	s.mu.Unlock()
+	s.dropAll(&s.adminSubs)
 	http.SetCookie(w, sessionCookie(r, "", -1))
 	if !s.audit(r, "logout", nil, map[string]int64{"sessions_before": before}) {
 		fail(w, http.StatusInternalServerError, "logout_not_saved", "logout not saved: sessions end now but may come back after a restart")
@@ -401,16 +398,7 @@ func (s *Server) adminShopAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) adminBroadcast(msg string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for ch := range s.adminSubs {
-		select {
-		case ch <- msg:
-		default:
-		}
-	}
-}
+func (s *Server) adminBroadcast(msg string) { s.send(&s.adminSubs, msg) }
 
 // adminChanged queues a shop's admin row to be sent to open admin pages. Changes that arrive while a
 // send is running are coalesced, so a burst of messages costs one query per shop.
@@ -464,8 +452,5 @@ func (s *Server) flushAdmin() {
 // adminEvents ends when the session does: on logout, and at the first message or ping after it
 // expires.
 func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	kick := s.adminKick
-	s.mu.Unlock()
-	s.stream(w, r, s.adminSubs, nil, func() bool { return s.adminAuthed(r) }, kick)
+	s.stream(w, r, &s.adminSubs, nil, func() bool { return s.adminAuthed(r) })
 }

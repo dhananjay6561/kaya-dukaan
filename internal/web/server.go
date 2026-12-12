@@ -52,11 +52,10 @@ type Server struct {
 
 	once       sync.Once
 	mu         sync.Mutex
-	subs       map[chan string]bool
-	adminSubs  map[chan string]bool
+	subs       hub
+	adminSubs  hub
 	adminDirty map[int64]bool
 	adminBusy  bool
-	adminKick  chan struct{}
 	logins     loginLimiter
 	starts     startLimiter
 
@@ -83,10 +82,8 @@ func (s *Server) init() {
 			_, _ = rand.Read(s.AdminKey)
 		}
 		s.mu.Lock()
-		s.subs = map[chan string]bool{}
-		s.adminSubs = map[chan string]bool{}
+		s.subs, s.adminSubs = hub{}, hub{}
 		s.adminDirty = map[int64]bool{}
-		s.adminKick = make(chan struct{})
 		s.mu.Unlock()
 	})
 }
@@ -155,16 +152,58 @@ func (s *Server) Notify(shopID int64) {
 	s.adminChanged(shopID)
 }
 
-func (s *Server) broadcast(msg string) {
+// subBuffer is how far a page may fall behind. A page past it is dropped instead of missing events
+// silently: it reconnects, and the hello makes it load everything again.
+const subBuffer = 16
+
+// subscriber is one open event stream; done is closed when the server drops it.
+type subscriber struct {
+	msgs chan string
+	done chan struct{}
+}
+
+// hub is a set of open streams, guarded by Server.mu.
+type hub map[*subscriber]struct{}
+
+func (s *Server) join(h *hub) *subscriber {
+	sub := &subscriber{msgs: make(chan string, subBuffer), done: make(chan struct{})}
+	s.mu.Lock()
+	(*h)[sub] = struct{}{}
+	s.mu.Unlock()
+	return sub
+}
+
+func (s *Server) leave(h *hub, sub *subscriber) {
+	s.mu.Lock()
+	delete(*h, sub)
+	s.mu.Unlock()
+}
+
+// send queues msg on every stream in h and drops the ones that are full.
+func (s *Server) send(h *hub, msg string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for ch := range s.subs {
+	for sub := range *h {
 		select {
-		case ch <- msg:
+		case sub.msgs <- msg:
 		default:
+			delete(*h, sub)
+			close(sub.done)
 		}
 	}
 }
+
+// dropAll ends every stream in h.
+func (s *Server) dropAll(h *hub) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for sub := range *h {
+		delete(*h, sub)
+		close(sub.done)
+	}
+}
+
+func (s *Server) broadcast(msg string) { s.send(&s.subs, msg) }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -545,30 +584,23 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	if s.WA != nil {
 		first = append(first, event(eventWhatsApp, map[string]any{"status": s.WA.Status()}))
 	}
-	s.stream(w, r, s.subs, first, nil, nil)
+	s.stream(w, r, &s.subs, first, nil)
 }
 
-// stream sends server-sent events from one set of subscribers: first, then a hello, then every
-// broadcast until the page goes away, kick is closed, or alive (checked on every message and ping)
-// says the page may no longer listen.
-func (s *Server) stream(w http.ResponseWriter, r *http.Request, subs map[chan string]bool, first []string, alive func() bool, kick <-chan struct{}) {
+// stream sends server-sent events from one hub: first, then a hello, then every message until the
+// page goes away, the server drops it, or alive (checked on every message and ping) says the page
+// may no longer listen.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, h *hub, first []string, alive func() bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	sub := s.join(h)
+	defer s.leave(h, sub)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	ch := make(chan string, 16)
-	s.mu.Lock()
-	subs[ch] = true
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(subs, ch)
-		s.mu.Unlock()
-	}()
 	fmt.Fprint(w, "retry: 2000\n\n")
 	for _, m := range first {
 		fmt.Fprintf(w, "data: %s\n\n", m)
@@ -585,9 +617,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, subs map[chan st
 		select {
 		case <-r.Context().Done():
 			return
-		case <-kick:
+		case <-sub.done:
 			return
-		case msg := <-ch:
+		case msg := <-sub.msgs:
 			if alive != nil && !alive() {
 				return
 			}

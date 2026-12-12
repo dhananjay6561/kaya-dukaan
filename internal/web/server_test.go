@@ -207,10 +207,7 @@ func TestNotifyReachesEverySubscriber(t *testing.T) {
 
 func TestSlowSubscriberNeverBlocksNotify(t *testing.T) {
 	s, _ := newTestServer(t, nil)
-	stuck := make(chan string)
-	s.mu.Lock()
-	s.subs[stuck] = true
-	s.mu.Unlock()
+	s.join(&s.subs)
 	done := make(chan struct{})
 	go func() {
 		for i := 0; i < 1000; i++ {
