@@ -140,6 +140,8 @@ const (
 	eventAdminAudit    eventType = "admin_audit"
 )
 
+var eventTypes = []eventType{eventHello, eventShop, eventWhatsApp, eventAdminShop, eventAdminShopGone, eventAdminAudit}
+
 func event(typ eventType, fields map[string]any) string {
 	m := map[string]any{"type": typ}
 	maps.Copy(m, fields)
