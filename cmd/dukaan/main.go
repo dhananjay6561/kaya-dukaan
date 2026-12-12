@@ -201,7 +201,9 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("kaya dukaan is up", "url", "http://localhost"+addr)
-	err = serve(ctx, &http.Server{Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}, ln, shutdownGrace)
+	hs := &http.Server{Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}
+	hs.RegisterOnShutdown(srv.CloseStreams)
+	err = serve(ctx, hs, ln, shutdownGrace)
 	if errors.Is(err, context.DeadlineExceeded) {
 		log.Warn("requests still open at shutdown were cut", "after", shutdownGrace)
 	} else if err != nil {

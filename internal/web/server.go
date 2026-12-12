@@ -210,6 +210,13 @@ func (s *Server) dropAll(h *hub) {
 	}
 }
 
+// CloseStreams ends every shopkeeper and admin stream, so a shutdown does not wait on pages that
+// stay open for good.
+func (s *Server) CloseStreams() {
+	s.dropAll(&s.subs)
+	s.dropAll(&s.adminSubs)
+}
+
 func (s *Server) broadcast(msg string) { s.send(&s.subs, msg) }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
