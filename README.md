@@ -28,7 +28,7 @@ It works on a web page with a mic button, and as a WhatsApp bot that takes plain
 
 ![Kaya Dukaan dashboard: the shop picker and khata, ledger, stock and WhatsApp sections on the left, total baaki, today's udhaar and jama over each customer's balance in the middle, and a Hindi voice conversation recording credit, a payment and a stock sale on the right](docs/dashboard.png)
 
-**Contents:** [Who it's for](#-who-its-for) · [Quick start](#-quick-start) · [Try saying](#️-try-saying) · [Built for noisy shops](#-built-for-noisy-shops-and-real-speech) · [How it works](#-how-it-works) · [Database schema](#-database-schema) · [Keys](#-works-with-no-keys-gets-better-with-keys) · [WhatsApp](#-whatsapp) · [Owner and helpers](#-owner-and-helpers) · [Super admin](#️-super-admin) · [Settings](#️-settings) · [Project layout](#️-project-layout) · [License](#-license)
+**Contents:** [Who it's for](#-who-its-for) · [Quick start](#-quick-start) · [Try saying](#️-try-saying) · [Built for noisy shops](#-built-for-noisy-shops-and-real-speech) · [How it works](#-how-it-works) · [Database schema](#-database-schema) · [Keys](#-works-with-no-keys-gets-better-with-keys) · [WhatsApp](#-whatsapp) · [Owner and helpers](#-owner-and-helpers) · [Super admin](#️-super-admin) · [Limits](#-limits) · [Settings](#️-settings) · [Project layout](#️-project-layout) · [License](#-license)
 
 ## 🏪 Who it's for
 
@@ -589,7 +589,14 @@ docker compose up --build
 
 ## 💬 WhatsApp
 
-WhatsApp is optional. Set `WHATSAPP_ENABLED=true` and restart. The dashboard then offers two ways to link a number:
+WhatsApp is optional. Set `WHATSAPP_ENABLED=true` and restart. The dashboard's WhatsApp tab then offers two ways to link a number to Kaya, to whoever may link it (anyone else sees only that Kaya is not linked yet, and the routes answer `403 admin_only`):
+
+- **With `ADMIN_PASSWORD` set:** the super admin. Sign in at `/admin`, then open the dashboard in the same browser.
+- **Without it, with `WEB_LOGIN=open`:** only a page opened on the machine Kaya runs on, at `http://localhost:3000` (or `127.0.0.1`). A request from another machine on the network, one passed on by a tunnel (it carries `X-Forwarded-For` or a similar header), or one addressed to any other host name is refused, so nobody else on the Wi-Fi can link Kaya's number to their own phone. With Docker the browser reaches the app from Docker's gateway address, not from this machine, so set `ADMIN_PASSWORD` in `.env` and sign in at `/admin` to link.
+
+Pairing changes reach every dashboard live, but never the pairing code itself: pages get a short stand-in that changes with it, and only someone who may link gets the QR image. Linking requests that change something (`/repair`, `/pair-code`) must also come from Kaya's own page.
+
+The two ways to link:
 
 - **QR code:** open WhatsApp → Settings → Linked devices → Link a device, and scan the code.
 - **Phone number code:** type the number (country code and digits, like `919812345678`) and tap **Get code**. On that phone: Linked devices → Link a device → Link with phone number instead, then enter the code.
@@ -636,7 +643,7 @@ With `WEB_LOGIN=required` the website and the app see only the shop they signed 
 | `POST /api/shops` (New shop) | makes a shop | `403 sign_up`: new shops sign up on WhatsApp |
 | `GET /api/events` | every shop's changes and Kaya's WhatsApp status | a session needed; only your shop's changes, and the status without the QR code |
 | `POST /api/tts` | open | a session needed |
-| `/api/whatsapp/qr.png`, `/repair`, `/pair-code` | open | the super admin only (`ADMIN_PASSWORD`), so no shop can link Kaya's number to their own phone |
+| `/api/whatsapp/qr.png`, `/repair`, `/pair-code` | the super admin with `ADMIN_PASSWORD`; without it, only a page on the machine Kaya runs on (see [WhatsApp](#-whatsapp)) | the super admin only (`ADMIN_PASSWORD`), so no shop can link Kaya's number to their own phone |
 
 The dashboard sends a signed-out page to `/login.html`, hides New shop, the demo reset and the WhatsApp link tab, and shows **Signed-in devices** and **Log out** in its menu. For a live demo leave it `open`; for real shops set `WEB_LOGIN=required` together with `WHATSAPP_SIGNUP=code`.
 
@@ -671,7 +678,7 @@ There is no payment gateway yet. Every new shop starts on a free trial (`TRIAL_P
 
 - **Trial / active:** Kaya works as usual.
 - **Due** (paid time is over): Kaya still works, and once a day (IST) adds one line to a reply or the 9 pm summary, like "आपका प्लान खत्म हो गया है, 7 दिन में सर्विस रुक जाएगी।"
-- **Suspended** (`GRACE_PERIOD` after it fell due, 7 days by default, or paused by the admin): Kaya only replies "सर्विस अभी बंद है। दोबारा चालू करने के लिए एडमिन से संपर्क करें।" She writes nothing and finishes no open question, voice notes are answered before any speech to text, and the 9 pm summary and queued reminders are held. The khata is kept.
+- **Suspended** (`GRACE_PERIOD` after it fell due, 7 days by default, or paused by the admin): Kaya only replies "सर्विस अभी बंद है। दोबारा चालू करने के लिए एडमिन से संपर्क करें।" She writes nothing and finishes no open question, voice notes are answered before any speech to text (and a dashboard recording is not kept), and the 9 pm summary and queued reminders are held. The dashboard's language switch and helper removal answer `403 suspended` with the same line, as those words do on WhatsApp. The khata is kept.
 
 Marking a shop paid (30 days from the admin page) counts from:
 
@@ -700,8 +707,24 @@ Both periods take `30d` or a Go duration, so a live demo can run with `TRIAL_PER
 - **The table.** Name, owner, phone (masked like `98xxxx12`, click for the full number), joined, last active (the owner's last message), entries in the last 7 days, billing status with plan and days left or the suspension date, paused by the admin, in setup, and the demo flag. Sort by a column and filter by status. Counts at the top leave out the demo shop.
 - **Actions.** Mark paid (30 days, counted as in [Trial, due and paused shops](#-trial-due-and-paused-shops)), make overdue and make suspended (to show billing in a demo), and pause or resume. Each asks first and shows its result in the row. The demo shop's are disabled and refused by the server.
 - **Live.** A shop that messages Kaya for the first time shows up at once, and rows update on every message and billing change. These rows go over their own stream, `/api/admin/events`, which needs the admin login; the shopkeeper stream never carries them.
-- **Audit log.** Every login, logout and action is written to `admin_audit` and the last 50 show at the bottom. The action and its audit line are separate writes (the shop's own role never touches the log), so if the audit write fails the action still stands and the row says it was not written to the audit log.
-- **Cross-site calls are refused.** Every change must come from the admin page itself (`Sec-Fetch-Site: same-origin`, or an `Origin` matching the host).
+- **Audit log.** Every login, logout and action is written to `admin_audit` and the last 50 show at the bottom, including an action on a shop id that does not exist (`refused: not found`). The action and its audit line are separate writes (the shop's own role never touches the log), so if the audit write fails the action still stands and the row says it was not written to the audit log.
+- **Cross-site calls are refused.** Every change must come from the admin page itself (`Sec-Fetch-Site: same-origin`, or an `Origin` matching the host). Every `/api/admin/*` answer carries the page's own headers (no framing, `nosniff`, no caching), and `HEAD` counts as a read.
+
+## 🧱 Limits
+
+The server refuses what no real shop sends, so one page or script cannot fill the disk or memory:
+
+| What | Limit | Past it |
+| --- | --- | --- |
+| A JSON body (`say`, `lang`, `/api/tts`, `pair-code`) | 16 KB | `413 too_large`, nothing saved |
+| A recording (`say`, `voice`) | 4 MB, and only an audio type (`audio/webm`, `audio/ogg`, `audio/mp4`, `audio/mpeg`, `audio/wav` and a few aliases; none or `application/octet-stream` is read from the file name) | `413 too_large` or `415 not_audio`, nothing saved and no speech to text |
+| A shop's recordings | 30 MB in any 24 hours, each kept 30 days | the message is still written, without its recording |
+| A message kept in the chat | 600 characters (the rest is cut, and Kaya says it was too long) | |
+| Text read out by `/api/tts` | 2000 characters | `413 too_large` |
+| Open live streams (`/api/events`, `/api/admin/events`) | 50 per client, 500 in all | `429 too_many_streams`; the dashboard tries again |
+| The voice cache | 300 lines and 32 MB; a line over 1 MB is not cached | the oldest lines go first |
+
+Recordings are served only as audio, with `X-Content-Type-Options: nosniff`, a sandboxing `Content-Security-Policy` and a file name, so a file that is not audio can never open as a page on Kaya's site. `/healthz` answers `ok` only while the database answers (503 otherwise), which Docker's health check uses. When the database cannot be reached the API answers `503 unavailable`; no database or internal error text ever goes to a page, only to the log.
 
 ## ⚙️ Settings
 
@@ -756,7 +779,7 @@ Setup notes:
 
 ### What this does not cover
 
-- **Who is asking.** With `WEB_LOGIN=open` (the default, for the demo) the web API takes the shop id from the URL and `GET /api/shops` lists every shop, so anyone who can reach the dashboard can open any shop. With `WEB_LOGIN=required` the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)); the [super admin page](#️-super-admin) has its own login. Row-level security only stops a query that forgets its shop filter from reading or writing another shop.
+- **Who is asking.** With `WEB_LOGIN=open` (the default, for the demo) the web API takes the shop id from the URL and `GET /api/shops` lists every shop, so anyone who can reach the dashboard can open any shop. Owners' WhatsApp numbers are masked there (`98xxxx12`), like helpers'. With `WEB_LOGIN=required` the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)); the [super admin page](#️-super-admin) has its own login. Row-level security only stops a query that forgets its shop filter from reading or writing another shop.
 - **SQL injection.** The app's login can leave the app role with `RESET ROLE`, so row-level security is no defence against injected SQL. Every query is parameterised.
 - **Links between shops.** A row can still point at another shop's customer or product by id. The store checks this on every write, and composite foreign keys will make Postgres check it too (a separate change).
 
@@ -803,7 +826,8 @@ gofmt -l . && go vet ./... && golangci-lint run && govulncheck ./...
 - `internal/nlu`: the built-in parser on real shop phrases, spoken numbers in Hindi and English, Devanagari, helper phrases and join codes, the LLM never keeping a helper number the owner did not say, the model's prompt offering exactly the intents the parser accepts, and every Indian script Kaya answers in being recognised.
 - `cmd/dukaan` (with `KD_TEST_DB`): helpers over WhatsApp end to end: joining with a code, wrong, expired, used and rate-limited codes making no shop, another shop's number refused, a helper's entry landing in the owner's khata with who wrote it and never seeing another shop, owner-only actions refused, questions answered only by whom they were asked, removal and the removed number starting its own shop, and a suspended shop's helper getting the off line. Signing up: the code making the shop and starting setup as its owner (in the app's language when it sends one), the code only counting from its own number, wrong and expired "KAYA" codes getting the new-code line and running out, a helper code and an owner's own 6-digit message still working while a sign-up waits, owners and helpers signing in as themselves (with the warning), the admin page seeing a signed-up shop at once, open mode still starting shops, and with `WHATSAPP_SIGNUP=code` a stranger's text or voice note getting one sign-up line a day and saving nothing. Without a database: shutdown waiting for running requests, cutting those still open after five seconds, and ending open dashboard streams at once, and a `your_…` placeholder setting counting as unset.
 - `internal/wa`: the WhatsApp link lifecycle against a fake session, including a stale QR timeout that must never undo a newer link, expired codes, logouts, reconnects and concurrent refreshes, a linked device's failed first connection retrying and logging while an unlinked one gets its error, a link started from a dashboard request outliving the request but ending with the client, and Kaya's own messages known by their id for ten minutes and by their device always. The per-chat queue: one chat in order and never two at once, chats in parallel, a waiting worker waking at once, a busy chat never holding up WhatsApp's event loop, groups and statuses kept out, and the flood cap, told once per flood with the chat masked.
-- `internal/groq` and `internal/voice`: the model chain falling through rate limits and outages, a model named twice tried once, and a spoken line rendered twice at once cached once.
+- `internal/groq` and `internal/voice`: the model chain falling through rate limits and outages, a model named twice tried once, a spoken line rendered twice at once cached once, and the voice cache staying under its byte limit.
+- `internal/web` limits (with `KD_TEST_DB`): oversized JSON bodies and recordings refused with 413 before anything is saved, a long message kept only up to the length limit, only audio types stored and recordings served only as audio, each shop's daily audio quota and 30-day expiry (also over WhatsApp), `/healthz` failing while the database is down, 404 for a missing shop on `say` and `lang`, a suspended shop's recordings and dashboard settings refused, owners' numbers masked in open mode, admin answers' headers and `HEAD`, spoken text capped, live streams capped per client and in all, a database outage answered 503 with no error text, and who may link Kaya's WhatsApp in open mode.
 - `internal/store` (with `KD_TEST_DB`): the admin table's statuses, counts, last active and entries in one query, and the audit log, which only the system role can add to or read.
 - `internal/web` (with `KD_TEST_DB` for the database parts): the admin page off without `ADMIN_PASSWORD`, login with a good and a wrong password, the cookie's flags and `__Host-` name, logout ending every session across a restart, a login needed on every admin route (forged, expired and re-signed cookies too), cross-site changes refused, escaped `/admin%2F…` paths never served, each action reaching the right billing change and the audit log (and saying so when the audit write fails), the demo shop refused, a new shop reaching the admin stream but not the shopkeeper one, the stream closing on logout and on expiry (and refused when a logout lands while it opens), every shop and admin stream closing when shutdown starts, a login when the clock is behind the last logout, a session stamped ahead of the clock ended by logout, the login refused when the last logout cannot be read, and the 12-hour stamp boundary. The login delay: 200 parallel wrong tries get exactly five checks, the delay doubling to a minute, the right password after the wait, loopback and IPv6 /64 grouping, the cap on clients and on audit lines, and `TRUST_PROXY` reading only the trusted hop.
 - `internal/agent` signing up: Indian mobiles only, reading "KAYA 482913" in its forms, a number's last five codes, expiry, the waiting-list cap, the 30-minute verified window, and the stranger line once a day (with and without `SIGNUP_URL`, and its cap).
