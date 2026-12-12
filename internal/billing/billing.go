@@ -35,16 +35,18 @@ type Periods struct {
 
 func Defaults() Periods { return Periods{Trial: DefaultTrial, Grace: DefaultGrace} }
 
-// ParsePeriod reads "30d" or any Go duration like "10m". Empty, bad or non-positive values give def.
+// ParsePeriod reads "30d" or any Go duration like "10m". Empty, bad or values under a second give def.
 func ParsePeriod(s string, def time.Duration) time.Duration {
 	s = strings.TrimSpace(s)
 	if days, ok := strings.CutSuffix(s, "d"); ok {
 		if n, err := strconv.ParseFloat(days, 64); err == nil && n > 0 && n < 1e5 {
-			return time.Duration(n * float64(24*time.Hour))
+			if d := time.Duration(n * float64(24*time.Hour)); d >= time.Second {
+				return d
+			}
 		}
 		return def
 	}
-	if d, err := time.ParseDuration(s); err == nil && d > 0 {
+	if d, err := time.ParseDuration(s); err == nil && d >= time.Second {
 		return d
 	}
 	return def
