@@ -288,8 +288,7 @@ func (s *Store) SetShopName(ctx context.Context, shopID int64, name string) erro
 }
 
 func (s *Store) SetLang(ctx context.Context, shopID int64, lang string) error {
-	_, err := s.shop(shopID).exec(ctx, `UPDATE shops SET lang = $2 WHERE id = $1`, shopID, lang)
-	return err
+	return changed(s.shop(shopID).exec(ctx, `UPDATE shops SET lang = $2 WHERE id = $1`, shopID, lang))
 }
 
 func (s *Store) SetPaused(ctx context.Context, shopID int64, paused bool) error {

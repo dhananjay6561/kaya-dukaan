@@ -976,7 +976,10 @@ func (s *Server) setLang(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad_lang", "language must be hi, en, kn or ta")
 		return
 	}
-	if err := s.Store.SetLang(r.Context(), id, lang); err != nil {
+	if err := s.Store.SetLang(r.Context(), id, lang); errors.Is(err, store.ErrNotFound) {
+		fail(w, http.StatusNotFound, "no_shop", "shop not found")
+		return
+	} else if err != nil {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
 		return
 	}
