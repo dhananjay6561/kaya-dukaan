@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -124,6 +125,44 @@ func TestAVoiceNoteNothingCanHearIsNotKept(t *testing.T) {
 	}
 	if n := h.audioRows(shop); n != 0 {
 		t.Fatalf("%d voice notes were kept that nothing can hear", n)
+	}
+}
+
+func TestAMessageThatFailedBeforeSavingCanBeTriedAgain(t *testing.T) {
+	h := newHub(t)
+	h.openShop(ownerA, "Shree Ganesh Kirana")
+	ctx := context.Background()
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := h.pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	try := func(text string) error {
+		_, err := handleWhatsApp(ctx, h.srv, h.ag, h.st, "", wa.Incoming{Phone: ownerA, Text: text})
+		return err
+	}
+	exec(`CREATE FUNCTION zz_down() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'database down'; END $$;
+CREATE TRIGGER zz_down BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCTION zz_down()`)
+	if err := try("Suresh ne 500 udhaar liya"); !errors.Is(err, wa.ErrTryAgain) {
+		t.Fatalf("a message that saved nothing cannot be tried again: %v", err)
+	}
+	exec(`DROP TRIGGER zz_down ON messages`)
+	if err := try("Suresh ne 500 udhaar liya"); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count("entries"); n != 1 {
+		t.Fatalf("the message tried again wrote %d entries", n)
+	}
+
+	exec(`CREATE FUNCTION zz_reply() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.role = 'kaya' THEN RAISE EXCEPTION 'reply not kept'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER zz_reply BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCTION zz_reply()`)
+	err := try("Suresh ne 200 udhaar liya")
+	if err == nil || errors.Is(err, wa.ErrTryAgain) {
+		t.Fatalf("a message that wrote an entry before failing would be tried again: %v", err)
+	}
+	if n := h.count("entries"); n != 2 {
+		t.Fatalf("%d entries", n)
 	}
 }
 
