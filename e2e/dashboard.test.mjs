@@ -146,6 +146,23 @@ test("a tab opened while the shared stream is down catches up once it is back", 
   await ctx.close();
 });
 
+test("a broken shared stream is tried again at once when another tab joins", async () => {
+  const id = await freshDemo();
+  const ctx = await browser.createBrowserContext();
+  const stream = refusingStream();
+  const holder = await openPage({ ctx, routes: stream.routes });
+  stream.refuse(true);
+  await holder.evaluate(() => listen());
+  await sleep(7500);
+  stream.refuse(false);
+  const late = await openPage({ ctx, wait: false });
+  const live = await late.waitForFunction(() => typeof opened !== "undefined" && opened > 0, { timeout: 4000, polling: 100 }).then(() => true, () => false);
+  assert.ok(live, "the new tab waited for the holder's next scheduled retry");
+  await say(id, "Meena aunty ne 200 diye");
+  await chatHas(late, "Meena aunty के ₹200 जमा कर लिए");
+  await ctx.close();
+});
+
 /* ---------- a flaky network ---------- */
 
 test("a khata load that fails while the live stream stays up is tried again", async () => {
