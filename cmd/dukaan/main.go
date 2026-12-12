@@ -169,6 +169,7 @@ func main() {
 		if err != nil {
 			log.Error("whatsapp disabled", "err", err)
 		} else {
+			client.OnFail = func(err error) string { return agent.FailedLine(errors.Is(err, wa.ErrTryAgain)) }
 			srv.WA = client
 			ag.Sender = client
 			if err := client.Start(ctx); err != nil {
@@ -273,7 +274,7 @@ func applyDemoPhones(ctx context.Context, st *store.Store, demoID int64, log *sl
 func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, owner string, in wa.Incoming) (*wa.Outgoing, error) {
 	shop, member, err := st.MemberByPhone(ctx, in.Phone)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", wa.ErrTryAgain, err)
 	}
 	if len(in.Audio) > wa.MaxAudioBytes {
 		in.Audio, in.TooBig = nil, true
@@ -396,6 +397,9 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 	reply, err := ag.Handle(ctx, shop.ID, input)
 	if errors.Is(err, agent.ErrNotMember) {
 		return nil, nil
+	}
+	if errors.Is(err, agent.ErrNotHandled) && input.AudioID == nil {
+		return nil, fmt.Errorf("%w: %w", wa.ErrTryAgain, err)
 	}
 	if err != nil {
 		return nil, err
