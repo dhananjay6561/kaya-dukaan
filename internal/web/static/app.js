@@ -636,8 +636,10 @@ function pending(text) {
   chat.scrollTop = chat.scrollHeight;
 }
 
+const canSend = () => !S.busy && R.phase === "idle";
+
 async function sendText(text, source = "typed") {
-  if (!text || S.busy || R.phase !== "idle") return;
+  if (!text || !canSend()) return;
   closePops();
   setBusy(true);
   pending(text);
@@ -1021,6 +1023,7 @@ function bindUI() {
     if (e.target.id === "typeForm") {
       e.preventDefault();
       const v = $("#typeInput").value.trim();
+      if (!v || !canSend()) return;
       $("#typeInput").value = "";
       sendText(v, "typed");
       return;
