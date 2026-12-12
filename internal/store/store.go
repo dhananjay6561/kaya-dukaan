@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
+	"github.com/dhananjay6561/kaya-dukaan/internal/limits"
 )
 
 type Store struct {
@@ -30,6 +31,15 @@ func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, Periods: billing
 // find nothing (Shop, DemoShop, Member, Owner, MemberByPhone, AdminShop, GetPending, LastTurn)
 // returns nil and no error instead, so callers check for nil.
 var ErrNotFound = errors.New("not found in this shop")
+
+// ErrOutOfRange means an amount or count is outside what Kaya writes (see package limits).
+var ErrOutOfRange = errors.New("amount or count out of range")
+
+// sum adds up amounts as numeric, which no number of rows can overflow, and keeps the result
+// within ±limits.Total.
+func sum(expr, filter string) string {
+	return fmt.Sprintf("LEAST(GREATEST(COALESCE(SUM(%s) FILTER (WHERE %s), 0), -%[3]d), %[3]d)::BIGINT", expr, filter, limits.Total)
+}
 
 func found(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -294,9 +304,9 @@ func (s *Store) SetPaused(ctx context.Context, shopID int64, paused bool) error 
 	return err
 }
 
-const customerQuery = `
+var customerQuery = `
 SELECT c.id, c.name, c.aliases, COALESCE(c.phone, ''),
-       COALESCE(SUM(CASE WHEN e.kind = 'credit' THEN e.amount ELSE -e.amount END) FILTER (WHERE e.undone_at IS NULL), 0)::BIGINT,
+       ` + sum("CASE WHEN e.kind = 'credit' THEN e.amount ELSE -e.amount END", "e.undone_at IS NULL") + `,
        MAX(e.created_at) FILTER (WHERE e.kind = 'payment' AND e.undone_at IS NULL),
        MAX(e.created_at) FILTER (WHERE e.undone_at IS NULL),
        MIN(e.created_at) FILTER (WHERE e.kind = 'credit' AND e.undone_at IS NULL),
@@ -340,6 +350,9 @@ func (s *Store) CreateCustomer(ctx context.Context, shopID int64, name string, a
 
 // AddEntry writes a credit or payment. memberID is who said it, nil when nobody is known.
 func (s *Store) AddEntry(ctx context.Context, shopID, customerID int64, kind string, amount int64, items, transcript string, audioID *int64, source string, memberID *int64) (int64, error) {
+	if !limits.AmountOK(amount) {
+		return 0, ErrOutOfRange
+	}
 	var id int64
 	err := s.shop(shopID).row(ctx, `
 INSERT INTO entries (shop_id, customer_id, kind, amount, items, transcript, audio_id, source, member_id)
@@ -401,6 +414,9 @@ ORDER BY (p.stock <= p.reorder_level) DESC, p.name`, []any{shopID}, func(r pgx.C
 }
 
 func (s *Store) CreateOrder(ctx context.Context, shopID, distributorID int64, productID *int64, qty int, unit, message string) (int64, error) {
+	if !limits.QtyOK(qty) {
+		return 0, ErrOutOfRange
+	}
 	var id int64
 	err := s.shop(shopID).row(ctx, `
 INSERT INTO orders (shop_id, distributor_id, product_id, qty, unit, message)
@@ -479,6 +495,9 @@ WHERE id = $2 AND shop_id = $1`, shopID, id, status))
 }
 
 func (s *Store) CreateReminder(ctx context.Context, shopID, customerID, amount int64, message, status string) (int64, error) {
+	if amount < 1 || amount > limits.Total {
+		return 0, ErrOutOfRange
+	}
 	var id int64
 	err := s.shop(shopID).row(ctx, `
 INSERT INTO reminders (shop_id, customer_id, amount, message, status, sent_at)
@@ -519,17 +538,19 @@ FROM actions a`+fmt.Sprintf(writerJoin, "a")+` WHERE a.shop_id = $1 ORDER BY a.i
 	})
 }
 
-// MoveStock adds delta to a product's stock (never below zero) and records the move so it can be undone.
+// MoveStock adds delta to a product's stock (never below zero or above limits.Stock) and records
+// the move so it can be undone.
 func (s *Store) MoveStock(ctx context.Context, shopID, productID int64, delta int, transcript string) (moveID int64, stock int, err error) {
+	if !limits.QtyOK(delta) && !limits.QtyOK(-delta) {
+		return 0, 0, ErrOutOfRange
+	}
 	err = s.inShop(ctx, shopID, func(tx pgx.Tx) error {
 		var before int
 		if err := tx.QueryRow(ctx, `SELECT stock FROM products WHERE id = $1 AND shop_id = $2 FOR UPDATE`, productID, shopID).Scan(&before); err != nil {
 			return found(err)
 		}
-		stock = before + delta
-		if stock < 0 {
-			stock, delta = 0, -before
-		}
+		stock = min(max(before+delta, 0), max(before, limits.Stock))
+		delta = stock - before
 		if _, err := tx.Exec(ctx, `UPDATE products SET stock = $2 WHERE id = $1 AND shop_id = $3`, productID, stock, shopID); err != nil {
 			return err
 		}
@@ -612,9 +633,9 @@ const OverdueAfter = 14 * 24 * time.Hour
 func (s *Store) Summary(ctx context.Context, shopID int64, since time.Time) (*DaySummary, error) {
 	var d DaySummary
 	err := s.shop(shopID).row(ctx, `
-SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'credit'), 0)::BIGINT,
+SELECT `+sum("amount", "kind = 'credit'")+`,
        COUNT(*) FILTER (WHERE kind = 'credit'),
-       COALESCE(SUM(amount) FILTER (WHERE kind = 'payment'), 0)::BIGINT,
+       `+sum("amount", "kind = 'payment'")+`,
        COUNT(*) FILTER (WHERE kind = 'payment')
 FROM entries WHERE shop_id = $1 AND undone_at IS NULL AND created_at >= $2`, shopID, since).
 		Scan(&d.CreditGiven, &d.CreditCount, &d.PaymentsReceived, &d.PaymentCount)
@@ -629,7 +650,7 @@ FROM entries WHERE shop_id = $1 AND undone_at IS NULL AND created_at >= $2`, sho
 		if c.Balance <= 0 {
 			continue
 		}
-		d.Outstanding += c.Balance
+		d.Outstanding = limits.Add(d.Outstanding, c.Balance)
 		d.CustomersOwing++
 		if c.Overdue {
 			d.Overdue = append(d.Overdue, c)
