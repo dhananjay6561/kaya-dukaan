@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -571,10 +573,51 @@ func TestSentIDsAreForgottenAfterAWhile(t *testing.T) {
 	}
 }
 
-func TestAFailedFirstConnectionKeepsRetrying(t *testing.T) {
-	s := newRealSession(&store.Device{ID: &types.JID{User: "919800000001", Device: 3, Server: types.DefaultUserServer}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if !s.InitialAutoReconnect || !s.EnableAutoReconnect {
-		t.Fatal("a device that starts while the network is down would stay in connecting until someone repairs it")
+type logLines struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logLines) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func noServer(t *testing.T) *whatsmeow.MessengerConfig {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return &whatsmeow.MessengerConfig{WebsocketURL: "ws://" + addr + "/ws"}
+}
+
+func TestALinkedDeviceKeepsRetryingAFailedFirstConnectionAndSaysSo(t *testing.T) {
+	var logs logLines
+	s := newRealSession(&store.Device{ID: &types.JID{User: "919800000001", Device: 3, Server: types.DefaultUserServer}}, slog.New(slog.NewTextHandler(&logs, nil)))
+	s.MessengerConfig = noServer(t)
+	defer s.Disconnect()
+	if err := s.ConnectContext(context.Background()); err != nil {
+		t.Fatalf("a linked device's first connection gave up: %v", err)
+	}
+	waitFor(t, "a logged retry", func() bool { return strings.Contains(logs.String(), "whatsapp reconnect failed") })
+}
+
+func TestAnUnlinkedDeviceGetsItsConnectionError(t *testing.T) {
+	s := newRealSession(&store.Device{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.MessengerConfig = noServer(t)
+	defer s.Disconnect()
+	if err := s.ConnectContext(context.Background()); err == nil {
+		t.Fatal("an unlinked device swallowed its connection error, and whatsmeow never retries it")
 	}
 }
 
