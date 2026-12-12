@@ -438,11 +438,12 @@ type QueuedReminder struct {
 	Message string
 }
 
-// QueuedReminders lists reminders waiting to go out, leaving out the shops in skip.
+// QueuedReminders lists reminders waiting to go out, leaving out the shops in skip and customers
+// who turned reminders off.
 func (s *Store) QueuedReminders(ctx context.Context, limit int, skip []int64) ([]QueuedReminder, error) {
 	return query(ctx, s.system(), `
 SELECT r.id, r.shop_id, c.phone, r.message FROM reminders r JOIN customers c ON c.id = r.customer_id AND c.shop_id = r.shop_id
-WHERE r.status = 'approved' AND COALESCE(c.phone, '') <> '' AND r.shop_id <> ALL(COALESCE($2::bigint[], '{}')) ORDER BY r.id LIMIT $1`, []any{limit, skip}, func(r pgx.CollectableRow) (QueuedReminder, error) {
+WHERE r.status = 'approved' AND COALESCE(c.phone, '') <> '' AND c.reminders_off_at IS NULL AND r.shop_id <> ALL(COALESCE($2::bigint[], '{}')) ORDER BY r.id LIMIT $1`, []any{limit, skip}, func(r pgx.CollectableRow) (QueuedReminder, error) {
 		var q QueuedReminder
 		err := r.Scan(&q.ID, &q.ShopID, &q.Phone, &q.Message)
 		return q, err
