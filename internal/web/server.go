@@ -229,6 +229,23 @@ func fail(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]string{"error": code, "message": msg})
 }
 
+// maxJSON is the most any JSON body may carry; a spoken line is a few hundred characters.
+const maxJSON = 16 << 10
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSON)).Decode(v)
+}
+
+// tooLarge answers 413 when err says the body went over its limit, and reports whether it did.
+func tooLarge(w http.ResponseWriter, err error) bool {
+	var big *http.MaxBytesError
+	if !errors.As(err, &big) {
+		return false
+	}
+	fail(w, http.StatusRequestEntityTooLarge, "too_large", "request is too large")
+	return true
+}
+
 func (s *Server) shopID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -528,8 +545,10 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 			Confidence float64 `json:"confidence"`
 			Source     string  `json:"source"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		if err := decodeJSON(w, r, &body); err != nil {
+			if !tooLarge(w, err) {
+				fail(w, http.StatusBadRequest, "bad_json", err.Error())
+			}
 			return
 		}
 		text, lang, source = body.Text, body.Lang, body.Source
@@ -623,14 +642,15 @@ func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tts(w http.ResponseWriter, r *http.Request) {
-	if s.TTS == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
 	var body struct {
 		Text string `json:"text"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+	if err := decodeJSON(w, r, &body); tooLarge(w, err) {
+		return
+	} else if s.TTS == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	} else if err != nil || strings.TrimSpace(body.Text) == "" {
 		fail(w, http.StatusBadRequest, "bad_json", "text required")
 		return
 	}
@@ -815,7 +835,11 @@ func (s *Server) pairCode(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Phone string `json:"phone"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(wa.NormalizePhone(body.Phone)) < 10 {
+	err := decodeJSON(w, r, &body)
+	if tooLarge(w, err) {
+		return
+	}
+	if err != nil || len(wa.NormalizePhone(body.Phone)) < 10 {
 		fail(w, http.StatusBadRequest, "bad_phone", "phone with country code required, like 919812345678")
 		return
 	}
@@ -842,8 +866,10 @@ func (s *Server) setLang(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Lang string `json:"lang"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+	if err := decodeJSON(w, r, &body); err != nil {
+		if !tooLarge(w, err) {
+			fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		}
 		return
 	}
 	lang := strings.ToLower(body.Lang)
