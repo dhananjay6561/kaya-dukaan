@@ -600,8 +600,12 @@ function showTab(tab) {
 
 const tabFor = { stock: "stock", entry: "khata", balance: "khata", undo: "ledger", order_confirm: "stock", order_placed: "stock", stock: "stock", reminders: "khata", summary: "khata", dues: "khata" };
 
-async function handleResult(res) {
+async function handleResult(res, shopId) {
   const r = res.reply;
+  if (shopId !== S.shopId) {
+    if (r) speak(r.speak, r.lang);
+    return;
+  }
   S.flashEntry = S.flashCustomer = null;
   if (r && r.card) {
     if (r.card.type === "entry") {
@@ -643,13 +647,14 @@ async function sendText(text, source = "typed") {
   closePops();
   setBusy(true);
   pending(text);
+  const shopId = S.shopId;
   try {
-    const res = await api(`/api/shops/${S.shopId}/say`, {
+    const res = await api(`/api/shops/${shopId}/say`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, lang: S.lang, source }),
     });
-    await handleResult(res);
+    await handleResult(res, shopId);
   } catch (e) {
     toast(e.message);
     document.querySelectorAll(".msg.pend").forEach((n) => n.remove());
@@ -661,20 +666,21 @@ async function sendText(text, source = "typed") {
 async function sendVoice(blob, text, confidence) {
   setBusy(true);
   pending(text || "…");
+  const shopId = S.shopId;
   try {
     const fd = new FormData();
     fd.append("audio", blob, "note" + (blob.type.includes("mp4") ? ".m4a" : blob.type.includes("ogg") ? ".ogg" : ".webm"));
     fd.append("lang", S.lang);
     let res;
     if (S.cfg.keys.groq) {
-      res = await api(`/api/shops/${S.shopId}/voice`, { method: "POST", body: fd });
+      res = await api(`/api/shops/${shopId}/voice`, { method: "POST", body: fd });
     } else {
       fd.append("text", text || "");
       fd.append("confidence", String(confidence ?? ""));
       fd.append("source", "web");
-      res = await api(`/api/shops/${S.shopId}/say`, { method: "POST", body: fd });
+      res = await api(`/api/shops/${shopId}/say`, { method: "POST", body: fd });
     }
-    await handleResult(res);
+    await handleResult(res, shopId);
   } catch (e) {
     toast(e.message);
     document.querySelectorAll(".msg.pend").forEach((n) => n.remove());
