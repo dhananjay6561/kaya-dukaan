@@ -183,14 +183,25 @@ async function loadState(first) {
 
 let es = null;
 let opened = 0;
+let backoff = 1000;
+let retryTimer = null;
 
+// The browser retries a dropped stream by itself, but an HTTP error (a proxy's 502 during a
+// deploy) closes it for good, so that case is retried here.
 function listen() {
   if (es) es.close();
-  es = new EventSource("/api/events");
+  clearTimeout(retryTimer);
+  const src = (es = new EventSource("/api/events"));
+  src.onerror = () => {
+    if (src !== es || src.readyState !== EventSource.CLOSED) return;
+    retryTimer = setTimeout(listen, backoff);
+    backoff = Math.min(backoff * 2, 30000);
+  };
   es.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "hello") {
+      backoff = 1000;
       // Every (re)connection resyncs, so nothing that happened while we were away is missed.
       if (opened++ > 0) resync();
       return;
