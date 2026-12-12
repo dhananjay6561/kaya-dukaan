@@ -131,7 +131,7 @@ async function boot() {
   $("#shopSelect").value = String(S.shopId);
   await loadState(true);
   if (needsLink() && S.cfg.login !== "required") showTab("whatsapp");
-  listen();
+  live();
   bindMic();
   bindUI();
   await Promise.race([document.fonts ? document.fonts.ready : null, new Promise((r) => setTimeout(r, 1500))]);
@@ -249,25 +249,72 @@ function listen() {
   es.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.type === "hello") {
-      // Every (re)connection resyncs, so nothing that happened while we were away is missed,
-      // including when the very first connection had to be retried.
-      if (opened++ > 0 || streamBroke) resync();
-      streamBroke = false;
-      backoff = 1000;
+    onEvent(m);
+    if (shared) shared.postMessage({ event: m });
+  };
+}
+
+// Over plain http a browser opens at most six connections to a host, so its tabs share one stream:
+// the tab holding the lock passes events on. Without locks, a hidden tab lets go of its stream.
+let shared = null;
+function live() {
+  if (!navigator.locks || !window.BroadcastChannel) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        if (es) es.close();
+        es = null;
+        clearTimeout(retryTimer);
+      } else if (!es) listen();
+    });
+    if (document.visibilityState !== "hidden") listen();
+    return;
+  }
+  const me = Math.random().toString(36).slice(2);
+  const channel = new BroadcastChannel("kd.events");
+  let leading = false;
+  channel.onmessage = ({ data }) => {
+    if (leading) {
+      if (data.join && es && es.readyState === EventSource.OPEN && opened > 0) channel.postMessage({ live: data.join });
       return;
     }
-    if (m.type === "shop") {
-      if (m.shop_id === S.shopId) scheduleLoad();
-      else if (!S.shops.some((s) => s.id === m.shop_id)) {
-        loadShops().then(() => {
-          if (!S.shops.some((s) => s.id === S.shopId)) return resync();
-          $("#shopSelect").value = String(S.shopId);
-        }, () => {});
-      }
-    }
-    if (m.type === "whatsapp") onWhatsApp(m.status);
+    if (data.live === me && !opened) opened = 1;
+    if (data.event) onEvent(data.event);
   };
+  const lead = () => {
+    leading = true;
+    shared = channel;
+    listen();
+    return new Promise(() => {});
+  };
+  navigator.locks.request("kd.events", { ifAvailable: true }, (lock) => {
+    if (lock) return lead();
+    channel.postMessage({ join: me });
+    navigator.locks.request("kd.events", () => {
+      streamBroke = true;
+      return lead();
+    });
+  });
+}
+
+function onEvent(m) {
+  if (m.type === "hello") {
+    // Every (re)connection resyncs, so nothing that happened while we were away is missed,
+    // including when the very first connection had to be retried.
+    if (opened++ > 0 || streamBroke) resync();
+    streamBroke = false;
+    backoff = 1000;
+    return;
+  }
+  if (m.type === "shop") {
+    if (m.shop_id === S.shopId) scheduleLoad();
+    else if (!S.shops.some((s) => s.id === m.shop_id)) {
+      loadShops().then(() => {
+        if (!S.shops.some((s) => s.id === S.shopId)) return resync();
+        $("#shopSelect").value = String(S.shopId);
+      }, () => {});
+    }
+  }
+  if (m.type === "whatsapp") onWhatsApp(m.status);
 }
 
 function onWhatsApp(status) {
