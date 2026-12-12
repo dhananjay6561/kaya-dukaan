@@ -228,15 +228,19 @@ func (s *Server) adminAuthed(r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	cutoff, ok := s.sessionsCutoff(r.Context())
-	return ok && issued > cutoff
-}
-
-// sessionsCutoff is the last logout's time, which sessions must be issued after. It is read from the
-// audit log once, then kept in memory.
-func (s *Server) sessionsCutoff(ctx context.Context) (int64, bool) {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
+	cutoff, ok := s.cutoffLocked(r.Context())
+	if !ok || issued <= cutoff {
+		return false
+	}
+	s.maxIssued = max(s.maxIssued, issued)
+	return true
+}
+
+// cutoffLocked is the last logout's time, which sessions must be issued after. It is read from the
+// audit log once, then kept in memory. The caller holds authMu.
+func (s *Server) cutoffLocked(ctx context.Context) (int64, bool) {
 	if !s.cutoffLoaded && s.Store != nil {
 		before, err := s.Store.AdminSessionsBefore(ctx)
 		if err != nil {
@@ -297,15 +301,18 @@ func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logins.done(key)
-	// A session is stamped after the last logout even when this clock is a little behind the one
-	// that logged out, or the logout was this millisecond; otherwise it would be dead on arrival.
-	cutoff, ok := s.sessionsCutoff(r.Context())
+	s.authMu.Lock()
+	cutoff, ok := s.cutoffLocked(r.Context())
+	issued, fresh := sessionStamp(now.UnixMilli(), cutoff)
+	if ok && fresh {
+		s.maxIssued = max(s.maxIssued, issued)
+	}
+	s.authMu.Unlock()
 	if !ok {
 		fail(w, http.StatusInternalServerError, "db", "could not read the last logout")
 		return
 	}
-	issued := max(now.UnixMilli(), cutoff+1)
-	if issued-now.UnixMilli() >= adminSession.Milliseconds() {
+	if !fresh {
 		fail(w, http.StatusServiceUnavailable, "clock_behind", "this server's clock is behind the last logout; fix the clock, then log in")
 		return
 	}
@@ -313,12 +320,20 @@ func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "audited": s.audit(r, "login", nil, nil)})
 }
 
+// sessionStamp is when a login at now is stamped: after the last logout even when this clock is a
+// little behind the one that logged out, or the logout was this millisecond. A stamp a whole session
+// ahead is refused, so no session outlives its 12 hours by more than that.
+func sessionStamp(now, cutoff int64) (int64, bool) {
+	issued := max(now, cutoff+1)
+	return issued, issued-now < adminSession.Milliseconds()
+}
+
 // adminLogout ends every admin session, including other browsers, and closes their streams. The
 // sessions end in memory either way; when the audit line that keeps this across restarts cannot be
 // written, the answer is an error saying so.
 func (s *Server) adminLogout(w http.ResponseWriter, r *http.Request) {
 	s.authMu.Lock()
-	before := max(time.Now().UnixMilli(), s.sessionsBefore+1)
+	before := max(time.Now().UnixMilli(), s.sessionsBefore+1, s.maxIssued)
 	s.sessionsBefore = before
 	s.authMu.Unlock()
 	s.dropAll(&s.adminSubs)

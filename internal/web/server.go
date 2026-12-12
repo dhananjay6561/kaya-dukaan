@@ -62,6 +62,7 @@ type Server struct {
 	authMu         sync.Mutex
 	sessionsBefore int64
 	cutoffLoaded   bool
+	maxIssued      int64
 }
 
 // WhatsApp is the linked WhatsApp device as the server and the daily summary use it.
