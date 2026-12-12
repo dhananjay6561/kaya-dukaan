@@ -2,6 +2,7 @@ package voice
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -35,6 +36,21 @@ func TestDefaultsAreSoft(t *testing.T) {
 	}
 	if !o.Warm {
 		t.Fatal("the soft EQ should be on by default")
+	}
+}
+
+func TestALineRenderedTwiceAtOnceIsCachedOnce(t *testing.T) {
+	tts := NewElevenLabs("k", "v", DefaultOptions())
+	tts.keep("likh diya", []byte("first"))
+	tts.keep("likh diya", []byte("second"))
+	for i := 0; i < cachedLines-1; i++ {
+		tts.keep(fmt.Sprint("line ", i), []byte("x"))
+	}
+	if _, ok := tts.cache["likh diya"]; !ok {
+		t.Fatal("a line among the last 300 was evicted early")
+	}
+	if len(tts.order) != len(tts.cache) {
+		t.Fatalf("%d lines listed for %d cached", len(tts.order), len(tts.cache))
 	}
 }
 
