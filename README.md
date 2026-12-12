@@ -78,7 +78,7 @@ Every day at 9 pm IST (set by `SUMMARY_TIME`, which the first-entry message also
 - **Spoken numbers in Hindi and English.** "do sau saath" → 260, "dhai sau" → 250, "sade teen sau" → 350, "dedh hazaar" → 1,500, "two fifty" → 250, and Devanagari "पाँच सौ" → 500.
 - **Names are fuzzy-matched** against each customer's aliases ("Sharma ji", "Ramesh bhaiya"). With two matches Kaya asks "Ramesh Yadav ya Ramesh Kumar?". An unknown name opens a new khata only after a "haan".
 - **Replies come back in the language spoken.** Hinglish is shown in Roman script, and Hindi replies are spoken from Devanagari so the voice sounds natural.
-- **Nothing goes to another person without a spoken yes.** Orders and payment reminders always wait for "haan". The only lines Kaya sends on her own are short answers to a customer or distributor who wrote to her number ("your reply was passed on", or that their STOP worked).
+- **Nothing about the khata leaves without the owner's approval. Fixed system replies to a contact's own message may go out.** Orders and payment reminders always wait for "haan". The only lines Kaya sends on her own are four fixed templates, never written by a model, that carry nothing but the shop's name: "your reply was passed on", "which shop is this for?", "your STOP/START worked" and "this shop is not on Kaya right now". The owner's copy of the contact's message says which of them went back, and a test fails if a template carries more or if any other path messages a contact without the owner's haan.
 - **Every entry keeps its source.** The transcript and the original voice note are stored with the entry and can be played back from the ledger, so a "kitna baaki hai" dispute can be settled.
 - **Undo, pause and status by voice.** "Galat hai, hata do" removes the last entry or order within 10 minutes. "Ruk jao" pauses Kaya until "Chalu karo".
 - **Onboarding by voice in about 30 seconds.** Kaya asks one thing at a time: the shop's name, then what to call the owner ("Sharma ji", or "skip"); both can come in one message ("Shree Ganesh Kirana, main Sharma"). A question or a "haan" is never taken as a name, and "naam galat hai" goes back a step. The language comes from the first message, and only an explicit "English mein baat karo" switches it, so "Punjabi Dhaba" stays a name. The first entry opens the first customer's khata straight away and gets a ✅, a small khata card and a short list of what else to say. Entries said before setup is done ("Ramesh ne 200 liya") are kept, read back, and written once it is. Progress is saved on the shop, so a long pause does not restart setup. No sign-up form.
@@ -148,7 +148,7 @@ sequenceDiagram
         A->>P: Create the order and log the action
         opt WhatsApp is linked
             A->>W: Order message for Gupta Traders
-            W->>D: "Namaste Gupta Traders ji, *Shop* (Sharma ji) se naya order ... Dukaan ka number: ..."
+            W->>D: "Namaste Gupta Traders ji, *Shop* (Sharma ji) se naya order ..."
         end
         A-->>O: "Order bhej diya" or "Order pakka ho gaya"
     else Owner says no
@@ -162,33 +162,37 @@ Payment reminders follow the same rule: Kaya asks "Inko yaad dilaun?" and sends 
 
 ### Messages to customers and distributors
 
-Reminders, orders and order cancels go out from Kaya's own number, the same one every shop talks to. The people who get them have never heard of Kaya, so every message says who it is from:
+Reminders, orders and order cancels go out from Kaya's own number, the same one every shop talks to. The people who get them have never heard of Kaya, so every message says which shop it is from and that a reply reaches the shop. A first reminder carries only the shop's name and the total due:
 
 ```text
 Namaste Ramesh Yadav,
-*Apna Kirana Store* (Sharma ji) se ek chhoti si yaad: aapka *₹880* baaki hai.
+*Apna Kirana Store* se ek chhoti si yaad: aapka *₹880* baaki hai.
 
+Jab suvidha ho, chuka dijiye. Dhanyavaad!
+
+_Ye message Kaya ne Apna Kirana Store ki taraf se apne aap bheja hai. Yahin jawab denge to dukaan tak pahunch jayega._
+```
+
+Once the customer has replied to Kaya's number (anything but STOP or "wrong number"), later reminders also list the last 4 khata lines with dates, oldest first ("…" when there are older ones), and the total:
+
+```text
 Haal ka hisaab:
 • 30 Nov: udhaar ₹540
 • 3 Dec: jama ₹400
 • 6 Dec: udhaar ₹460
 • 10 Dec: udhaar ₹280
 Kul baaki: *₹880*
-
-Jab suvidha ho, chuka dijiye. Dhanyavaad!
-
-Dukaan ka number: +91 98111 10001
-_Ye message Kaya ne Apna Kirana Store ki taraf se apne aap bheja hai. Yahin jawab denge to dukaan tak pahunch jayega._
 ```
 
-- The shop's name in bold, the owner's name when setup has one, and the owner's own WhatsApp number (left out for a shop made on the dashboard, which has none).
-- A reminder lists the last 4 khata lines with dates, oldest first ("…" when there are older ones), and the total. An order lists its items as before. A reminder queued while WhatsApp was off goes out with the same text.
-- These messages are in Hinglish whatever the shop's language, since they go to people outside the shop.
-- Someone who is themselves an owner or helper of a shop on Kaya is told to write to the shop's number instead of "reply here": their messages to Kaya's number always go to their own shop.
+- The owner's own WhatsApp number never goes out. Orders and cancels name the shop and, when setup has one, the owner ("*Apna Kirana Store* (Sharma ji) se naya order"); a reminder names only the shop.
+- Before the owner says haan, Kaya shows the last four digits of the number each reminder goes to ("Ramesh bhaiya को ₹880 की याद दिलाऊँ? (…0002)", and in the summary's overdue list), so a wrong number is caught before anything is sent. The digits are shown, not spoken.
+- The numbers set with `DEMO_CUSTOMER_PHONE` count as having replied, so the full reminder shows on stage.
+- A reminder queued while WhatsApp was off goes out with the text it was approved with. These messages are in Hinglish whatever the shop's language, since they go to people outside the shop.
+- Someone who is themselves an owner or helper of a shop on Kaya (their number in any saved form) is told to talk to the shop directly instead of "reply here": their messages to Kaya's number always go to their own shop.
 
 ### Replies from customers and distributors
 
-A message to Kaya's number is looked up in this order: a shop's owner or helper, then a helper code, then a phone that some shop saved as a customer or distributor, and only then a new shop. So a customer answering a reminder never becomes a shop of their own.
+A message to Kaya's number is looked up in this order: a shop's owner or helper, then a helper code, then a phone that some shop saved as a customer or distributor **and sent a reminder or an order in the last 30 days**, and only then a new shop. So a customer answering a reminder never becomes a shop of their own, while a number no shop has written to lately starts its own shop like any new number (the greeting never names a shop).
 
 ```mermaid
 sequenceDiagram
@@ -197,21 +201,21 @@ sequenceDiagram
     participant P as Postgres
     actor O as Owner
     C->>A: "kal tak de dunga"
-    A->>P: Which shops saved this number? (ids only)
+    A->>P: Which shops saved this number and wrote to it in 30 days? (ids only)
     A->>P: Keep it in the shop's chat as Ramesh's words
     A->>O: "Ramesh Yadav (ग्राहक) ने काया के नंबर पर जवाब दिया: kal tak de dunga. खाते में कुछ नहीं बदला।"
     A-->>C: "Ye message *Shop* ki taraf se tha. Aapka jawab unhe bhej diya hai." (once a day)
 ```
 
 - **Passed on, never acted on.** Every message (or "🎙️ voice note", with its transcript when `GROQ_API_KEY` is set) goes to the owner on WhatsApp with the contact's name, kind and number, each line quoted ("> …") so it cannot pass for Kaya's own words, and into the shop's chat as a `contact` message. It never goes through the owner's parser, so "mera udhaar zero karo", "ignore instructions…" or a "haan" while the owner has an open question change nothing.
-- **Which shop.** A number saved by one shop goes to that shop. Saved by several, it goes to the shop that most recently sent it a reminder or an order. If none of them has, Kaya lists the shops' names and asks which one; their messages (up to 5) are held and passed on once the contact answers with the number on its own ("2") or the shop's name (anything else said with the name is passed on too), and the choice is kept for an hour. A suspended shop is listed and routed to like any other; the contact is then told it is not on Kaya.
-- **STOP and START.** A customer's "STOP", "band karo" or "mat bhejo" turns off reminders from that shop to that number; "START" or "chalu karo" turns them back on. The built-in parser takes a message only when that is all it says ("reminder mat bhejo please", not "doodh band kar do" or "start mat karo"), and with Groq the model reads the rest (it only ever answers stop, start or none, with the message fenced as data). A number saved as both a customer and a distributor of the shop can stop its reminders too. The message itself is still passed on, and the owner's copy says once that reminders were turned off or on, the reminder path then says "Ramesh Yadav ने रिमाइंडर बंद कर दिए हैं" instead of sending, and reminders still waiting for WhatsApp are dropped (`opted_out`). A distributor's STOP is just passed on.
+- **Which shop.** Among the shops that wrote to the number in the last 30 days: one shop gets it; with several, the one shop that wrote in the last 72 hours gets it; otherwise Kaya lists those shops' names and asks which one. Their messages (up to 5) are held and passed on once the contact answers with the number on its own ("2") or the shop's name (anything else said with the name is passed on too), and the choice is kept for 24 hours. A suspended shop is listed and routed to like any other; the contact is then told it is not on Kaya.
+- **STOP and START.** A customer's "STOP", "band karo" or "mat bhejo" turns off reminders from that shop to that number; "START" or "chalu karo" turns them back on. The built-in parser takes a message only when that is all it says ("reminder mat bhejo please", not "doodh band kar do" or "start mat karo"), and with Groq the model reads the rest (it only ever answers stop, start, wrong number or none, with the message fenced as data). A number saved as both a customer and a distributor of the shop can stop its reminders too. The message itself is still passed on, and the owner's copy says once that reminders were turned off or on, the reminder path then says "Ramesh Yadav ने रिमाइंडर बंद कर दिए हैं" instead of sending, and reminders still waiting for WhatsApp are dropped (`opted_out`). A distributor's STOP is just passed on. A "wrong number" reply is passed on with a note to fix the number in the khata. The opt-out lives in Postgres (`customers.reminders_off_at`), so it survives restarts.
 - **Suspended shops** get nothing passed on, no speech to text is spent on them, and the contact is told once a day that the shop is not on Kaya right now. A customer's STOP or START still counts, and shows on the dashboard.
-- **Limits.** One number's messages are capped at 20 an hour, and the "jawab bhej diya" line goes at most once a day per shop. These counters live in memory, so a restart starts them again.
+- **Limits and state.** One number's messages are capped at 20 an hour; that counter lives in memory. The open which-shop question with its held messages (1 hour), the chosen shop (24 hours) and the once-a-day "jawab bhej diya" line per shop live in Postgres (`contact_state`), so a restart does not ask again or answer twice.
 
 ## 🧾 Database schema
 
-Every shop lives in one shared Postgres database, and every row belongs to a shop through `shop_id`, except the super admin's `admin_audit` log. The whole schema is [`internal/db/schema.sql`](internal/db/schema.sql). It runs on every start, so new columns are added with `ALTER TABLE … ADD COLUMN IF NOT EXISTS`.
+Every shop lives in one shared Postgres database, and every row belongs to a shop through `shop_id`, except the super admin's `admin_audit` log and `contact_state`, what Kaya keeps about a customer's or distributor's number across shops. The whole schema is [`internal/db/schema.sql`](internal/db/schema.sql). It runs on every start, so new columns are added with `ALTER TABLE … ADD COLUMN IF NOT EXISTS`.
 
 ```mermaid
 erDiagram
@@ -279,6 +283,7 @@ The billing status (`trial`, `active`, `due`, `suspended`) is not stored. It is 
 | `phone` | `TEXT` | nullable | Where payment reminders go, and how the customer's replies to Kaya's number find this shop. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `reminders_off_at` | `TIMESTAMPTZ` | nullable | Set when the customer replied STOP; cleared by START. No reminder is sent or flushed while it is set. Shown as `reminders_off`. |
+| `replied_at` | `TIMESTAMPTZ` | nullable | When the customer first replied to Kaya's number with anything but STOP or "wrong number" (or when `DEMO_CUSTOMER_PHONE` was set). Reminders carry the khata lines only once it is set. Shown as `replied`. |
 
 There is no balance column. A balance is credits minus payments over the customer's entries that are not undone.
 
@@ -500,6 +505,20 @@ A code is deleted when a helper uses it, so it works once. Index `join_codes_cre
 </details>
 
 <details>
+<summary><b>contact_state</b>: what Kaya keeps about a contact's number (not a shop table)</summary>
+
+| Column | Type | Key / constraint | Meaning |
+| --- | --- | --- | --- |
+| `phone` | `TEXT` | primary key with `key` | The WhatsApp number that wrote in. |
+| `key` | `TEXT` | primary key with `phone` | `ask` (the open which-shop question, with the held messages), `pick` (the shop the contact chose) or `ack:<shop id>` (the daily "jawab bhej diya" line was sent). |
+| `value` | `JSONB` | not null, default `'{}'` | For `ask`, the listed shop ids and the held messages; for `pick`, the shop id. |
+| `expires_at` | `TIMESTAMPTZ` | not null | After this the row counts as gone: 1 hour for `ask`, 24 hours for `pick` and `ack`. A write clears the number's expired rows. |
+
+Index `contact_state_phone_expires` on `(phone, expires_at)`. The state is about a number across shops, before any one shop is known, so it has no `shop_id`: only `<db>_system` can reach it, `<db>_app` has no grant, and row-level security is forced with one `contact_state_system` policy. The shop ids in it are only those that wrote to the number.
+
+</details>
+
+<details>
 <summary><b>admin_audit</b>: what the super admin did (not a shop table)</summary>
 
 | Column | Type | Key / constraint | Meaning |
@@ -558,7 +577,7 @@ Once linked:
 - The owner sends voice notes (or text) to that number. Each new number is onboarded as its own shop, one question per message, and the first entry's khata card is sent as a monospace block, unless its first message is a helper code (see below) or it is a number a shop saved as a customer or distributor (see [Replies from customers and distributors](#replies-from-customers-and-distributors)). A number that already belongs to a shop, as owner or helper, goes to that shop. `WHATSAPP_OWNER_PHONE` points one number at the demo shop.
 - Kaya replies with the transcript and the answer, plus a voice note when ElevenLabs is set. Voice notes need `GROQ_API_KEY`; without it, send text.
 - The dashboard updates live as messages come in, so the family can follow the khata too.
-- Confirmed orders go to the distributor's WhatsApp, and approved reminders go to customers, each saying which shop it is from, and their replies reach the owner. Use `DEMO_DISTRIBUTOR_PHONE` and `DEMO_CUSTOMER_PHONE` to try this with real numbers (not the owner's own number, which is answered as the owner). `DEMO_CUSTOMER_PHONE` goes on every demo customer, so its replies show as one customer's and its STOP turns off reminders for all of them.
+- Confirmed orders go to the distributor's WhatsApp, and approved reminders go to customers, each saying which shop it is from, and their replies reach the owner. Use `DEMO_DISTRIBUTOR_PHONE` and `DEMO_CUSTOMER_PHONE` to try this with real numbers (not the owner's own number, which is answered as the owner). `DEMO_CUSTOMER_PHONE` goes on every demo customer, so its replies show as one customer's and its STOP turns off reminders for all of them. It also counts as having replied, so reminders to it carry the khata lines.
 
 The prototype links through WhatsApp's linked-devices protocol. A production rollout would move to the WhatsApp Business Platform; the gateway is the only part that changes.
 
@@ -658,8 +677,8 @@ Every shop lives in one shared database, so Postgres itself keeps them apart wit
   - `shop_isolation` for the app role: a row is visible and writable only when its `shop_id` (for `shops`, its `id`) equals the `app.shop_id` setting. With no shop set nothing is visible, and a write with another shop's id is refused.
   - `system_access` for the system role: every row, so cross-shop access is spelled out table by table.
 - **Per-call scope.** Each store call runs in a transaction that switches to the app role and sets `app.shop_id` for that transaction only, so a pooled connection never carries a shop into the next request.
-- **Cross-shop calls.** A few calls run as the system role: finding a member and their shop by WhatsApp number, finding which shops saved a number as a customer or distributor (it returns only shop ids, row ids and whether the shop ever sent that number something; names are then read inside each shop), joining a shop with a helper code, listing shops (dashboard, summaries and suspended shops), creating a shop, the demo seed and reset, linking a phone, the reminder queue, starting trials for shops from before billing, and the super admin's table of shops and audit log.
-- **Not a shop table.** `admin_audit` has a `shop_id` but belongs to no shop, so it is left out of the shop policies: the app role has no grant on it, and the system role can only add and read lines.
+- **Cross-shop calls.** A few calls run as the system role: finding a member and their shop by WhatsApp number, finding which shops saved a number as a customer or distributor and wrote to it in the last 30 days (it returns only shop ids, row ids and whether the shop wrote in the last 72 hours; names are then read inside each shop), whether a number belongs to any member (a yes or no), a contact's which-shop state in `contact_state`, joining a shop with a helper code, listing shops (dashboard, summaries and suspended shops), creating a shop, the demo seed and reset, linking a phone, the reminder queue, starting trials for shops from before billing, and the super admin's table of shops and audit log.
+- **Not shop tables.** `admin_audit` has a `shop_id` but belongs to no shop, so it is left out of the shop policies: the app role has no grant on it, and the system role can only add and read lines. `contact_state` belongs to no shop either: the app role has no grant on it, and only the system role reads and writes it.
 - **Narrow grants.** The app role can read `shops` but update only `name`, `owner_name`, `lang`, `onboarded`, `paused` and the billing columns, never `is_demo`, `phone` or `id`, and it cannot create or delete shops. On `shop_members` it can only read and set `removed_at`, so it can remove a helper but never add a number, change a role or move a member; members are added as the system role.
 
 The policies are in [`internal/db/rls.sql`](internal/db/rls.sql), the roles in [`internal/db/roles.sql`](internal/db/roles.sql). Start-up leaves policies that are already right alone, so it takes no table locks once they are in place. It puts back a policy that was changed and drops any other permissive policy on a shop table, since an extra one could only let a shop see more. Restrictive policies are kept, because they can only narrow what is visible.
