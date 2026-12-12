@@ -71,7 +71,7 @@ func (s *summaries) run(ctx context.Context, now time.Time) {
 	for range min(summaryWorkers, len(shops)) {
 		wg.Go(func() {
 			for shop := range jobs {
-				s.send(ctx, shop, day)
+				s.sendSummary(ctx, shop, day)
 			}
 		})
 	}
@@ -85,7 +85,7 @@ func (s *summaries) run(ctx context.Context, now time.Time) {
 	wg.Wait()
 }
 
-func (s *summaries) send(ctx context.Context, shop store.Shop, day string) {
+func (s *summaries) sendSummary(ctx context.Context, shop store.Shop, day string) {
 	claimed, err := s.st.ClaimSummary(ctx, shop.ID, day)
 	if err != nil {
 		s.log.Warn("daily summary", "shop", shop.ID, "err", err)
