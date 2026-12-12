@@ -52,16 +52,18 @@ function toast(msg, ms = 3800) {
   toast.t = setTimeout(() => (t.hidden = true), ms);
 }
 
+// Older browsers (iOS before 14) have no Intl.RelativeTimeFormat, so those get plain lines from T.
+const relFmt = {};
 function ago(ts) {
   const d = (Date.now() - new Date(ts).getTime()) / 1000;
-  if (d < 60) return "just now";
-  if (d < 3600) return Math.floor(d / 60) + " min ago";
-  if (d < 86400) return Math.floor(d / 3600) + " h ago";
-  const days = Math.floor(d / 86400);
-  return days === 1 ? "yesterday" : days + " days ago";
+  if (d < 60) return t("justNow");
+  const [n, unit] = d < 3600 ? [Math.floor(d / 60), "minute"] : d < 86400 ? [Math.floor(d / 3600), "hour"] : [Math.floor(d / 86400), "day"];
+  if (!window.Intl || !Intl.RelativeTimeFormat) return unit === "day" && n === 1 ? t("yesterday") : t({ minute: "minAgo", hour: "hoursAgo", day: "daysAgo" }[unit], n);
+  if (!relFmt[S.lang]) relFmt[S.lang] = new Intl.RelativeTimeFormat(S.lang, { numeric: "auto" });
+  return relFmt[S.lang].format(-n, unit);
 }
-const shortDate = (ts) => new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-const clock = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+const shortDate = (ts) => new Date(ts).toLocaleDateString(S.lang, { day: "numeric", month: "short" });
+const clock = (ts) => new Date(ts).toLocaleTimeString(S.lang, { hour: "numeric", minute: "2-digit" });
 
 /* ---------- interface language ---------- */
 
@@ -73,6 +75,28 @@ const T = {
     writing: "काया लिख रही है…", moment: "एक पल", listening: "सुन रही हूँ…", sub: "वैसे ही बोलिए जैसे काउंटर पर हेल्पर से बोलते हैं।",
     tabKhata: "खाता", tabLedger: "लेजर", tabStock: "स्टॉक", total: "कुल बाकी", owe: "लोगों पर बाकी", today: "आज उधार", paid: "आज जमा",
     entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।", logoutAsk: "लॉग आउट करें? दोबारा लॉगिन के लिए WhatsApp पर कोड भेजना होगा।",
+    more: "और", mSummary: "आज का हिसाब सुनिए", mNew: "नई दुकान (शुरू से सेट करके देखिए)", mReset: "डेमो दुकान पहले जैसी करें", mSignin: "WhatsApp से लॉगिन करें", mDevices: "लॉगिन वाले डिवाइस", mLogout: "लॉग आउट",
+    resetAsk: "डेमो दुकान का खाता पहले जैसा कर दें?", newShopMade: "नई दुकान बन गई। सेट करने के लिए “नमस्ते” बोलिए।",
+    devApp: "काया ऐप", devBrowser: "ब्राउज़र", devThis: "यही वाला", devHelper: "हेल्पर", devAppKind: "ऐप", devWeb: "वेबसाइट", lastUsed: "आखिरी बार {n}", devSignOut: "इसे लॉग आउट करें", devNone: "कोई डिवाइस लॉगिन नहीं है।", devEnded: "उस डिवाइस से लॉग आउट हो गया।", close: "बंद करें", justNow: "अभी",
+    minAgo: "{n} मिनट पहले", hoursAgo: "{n} घंटे पहले", yesterday: "कल", daysAgo: "{n} दिन पहले",
+    shop: "दुकान", demo: "डेमो", newShop: "नई दुकान", shopUnset: "नई दुकान (सेट नहीं हुई)", notSetUp: "अभी सेट नहीं हुई। शुरू करने के लिए “नमस्ते” बोलिए।", paused: "रुकी हुई है। फिर चलाने के लिए “चालू करो” बोलिए।",
+    fullVoice: "पूरी आवाज़", noKey: "बिना key के", waLinked: "WhatsApp जुड़ा है", waNotLinked: "WhatsApp नहीं जुड़ा", lSpeech: "सुनना", lUnderstand: "समझना", lVoice: "जवाब की आवाज़",
+    vBrowserSpeech: "ब्राउज़र से", vChecks: "Groq LLM + जाँच", vParser: "काया का अपना", vBrowserVoice: "ब्राउज़र की आवाज़", vOff: "बंद", vLinked: "जुड़ा है", vWaiting: "जोड़ने का इंतज़ार", vConnecting: "जुड़ रहा है",
+    keysAll: "सारी keys लगी हैं।", keysNone: "बिना keys के भी सब चलता है। Whisper, LLM और असली जैसी आवाज़ के लिए .env में GROQ_API_KEY और ELEVENLABS_API_KEY डालिए।",
+    waLink: "WhatsApp जोड़िए", waLinkWhy: "ताकि दुकानदार बस वॉइस नोट भेजें", showQR: "QR दिखाइए →",
+    talk: "काया से बात करें", langs: "बोलने की भाषा", typeInstead: "लिखकर भेजिए", send: "भेजें", typeHint: "रमेश भैया ने 260 उधार लिया", speaking: "बोल रहे हैं…", letGo: "बोलिए… छोड़ते ही भेज दूँगी।",
+    loadFail: "खाता नहीं खुल पाया: ", waLinkedToast: "WhatsApp जुड़ गया। इस नंबर पर वॉइस नोट भेजिए: +", noSR: "इस ब्राउज़र में आवाज़ पहचानने की सुविधा नहीं है। Chrome या Edge खोलिए, GROQ_API_KEY लगाइए, या नीचे लिखकर भेजिए।",
+    micDenied: "काया से बात करने के लिए माइक की इजाज़त दीजिए।", holdLonger: "बोलते समय माइक दबाए रखिए, फिर छोड़िए।", noAudio: "आवाज़ रिकॉर्ड नहीं हुई। माइक देखिए।", startFail: "काया शुरू नहीं हो पाई: ",
+    noCustomers: "अभी कोई ग्राहक नहीं। “रमेश ने 200 उधार लिया” बोलिए, काया खाता खोल देगी।", remindersOff: "रिमाइंडर बंद", remindersOn: "रिमाइंडर चालू", noRecent: "हाल की कोई एंट्री नहीं।", nothingYet: "अभी कुछ नहीं लिखा।",
+    undone: "हटाया गया", undoneLbl: "हटा दिया", playOriginal: "असली वॉइस नोट सुनिए", sentWa: "WhatsApp पर भेजा", sent: "भेजा", ready: "तैयार", confirmed: "पक्का", cancelled: "रद्द", expired: "पुराना हो गया", readySend: "भेजने को तैयार",
+    ideasFoot: "कोई लाइन दबाकर भेजिए, या माइक दबाकर अपने शब्दों में बोलिए।", summary9: "रात 9 बजे का हिसाब", playSaid: "जो बोला गया वो सुनिए", hearAgain: "फिर से सुनिए", kaya: "काया",
+    kindCustomer: "ग्राहक", kindDistributor: "डिस्ट्रीब्यूटर", sumCredit: "उधार दिया", sumPaid: "वापस आए", heard: "सुना (सेव नहीं हुआ)",
+    waOff: "अभी WhatsApp बंद है।", waOffText: "दुकानदार को यह पेज खोलने की ज़रूरत ही नहीं: वो काया के WhatsApp नंबर पर वॉइस नोट भेजते हैं और जवाब भी वॉइस नोट में आता है। यहाँ खाता अपने आप बदलता रहता है।",
+    waOnHow: "चालू करने के लिए <code>.env</code> में <code>WHATSAPP_ENABLED=true</code> लिखिए, सर्वर फिर से चलाइए, और इसी टैब से नंबर जोड़िए।",
+    waLinkedTo: "जुड़ा है: +", waLinkedText: "इस नंबर पर वॉइस नोट भेजिए और यहाँ खाता बदलते देखिए। काया लिखकर भी जवाब देती है और बोलकर भी।",
+    qrAlt: "WhatsApp जोड़ने का QR कोड", qrTitle: "काया को किसी WhatsApp नंबर से जोड़िए", qrHow: "उस फ़ोन पर: WhatsApp → Settings → Linked devices → Link a device, फिर स्कैन कीजिए।",
+    pairPh: "या नंबर से जोड़िए: 91XXXXXXXXXX", getCode: "कोड लीजिए", pairHow: "Linked devices → Link a device → Link with phone number instead, फिर यह कोड डालिए।",
+    qrExpired: "जोड़ने का कोड पुराना हो गया।", qrFresh: "फ़ोन तैयार हो तो नया शुरू कीजिए।", newQR: "नया QR कोड दिखाइए",
   },
   "en-IN": {
     lblCredit: "Credit written", lblPaid: "Payment", baaki: "due", reorderAt: "reorder at {n} or less", chipCredit: "credit", chipPaid: "paid", low: "low", out: "out", overdue: "14+ days", stockNote: "Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.", ledgerNote: "Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.", reminders: "Reminders", orders: "Orders", summaryBtn: "Today’s summary", orderDraft: "Order draft · waiting for your “yes”", tapCustomer: "tap a customer for their entries", unpaid: "{n} unpaid for 14+ days", clear: "clear", advance: "advance",
@@ -81,6 +105,28 @@ const T = {
     writing: "Kaya is writing…", moment: "one moment", listening: "Listening…", sub: "Speak the way you'd tell a helper at the counter.",
     tabKhata: "Khata", tabLedger: "Ledger", tabStock: "Stock", total: "Total due", owe: "customers owe", today: "Credit today", paid: "Paid today",
     entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.", logoutAsk: "Log out? To sign in again, you'll send a code on WhatsApp.",
+    more: "More", mSummary: "Play today's summary", mNew: "New shop (try onboarding)", mReset: "Reset demo shop", mSignin: "Sign in with WhatsApp", mDevices: "Signed-in devices", mLogout: "Log out",
+    resetAsk: "Reset the demo shop to its starting khata?", newShopMade: "New shop created. Say “namaste” to set it up.",
+    devApp: "Kaya app", devBrowser: "Browser", devThis: "this one", devHelper: "Helper", devAppKind: "App", devWeb: "Website", lastUsed: "last used {n}", devSignOut: "Sign out this device", devNone: "No devices signed in.", devEnded: "Signed out of that device.", close: "Close", justNow: "just now",
+    minAgo: "{n} min ago", hoursAgo: "{n} h ago", yesterday: "yesterday", daysAgo: "{n} days ago",
+    shop: "Shop", demo: "demo", newShop: "New shop", shopUnset: "New shop (not set up)", notSetUp: "Not set up yet. Say “namaste” to begin.", paused: "Paused. Say “chalu karo” to resume.",
+    fullVoice: "Full voice", noKey: "No-key mode", waLinked: "WhatsApp linked", waNotLinked: "WhatsApp not linked", lSpeech: "Speech", lUnderstand: "Understanding", lVoice: "Reply voice",
+    vBrowserSpeech: "Browser speech", vChecks: "Groq LLM + checks", vParser: "Built-in parser", vBrowserVoice: "Browser voice", vOff: "Off", vLinked: "Linked", vWaiting: "Waiting to link", vConnecting: "Connecting",
+    keysAll: "All keys set.", keysNone: "Everything works without keys. Add GROQ_API_KEY and ELEVENLABS_API_KEY in .env for Whisper, the LLM and a natural voice.",
+    waLink: "Link WhatsApp", waLinkWhy: "so owners can just send voice notes", showQR: "Show QR →",
+    talk: "Talk to Kaya", langs: "Language you speak", typeInstead: "Type instead", send: "Send", typeHint: "Ramesh bhaiya took 260 on credit", speaking: "Speaking…", letGo: "Speak… I'll send it as soon as you let go.",
+    loadFail: "Couldn't load the khata: ", waLinkedToast: "WhatsApp linked. Send a voice note to +", noSR: "This browser has no built-in speech recognition. Use Chrome or Edge, set GROQ_API_KEY, or type below.",
+    micDenied: "Microphone permission is needed to speak to Kaya.", holdLonger: "Hold the mic while you speak, then let go.", noAudio: "No audio was recorded. Check the microphone.", startFail: "Kaya couldn't start: ",
+    noCustomers: "No customers yet. Say “Ramesh ne 200 udhaar liya” and Kaya opens the khata.", remindersOff: "reminders off", remindersOn: "reminders on", noRecent: "No recent entries.", nothingYet: "Nothing written yet.",
+    undone: "undone", undoneLbl: "Undone", playOriginal: "Play the original voice note", sentWa: "sent on WhatsApp", sent: "sent", ready: "ready", confirmed: "confirmed", cancelled: "cancelled", expired: "expired", readySend: "ready to send",
+    ideasFoot: "Tap a line to send it, or hold the mic and say it in your own words.", summary9: "9 pm summary", playSaid: "Play what was said", hearAgain: "Hear it again", kaya: "Kaya",
+    kindCustomer: "customer", kindDistributor: "distributor", sumCredit: "Credit given", sumPaid: "Paid back", heard: "Heard (not saved)",
+    waOff: "WhatsApp is off in this run.", waOffText: "Owners don't need this page at all: they send voice notes to Kaya's WhatsApp number and get a voice note back. The khata here updates live.",
+    waOnHow: "To turn it on, set <code>WHATSAPP_ENABLED=true</code> in <code>.env</code>, restart, and link a number from this tab.",
+    waLinkedTo: "Linked to +", waLinkedText: "Send a voice note to this number and watch the khata update here. Kaya answers with the transcript and a spoken reply.",
+    qrAlt: "WhatsApp link QR code", qrTitle: "Link Kaya to a WhatsApp number", qrHow: "On that phone: WhatsApp → Settings → Linked devices → Link a device, then scan.",
+    pairPh: "Or link by number: 91XXXXXXXXXX", getCode: "Get code", pairHow: "Linked devices → Link a device → Link with phone number instead, then enter this code.",
+    qrExpired: "The link code expired.", qrFresh: "Start a fresh one when the phone is ready.", newQR: "Show a new QR code",
   },
   "kn-IN": {
     lblCredit: "ಸಾಲ ಬರೆಯಲಾಗಿದೆ", lblPaid: "ಜಮಾ", baaki: "ಬಾಕಿ", reorderAt: "{n} ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್", chipCredit: "ಸಾಲ", chipPaid: "ಜಮಾ", low: "ಕಡಿಮೆ", out: "ಖಾಲಿ", overdue: "14+ ದಿನ", stockNote: "ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.", ledgerNote: "ಪ್ರತಿ ನಮೂದು ತನ್ನ ಧ್ವನಿಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತದೆ. ಕೇಳಲು ▶ ಒತ್ತಿ.", reminders: "ನೆನಪಿನ ಸಂದೇಶಗಳು", orders: "ಆರ್ಡರ್\u200cಗಳು", summaryBtn: "ಇಂದಿನ ಲೆಕ್ಕ", orderDraft: "ಆರ್ಡರ್ ಸಿದ್ಧ · ನಿಮ್ಮ ಒಪ್ಪಿಗೆಗಾಗಿ", tapCustomer: "ನಮೂದುಗಳಿಗಾಗಿ ಗ್ರಾಹಕರ ಮೇಲೆ ಒತ್ತಿ", unpaid: "{n} ಜನ 14+ ದಿನಗಳಿಂದ ಪಾವತಿಸಿಲ್ಲ", clear: "ಚುಕ್ತಾ", advance: "ಮುಂಗಡ",
@@ -89,6 +135,29 @@ const T = {
     writing: "ಕಾಯಾ ಬರೆಯುತ್ತಿದ್ದಾಳೆ…", moment: "ಒಂದು ಕ್ಷಣ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ…", sub: "ಅಂಗಡಿ ಸಹಾಯಕನಿಗೆ ಹೇಳುವಂತೆ ಮಾತನಾಡಿ.",
     tabKhata: "ಖಾತೆ", tabLedger: "ಲೆಡ್ಜರ್", tabStock: "ಸ್ಟಾಕ್", total: "ಒಟ್ಟು ಬಾಕಿ", owe: "ಗ್ರಾಹಕರು", today: "ಇಂದಿನ ಸಾಲ", paid: "ಇಂದಿನ ಜಮಾ",
     entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.", logoutAsk: "ಲಾಗ್ ಔಟ್ ಮಾಡಬೇಕೆ? ಮತ್ತೆ ಲಾಗಿನ್ ಆಗಲು WhatsApp ನಲ್ಲಿ ಕೋಡ್ ಕಳುಹಿಸಬೇಕು.",
+    more: "ಇನ್ನಷ್ಟು", mSummary: "ಇವತ್ತಿನ ಲೆಕ್ಕ ಕೇಳಿ", mNew: "ಹೊಸ ಅಂಗಡಿ (ಮೊದಲಿಂದ ಹೊಂದಿಸಿ ನೋಡಿ)", mReset: "ಡೆಮೊ ಅಂಗಡಿಯನ್ನು ಮೊದಲಿನಂತೆ ಮಾಡಿ", mSignin: "WhatsApp ಮೂಲಕ ಲಾಗಿನ್ ಆಗಿ", mDevices: "ಲಾಗಿನ್ ಆಗಿರುವ ಸಾಧನಗಳು", mLogout: "ಲಾಗ್ ಔಟ್",
+    resetAsk: "ಡೆಮೊ ಅಂಗಡಿಯ ಖಾತೆಯನ್ನು ಮೊದಲಿನಂತೆ ಮಾಡಬೇಕೆ?", newShopMade: "ಹೊಸ ಅಂಗಡಿ ಆಯಿತು. ಹೊಂದಿಸಲು “ನಮಸ್ತೆ” ಹೇಳಿ.",
+    devApp: "ಕಾಯಾ ಆ್ಯಪ್", devBrowser: "ಬ್ರೌಸರ್", devThis: "ಇದೇ", devHelper: "ಸಹಾಯಕ", devAppKind: "ಆ್ಯಪ್", devWeb: "ವೆಬ್\u200cಸೈಟ್", lastUsed: "ಕೊನೆಯ ಬಳಕೆ {n}", devSignOut: "ಇದನ್ನು ಲಾಗ್ ಔಟ್ ಮಾಡಿ", devNone: "ಯಾವ ಸಾಧನವೂ ಲಾಗಿನ್ ಆಗಿಲ್ಲ.", devEnded: "ಆ ಸಾಧನದಿಂದ ಲಾಗ್ ಔಟ್ ಆಯಿತು.", close: "ಮುಚ್ಚಿ", justNow: "ಈಗಷ್ಟೇ",
+    minAgo: "{n} ನಿಮಿಷಗಳ ಹಿಂದೆ", hoursAgo: "{n} ಗಂಟೆಗಳ ಹಿಂದೆ", yesterday: "ನಿನ್ನೆ", daysAgo: "{n} ದಿನಗಳ ಹಿಂದೆ",
+    shop: "ಅಂಗಡಿ", demo: "ಡೆಮೊ", newShop: "ಹೊಸ ಅಂಗಡಿ", shopUnset: "ಹೊಸ ಅಂಗಡಿ (ಹೊಂದಿಸಿಲ್ಲ)", notSetUp: "ಇನ್ನೂ ಹೊಂದಿಸಿಲ್ಲ. ಶುರು ಮಾಡಲು “ನಮಸ್ತೆ” ಹೇಳಿ.", paused: "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಮತ್ತೆ ಶುರು ಮಾಡಲು “chalu karo” ಹೇಳಿ.",
+    fullVoice: "ಪೂರ್ಣ ಧ್ವನಿ", noKey: "ಕೀ ಇಲ್ಲದೆ", waLinked: "WhatsApp ಜೋಡಣೆ ಆಗಿದೆ", waNotLinked: "WhatsApp ಜೋಡಣೆ ಆಗಿಲ್ಲ", lSpeech: "ಕೇಳುವುದು", lUnderstand: "ಅರ್ಥ ಮಾಡುವುದು", lVoice: "ಉತ್ತರದ ಧ್ವನಿ",
+    vBrowserSpeech: "ಬ್ರೌಸರ್\u200cನಿಂದ", vChecks: "Groq LLM + ಪರಿಶೀಲನೆ", vParser: "ಕಾಯಾದ ಸ್ವಂತ", vBrowserVoice: "ಬ್ರೌಸರ್ ಧ್ವನಿ", vOff: "ಆಫ್", vLinked: "ಜೋಡಣೆ ಆಗಿದೆ", vWaiting: "ಜೋಡಣೆಗೆ ಕಾಯುತ್ತಿದೆ", vConnecting: "ಸಂಪರ್ಕವಾಗುತ್ತಿದೆ",
+    keysAll: "ಎಲ್ಲಾ ಕೀಗಳು ಹಾಕಲಾಗಿದೆ.", keysNone: "ಕೀ ಇಲ್ಲದೆಯೂ ಎಲ್ಲವೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ. Whisper, LLM ಮತ್ತು ಸಹಜ ಧ್ವನಿಗಾಗಿ .env ನಲ್ಲಿ GROQ_API_KEY ಮತ್ತು ELEVENLABS_API_KEY ಹಾಕಿ.",
+    waLink: "WhatsApp ಜೋಡಿಸಿ", waLinkWhy: "ಮಾಲೀಕರು ಸುಮ್ಮನೆ ವಾಯ್ಸ್ ನೋಟ್ ಕಳುಹಿಸಲಿ", showQR: "QR ತೋರಿಸಿ →",
+    talk: "ಕಾಯಾ ಜೊತೆ ಮಾತನಾಡಿ", langs: "ಮಾತನಾಡುವ ಭಾಷೆ", typeInstead: "ಟೈಪ್ ಮಾಡಿ", send: "ಕಳುಹಿಸಿ", typeHint: "ರಮೇಶ್ ಭಯ್ಯ 260 ರೂಪಾಯಿ ಸಾಲ ತಗೊಂಡ್ರು", speaking: "ಮಾತನಾಡುತ್ತಿದ್ದೀರಿ…", letGo: "ಮಾತನಾಡಿ… ಬಿಟ್ಟ ತಕ್ಷಣ ಕಳುಹಿಸುತ್ತೇನೆ.",
+    loadFail: "ಖಾತೆ ತೆರೆಯಲಾಗಲಿಲ್ಲ: ", waLinkedToast: "WhatsApp ಜೋಡಣೆ ಆಯಿತು. ಈ ನಂಬರ್\u200cಗೆ ವಾಯ್ಸ್ ನೋಟ್ ಕಳುಹಿಸಿ: +", noSR: "ಈ ಬ್ರೌಸರ್\u200cನಲ್ಲಿ ಮಾತು ಗುರುತಿಸುವ ಸೌಲಭ್ಯ ಇಲ್ಲ. Chrome ಅಥವಾ Edge ಬಳಸಿ, GROQ_API_KEY ಹಾಕಿ, ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.",
+    micDenied: "ಕಾಯಾ ಜೊತೆ ಮಾತನಾಡಲು ಮೈಕ್ ಅನುಮತಿ ಕೊಡಿ.", holdLonger: "ಮಾತನಾಡುವಾಗ ಮೈಕ್ ಒತ್ತಿ ಹಿಡಿಯಿರಿ, ನಂತರ ಬಿಡಿ.", noAudio: "ಧ್ವನಿ ರೆಕಾರ್ಡ್ ಆಗಲಿಲ್ಲ. ಮೈಕ್ ನೋಡಿ.", startFail: "ಕಾಯಾ ಶುರುವಾಗಲಿಲ್ಲ: ",
+    noCustomers: "ಇನ್ನೂ ಗ್ರಾಹಕರಿಲ್ಲ. “ರಮೇಶ್ 200 ಸಾಲ ತಗೊಂಡ್ರು” ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಖಾತೆ ತೆರೆಯುತ್ತಾಳೆ.", remindersOff: "ನೆನಪಿಸುವುದು ಆಫ್", remindersOn: "ನೆನಪಿಸುವುದು ಆನ್", noRecent: "ಇತ್ತೀಚಿನ ನಮೂದುಗಳಿಲ್ಲ.", nothingYet: "ಇನ್ನೂ ಏನೂ ಬರೆದಿಲ್ಲ.",
+    undone: "ತೆಗೆದುಹಾಕಲಾಗಿದೆ", undoneLbl: "ತೆಗೆದುಹಾಕಲಾಗಿದೆ", playOriginal: "ಮೂಲ ವಾಯ್ಸ್ ನೋಟ್ ಕೇಳಿ", sentWa: "WhatsApp ನಲ್ಲಿ ಕಳುಹಿಸಲಾಗಿದೆ", sent: "ಕಳುಹಿಸಲಾಗಿದೆ", ready: "ಸಿದ್ಧ", confirmed: "ಖಚಿತ", cancelled: "ರದ್ದು", expired: "ಅವಧಿ ಮುಗಿದಿದೆ", readySend: "ಕಳುಹಿಸಲು ಸಿದ್ಧ",
+    ideasFoot: "ಕಳುಹಿಸಲು ಒಂದು ಸಾಲನ್ನು ಒತ್ತಿ, ಅಥವಾ ಮೈಕ್ ಒತ್ತಿ ನಿಮ್ಮದೇ ಮಾತಿನಲ್ಲಿ ಹೇಳಿ.", summary9: "ರಾತ್ರಿ 9ರ ಲೆಕ್ಕ", playSaid: "ಹೇಳಿದ್ದನ್ನು ಕೇಳಿ", hearAgain: "ಮತ್ತೆ ಕೇಳಿ", kaya: "ಕಾಯಾ",
+    kindCustomer: "ಗ್ರಾಹಕ", kindDistributor: "ಡಿಸ್ಟ್ರಿಬ್ಯೂಟರ್", sumCredit: "ಕೊಟ್ಟ ಸಾಲ", sumPaid: "ವಾಪಸ್ ಬಂದದ್ದು", heard: "ಕೇಳಿದ್ದು (ಉಳಿಸಿಲ್ಲ)",
+    waOff: "ಈಗ WhatsApp ಆಫ್ ಆಗಿದೆ.", waOffText: "ಮಾಲೀಕರಿಗೆ ಈ ಪುಟವೇ ಬೇಡ: ಅವರು ಕಾಯಾದ WhatsApp ನಂಬರ್\u200cಗೆ ವಾಯ್ಸ್ ನೋಟ್ ಕಳುಹಿಸುತ್ತಾರೆ, ಉತ್ತರವೂ ವಾಯ್ಸ್ ನೋಟ್\u200cನಲ್ಲೇ ಬರುತ್ತದೆ. ಇಲ್ಲಿ ಖಾತೆ ತಾನಾಗಿಯೇ ಬದಲಾಗುತ್ತದೆ.",
+    waOnHow: "ಆನ್ ಮಾಡಲು <code>.env</code> ನಲ್ಲಿ <code>WHATSAPP_ENABLED=true</code> ಹಾಕಿ, ಮತ್ತೆ ಶುರು ಮಾಡಿ, ಮತ್ತು ಇದೇ ಟ್ಯಾಬ್\u200cನಿಂದ ನಂಬರ್ ಜೋಡಿಸಿ.",
+    waLinkedTo: "ಜೋಡಣೆ ಆಗಿದೆ: +", waLinkedText: "ಈ ನಂಬರ್\u200cಗೆ ವಾಯ್ಸ್ ನೋಟ್ ಕಳುಹಿಸಿ, ಇಲ್ಲಿ ಖಾತೆ ಬದಲಾಗುವುದನ್ನು ನೋಡಿ. ಕಾಯಾ ಬರಹದಲ್ಲೂ ಮಾತಿನಲ್ಲೂ ಉತ್ತರಿಸುತ್ತಾಳೆ.",
+    qrAlt: "WhatsApp ಜೋಡಿಸುವ QR ಕೋಡ್", qrTitle: "ಕಾಯಾವನ್ನು ಒಂದು WhatsApp ನಂಬರ್\u200cಗೆ ಜೋಡಿಸಿ", qrHow: "ಆ ಫೋನ್\u200cನಲ್ಲಿ: WhatsApp → Settings → Linked devices → Link a device, ನಂತರ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.",
+    pairPh: "ಅಥವಾ ನಂಬರ್\u200cನಿಂದ ಜೋಡಿಸಿ: 91XXXXXXXXXX", getCode: "ಕೋಡ್ ಪಡೆಯಿರಿ", pairHow: "Linked devices → Link a device → Link with phone number instead, ನಂತರ ಈ ಕೋಡ್ ಹಾಕಿ.",
+    qrExpired: "ಜೋಡಣೆ ಕೋಡ್\u200cನ ಅವಧಿ ಮುಗಿದಿದೆ.", qrFresh: "ಫೋನ್ ಸಿದ್ಧವಾದಾಗ ಹೊಸದನ್ನು ಶುರು ಮಾಡಿ.", newQR: "ಹೊಸ QR ಕೋಡ್ ತೋರಿಸಿ",
+    langNote: "ಕನ್ನಡ ಮಾತು Chrome ನಲ್ಲಿ ಕೆಲಸ ಮಾಡುತ್ತದೆ. ಕನ್ನಡದಲ್ಲಿ ಉತ್ತರಕ್ಕೆ GROQ_API_KEY ಬೇಕು; ಅದಿಲ್ಲದೆ ಕಾಯಾ ಹಿಂದಿಯಲ್ಲಿ ಉತ್ತರಿಸುತ್ತಾಳೆ.",
   },
   "ta-IN": {
     lblCredit: "கடன் எழுதப்பட்டது", lblPaid: "வரவு", baaki: "பாக்கி", reorderAt: "{n} அல்லது குறைவானால் மீண்டும் ஆர்டர்", chipCredit: "கடன்", chipPaid: "வரவு", low: "குறைவு", out: "காலி", overdue: "14+ நாள்", stockNote: "சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.", ledgerNote: "ஒவ்வொரு பதிவும் அதன் குரலைச் சேமிக்கிறது. கேட்க ▶ அழுத்தவும்.", reminders: "நினைவூட்டல்கள்", orders: "ஆர்டர்கள்", summaryBtn: "இன்றைய கணக்கு", orderDraft: "ஆர்டர் தயார் · உங்கள் சம்மதத்திற்காக", tapCustomer: "பதிவுகளுக்கு வாடிக்கையாளரை அழுத்தவும்", unpaid: "{n} பேர் 14+ நாட்களாக செலுத்தவில்லை", clear: "தீர்ந்தது", advance: "முன்பணம்",
@@ -97,6 +166,29 @@ const T = {
     writing: "காயா எழுதுகிறாள்…", moment: "ஒரு நொடி", listening: "கேட்கிறேன்…", sub: "கடை உதவியாளரிடம் சொல்வது போல் பேசுங்கள்.",
     tabKhata: "கணக்கு", tabLedger: "லெட்ஜர்", tabStock: "சரக்கு", total: "மொத்த பாக்கி", owe: "வாடிக்கையாளர்கள்", today: "இன்றைய கடன்", paid: "இன்றைய வரவு",
     entries: "பதிவுகள்", payments: "வரவுகள்", tapSend: "அனுப்ப மீண்டும் அழுத்தவும்", switched: "இப்போது தமிழில் பேசுங்கள்.", logoutAsk: "வெளியேற வேண்டுமா? மீண்டும் உள்நுழைய WhatsApp-ல் குறியீடு அனுப்ப வேண்டும்.",
+    more: "மேலும்", mSummary: "இன்றைய கணக்கைக் கேளுங்கள்", mNew: "புதிய கடை (முதலிலிருந்து அமைத்துப் பாருங்கள்)", mReset: "டெமோ கடையை முதல் நிலைக்கு மாற்று", mSignin: "WhatsApp மூலம் உள்நுழையுங்கள்", mDevices: "உள்நுழைந்த சாதனங்கள்", mLogout: "வெளியேறு",
+    resetAsk: "டெமோ கடையின் கணக்கை முதல் நிலைக்கு மாற்றவா?", newShopMade: "புதிய கடை தயார். அமைக்க “நமஸ்தே” என்று சொல்லுங்கள்.",
+    devApp: "காயா ஆப்", devBrowser: "பிரவுசர்", devThis: "இதுதான்", devHelper: "உதவியாளர்", devAppKind: "ஆப்", devWeb: "வெப்சைட்", lastUsed: "கடைசியாக {n}", devSignOut: "இதை வெளியேற்று", devNone: "எந்தச் சாதனமும் உள்நுழையவில்லை.", devEnded: "அந்தச் சாதனத்திலிருந்து வெளியேற்றப்பட்டது.", close: "மூடு", justNow: "இப்போதுதான்",
+    minAgo: "{n} நிமிடங்களுக்கு முன்", hoursAgo: "{n} மணிநேரம் முன்", yesterday: "நேற்று", daysAgo: "{n} நாட்களுக்கு முன்",
+    shop: "கடை", demo: "டெமோ", newShop: "புதிய கடை", shopUnset: "புதிய கடை (அமைக்கவில்லை)", notSetUp: "இன்னும் அமைக்கவில்லை. தொடங்க “நமஸ்தே” என்று சொல்லுங்கள்.", paused: "நிறுத்தி வைக்கப்பட்டுள்ளது. மீண்டும் தொடங்க “chalu karo” என்று சொல்லுங்கள்.",
+    fullVoice: "முழு குரல்", noKey: "கீ இல்லாமல்", waLinked: "WhatsApp இணைந்தது", waNotLinked: "WhatsApp இணைக்கவில்லை", lSpeech: "கேட்பது", lUnderstand: "புரிந்துகொள்வது", lVoice: "பதில் குரல்",
+    vBrowserSpeech: "பிரவுசர் மூலம்", vChecks: "Groq LLM + சரிபார்ப்பு", vParser: "காயாவின் சொந்தம்", vBrowserVoice: "பிரவுசர் குரல்", vOff: "ஆஃப்", vLinked: "இணைந்தது", vWaiting: "இணைக்கக் காத்திருக்கிறது", vConnecting: "இணைகிறது",
+    keysAll: "எல்லா கீகளும் உள்ளன.", keysNone: "கீ இல்லாமலும் எல்லாம் வேலை செய்யும். Whisper, LLM மற்றும் இயல்பான குரலுக்கு .env-ல் GROQ_API_KEY, ELEVENLABS_API_KEY சேர்க்கவும்.",
+    waLink: "WhatsApp இணைக்கவும்", waLinkWhy: "கடைக்காரர்கள் வாய்ஸ் நோட் மட்டும் அனுப்பலாம்", showQR: "QR காட்டு →",
+    talk: "காயாவுடன் பேசுங்கள்", langs: "பேசும் மொழி", typeInstead: "டைப் செய்யுங்கள்", send: "அனுப்பு", typeHint: "ரமேஷ் பையா 260 ரூபாய் கடன் வாங்கினார்", speaking: "பேசுகிறீர்கள்…", letGo: "பேசுங்கள்… விட்டவுடன் அனுப்புகிறேன்.",
+    loadFail: "கணக்கைத் திறக்க முடியவில்லை: ", waLinkedToast: "WhatsApp இணைந்தது. இந்த எண்ணுக்கு வாய்ஸ் நோட் அனுப்புங்கள்: +", noSR: "இந்த பிரவுசரில் பேச்சை அறியும் வசதி இல்லை. Chrome அல்லது Edge பயன்படுத்தவும், GROQ_API_KEY சேர்க்கவும், அல்லது கீழே டைப் செய்யவும்.",
+    micDenied: "காயாவுடன் பேச மைக் அனுமதி தேவை.", holdLonger: "பேசும்போது மைக்கை அழுத்திப் பிடித்து, பிறகு விடுங்கள்.", noAudio: "குரல் பதிவாகவில்லை. மைக்கைச் சரிபாருங்கள்.", startFail: "காயா தொடங்கவில்லை: ",
+    noCustomers: "இன்னும் வாடிக்கையாளர்கள் இல்லை. “ரமேஷ் 200 கடன் வாங்கினார்” என்று சொல்லுங்கள், காயா கணக்கைத் திறப்பாள்.", remindersOff: "நினைவூட்டல் ஆஃப்", remindersOn: "நினைவூட்டல் ஆன்", noRecent: "சமீபத்திய பதிவுகள் இல்லை.", nothingYet: "இன்னும் எதுவும் எழுதவில்லை.",
+    undone: "நீக்கப்பட்டது", undoneLbl: "நீக்கப்பட்டது", playOriginal: "அசல் வாய்ஸ் நோட்டைக் கேளுங்கள்", sentWa: "WhatsApp-ல் அனுப்பியது", sent: "அனுப்பியது", ready: "தயார்", confirmed: "உறுதி", cancelled: "ரத்து", expired: "காலாவதி", readySend: "அனுப்பத் தயார்",
+    ideasFoot: "அனுப்ப ஒரு வரியை அழுத்துங்கள், அல்லது மைக்கை அழுத்தி உங்கள் வார்த்தைகளில் சொல்லுங்கள்.", summary9: "இரவு 9 மணி கணக்கு", playSaid: "சொன்னதைக் கேளுங்கள்", hearAgain: "மீண்டும் கேளுங்கள்", kaya: "காயா",
+    kindCustomer: "வாடிக்கையாளர்", kindDistributor: "விநியோகஸ்தர்", sumCredit: "கொடுத்த கடன்", sumPaid: "திரும்ப வந்தது", heard: "கேட்டது (சேமிக்கவில்லை)",
+    waOff: "இப்போது WhatsApp ஆஃப்.", waOffText: "கடைக்காரர்களுக்கு இந்தப் பக்கமே தேவையில்லை: காயாவின் WhatsApp எண்ணுக்கு வாய்ஸ் நோட் அனுப்பினால், பதிலும் வாய்ஸ் நோட்டாக வரும். இங்கே கணக்கு தானாக மாறும்.",
+    waOnHow: "ஆன் செய்ய <code>.env</code>-ல் <code>WHATSAPP_ENABLED=true</code> என்று வைத்து, மீண்டும் தொடங்கி, இதே டேபில் எண்ணை இணைக்கவும்.",
+    waLinkedTo: "இணைந்தது: +", waLinkedText: "இந்த எண்ணுக்கு வாய்ஸ் நோட் அனுப்பி, இங்கே கணக்கு மாறுவதைப் பாருங்கள். காயா எழுத்திலும் குரலிலும் பதில் சொல்வாள்.",
+    qrAlt: "WhatsApp இணைக்கும் QR குறியீடு", qrTitle: "காயாவை ஒரு WhatsApp எண்ணுடன் இணைக்கவும்", qrHow: "அந்த போனில்: WhatsApp → Settings → Linked devices → Link a device, பிறகு ஸ்கேன் செய்யவும்.",
+    pairPh: "அல்லது எண் மூலம் இணைக்கவும்: 91XXXXXXXXXX", getCode: "குறியீடு பெறு", pairHow: "Linked devices → Link a device → Link with phone number instead, பிறகு இந்தக் குறியீட்டை உள்ளிடவும்.",
+    qrExpired: "இணைப்புக் குறியீடு காலாவதியானது.", qrFresh: "போன் தயாரானதும் புதியதைத் தொடங்குங்கள்.", newQR: "புதிய QR குறியீட்டைக் காட்டு",
+    langNote: "தமிழ் பேச்சு Chrome-ல் வேலை செய்யும். தமிழில் பதிலுக்கு GROQ_API_KEY தேவை; அது இல்லையென்றால் காயா இந்தியில் பதில் சொல்வாள்.",
   },
 };
 const t = (k, n) => String((T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k).replace("{n}", n ?? "");
@@ -105,8 +197,16 @@ const kindChip = (kind) => `<span class="chip ${kind}">${esc(kind === "credit" ?
 function applyLang() {
   document.documentElement.lang = S.lang.slice(0, 2);
   document.querySelectorAll("[data-t]").forEach((el) => (el.textContent = t(el.dataset.t)));
-  $("#ideasBtn").setAttribute("aria-label", t("ideas"));
+  document.querySelectorAll("[data-t-label]").forEach((el) => el.setAttribute("aria-label", t(el.dataset.tLabel)));
+  $("#typeBtn").title = t("typeInstead");
+  $("#typeInput").placeholder = t("typeHint");
+  if (S.shops.length) {
+    renderShops();
+    $("#shopSelect").value = String(S.shopId);
+  }
+  if (S.cfg) renderStatus();
   renderMic();
+  if (!$("#devicesPop").hidden) showDevices().catch(() => {});
 }
 
 /* ---------- boot ---------- */
@@ -155,15 +255,18 @@ function applyLogin() {
   }
 }
 
+let devicesSeq = 0;
 async function showDevices() {
+  const seq = ++devicesSeq;
   const list = await api("/api/auth/sessions");
+  if (seq !== devicesSeq) return;
   const pop = $("#devicesPop");
-  pop.innerHTML = `<h2>Signed-in devices</h2>` + list.map((d) => `
+  pop.innerHTML = `<h2>${esc(t("mDevices"))}</h2>` + (list.length ? "" : `<div class="device"><div class="sub">${esc(t("devNone"))}</div></div>`) + list.map((d) => `
     <div class="device">
-      <div><b>${esc(d.device || (d.client === "app" ? "Kaya app" : "Browser"))}</b>${d.current ? ` <span class="count">this one</span>` : ""}
-      <div class="sub">${d.role === "helper" ? "Helper · " : ""}${d.client === "app" ? "App" : "Website"} · last used ${ago(d.last_seen)}</div></div>
-      ${d.current ? "" : `<button data-end="${d.id}">Sign out</button>`}
-    </div>`).join("") + `<button class="close" data-close>Close</button>`;
+      <div><b>${esc(d.device || (d.client === "app" ? t("devApp") : t("devBrowser")))}</b>${d.current ? ` <span class="chip grey">${esc(t("devThis"))}</span>` : ""}
+      <div class="sub">${d.role === "helper" ? esc(t("devHelper")) + " · " : ""}${esc(d.client === "app" ? t("devAppKind") : t("devWeb"))} · ${esc(t("lastUsed", ago(d.last_seen)))}</div></div>
+      ${d.current ? "" : `<button data-end="${d.id}">${esc(t("devSignOut"))}</button>`}
+    </div>`).join("") + `<button class="close" data-close>${esc(t("close"))}</button>`;
   pop.hidden = false;
 }
 
@@ -179,8 +282,12 @@ function needsLink() {
 
 async function loadShops() {
   S.shops = await api("/api/shops");
+  renderShops();
+}
+
+function renderShops() {
   $("#shopSelect").innerHTML = S.shops
-    .map((s) => `<option value="${s.id}">${esc(s.name || "New shop (not set up)")}${s.is_demo ? " · demo" : s.phone && !s.phone.startsWith("web-") ? " · WhatsApp" : ""}</option>`)
+    .map((s) => `<option value="${s.id}">${esc(s.name || t("shopUnset"))}${s.is_demo ? " · " + esc(t("demo")) : s.phone && !s.phone.startsWith("web-") ? " · WhatsApp" : ""}</option>`)
     .join("");
 }
 
@@ -218,7 +325,7 @@ async function fetchState(first) {
       }
       return;
     }
-    toast("Couldn't load the khata: " + e.message);
+    toast(t("loadFail") + e.message);
     return;
   }
   if (seq !== loadSeq || shopId !== S.shopId) return;
@@ -278,7 +385,7 @@ function onWhatsApp(status) {
   if (status.state === "connected") {
     S.pairCode = null;
     if (was && was !== "connected") {
-      toast("WhatsApp linked. Send a voice note to +" + status.phone);
+      toast(t("waLinkedToast") + status.phone);
       showTab("khata");
       loadShops().then(() => ($("#shopSelect").value = String(S.shopId)), () => {});
     }
@@ -314,11 +421,11 @@ function layers() {
   const wa = c.whatsapp || {};
   const st = wa.status?.state;
   return [
-    ["Speech", c.stt === "groq-whisper" ? "Groq Whisper" : "Browser speech", c.stt === "groq-whisper" ? "" : "wait"],
-    ["Understanding", c.nlu === "groq-llm" ? "Groq LLM + checks" : "Built-in parser", c.nlu === "groq-llm" ? "" : "wait"],
-    ["Khata", "Postgres", ""],
-    ["Reply voice", c.tts === "elevenlabs" ? "ElevenLabs" : "Browser voice", c.tts === "elevenlabs" ? "" : "wait"],
-    ["WhatsApp", !wa.enabled ? "Off" : st === "connected" ? "Linked" : st === "qr" ? "Waiting to link" : "Connecting", !wa.enabled ? "off" : st === "connected" ? "" : "wait"],
+    [t("lSpeech"), c.stt === "groq-whisper" ? "Groq Whisper" : t("vBrowserSpeech"), c.stt === "groq-whisper" ? "" : "wait"],
+    [t("lUnderstand"), c.nlu === "groq-llm" ? t("vChecks") : t("vParser"), c.nlu === "groq-llm" ? "" : "wait"],
+    [t("tabKhata"), "Postgres", ""],
+    [t("lVoice"), c.tts === "elevenlabs" ? "ElevenLabs" : t("vBrowserVoice"), c.tts === "elevenlabs" ? "" : "wait"],
+    ["WhatsApp", !wa.enabled ? t("vOff") : st === "connected" ? t("vLinked") : st === "qr" ? t("vWaiting") : t("vConnecting"), !wa.enabled ? "off" : st === "connected" ? "" : "wait"],
   ];
 }
 
@@ -327,11 +434,11 @@ function renderStatus() {
   const full = c.stt === "groq-whisper" && c.nlu === "groq-llm";
   const wa = c.whatsapp || {};
   const linked = wa.status?.state === "connected";
-  const label = (full ? "Full voice" : "No-key mode") + (wa.enabled ? (linked ? " · WhatsApp linked" : " · WhatsApp not linked") : "");
+  const label = t(full ? "fullVoice" : "noKey") + (wa.enabled ? " · " + t(linked ? "waLinked" : "waNotLinked") : "");
   $("#statusBtn").innerHTML = `<span class="led ${full ? "" : "wait"}"></span><span class="txt">${esc(label)}</span>`;
   $("#statusPop").innerHTML =
-    layers().map(([k, v, st]) => `<div class="row"><span class="led ${st}"></span><span class="muted">${k}</span><b>${esc(v)}</b></div>`).join("") +
-    `<div class="hint">${full ? "All keys set." : "Everything works without keys. Add GROQ_API_KEY and ELEVENLABS_API_KEY in .env for Whisper, the LLM and a natural voice."}</div>`;
+    layers().map(([k, v, st]) => `<div class="row"><span class="led ${st}"></span><span class="muted">${esc(k)}</span><b>${esc(v)}</b></div>`).join("") +
+    `<div class="hint">${esc(t(full ? "keysAll" : "keysNone"))}</div>`;
   const led = $("#tabWa");
   led.className = "led " + (!wa.enabled ? "off" : linked ? "" : "wait");
   // With login required only the super admin links Kaya's number, so shops get no QR banner.
@@ -342,10 +449,8 @@ function render(first) {
   const keep = [...document.querySelectorAll(".panel")].map((p) => [p, p.scrollTop]);
   const d = S.data;
   const shop = d.shop;
-  $("#shopName").textContent = shop.name || "New shop";
-  $("#shopSub").textContent = !shop.onboarded
-    ? "Not set up yet. Say “namaste” to begin."
-    : shop.paused ? "Paused. Say “chalu karo” to resume." : t("sub");
+  $("#shopName").textContent = shop.name || t("newShop");
+  $("#shopSub").textContent = !shop.onboarded ? t("notSetUp") : shop.paused ? t("paused") : t("sub");
   let note = document.querySelector(".lang-note");
   const msg = langNote();
   if (msg && !note) {
@@ -379,7 +484,7 @@ function renderCustomers(list, today) {
     ? `<span class="chip warn">${esc(t("unpaid", overdue.length))}</span>`
     : `<span class="muted" style="font-size:12.5px">${esc(t("tapCustomer"))}</span>`;
   if (!list.length) {
-    $("#customers").innerHTML = `<li class="muted" style="padding:14px 2px;font-size:13.5px">No customers yet. Say “Ramesh ne 200 udhaar liya” and Kaya opens the khata.</li>`;
+    $("#customers").innerHTML = `<li class="muted" style="padding:14px 2px;font-size:13.5px">${esc(t("noCustomers"))}</li>`;
     return;
   }
   $("#customers").innerHTML = list
@@ -388,7 +493,7 @@ function renderCustomers(list, today) {
       const open = S.openCustomer === c.id;
       return `<li>
         <button class="cust ${S.flashCustomer === c.id ? "flash" : ""}" data-cust="${c.id}" aria-expanded="${open}">
-          <span><span class="name">${esc(c.name)}</span> ${c.overdue ? `<span class="chip warn">${esc(t("overdue"))}</span>` : ""}${c.reminders_off ? ` <span class="chip grey">reminders off</span>` : ""}<br><span class="alias">${esc(alias)}</span></span>
+          <span><span class="name">${esc(c.name)}</span> ${c.overdue ? `<span class="chip warn">${esc(t("overdue"))}</span>` : ""}${c.reminders_off ? ` <span class="chip grey">${esc(t("remindersOff"))}</span>` : ""}<br><span class="alias">${esc(alias)}</span></span>
           <span><div class="bal ${c.balance <= 0 ? "zero" : ""}">${c.balance > 0 ? rs(c.balance) : c.balance < 0 ? rs(-c.balance) + " " + t("advance") : t("clear")}</div>
           <div class="when">${c.last_entry ? ago(c.last_entry) : ""}</div></span>
         </button>
@@ -400,21 +505,21 @@ function renderCustomers(list, today) {
 
 function customerEntries(id) {
   const es = S.data.entries.filter((e) => e.customer_id === id && !e.undone_at).slice(0, 5);
-  if (!es.length) return `<span class="muted">No recent entries.</span>`;
+  if (!es.length) return `<span class="muted">${esc(t("noRecent"))}</span>`;
   return `<ul>${es.map((e) => `<li><span>${shortDate(e.created_at)} · ${kindChip(e.kind)} ${esc(e.items || "")}</span><b>${rs(e.amount)}</b></li>`).join("")}</ul>`;
 }
 
 function renderLedger(list) {
   if (!list.length) {
-    $("#ledger").innerHTML = `<li class="muted" style="padding:14px 2px;font-size:13.5px">Nothing written yet.</li>`;
+    $("#ledger").innerHTML = `<li class="muted" style="padding:14px 2px;font-size:13.5px">${esc(t("nothingYet"))}</li>`;
     return;
   }
   $("#ledger").innerHTML = list
     .map(
       (e) => `<li class="${e.undone_at ? "undone" : ""} ${S.flashEntry === e.id ? "flash" : ""}">
-      <span class="who"><span class="nm">${esc(e.customer_name)}</span> ${kindChip(e.kind)} <span class="ts">${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · undone" : ""}</span></span>
+      <span class="who"><span class="nm">${esc(e.customer_name)}</span> ${kindChip(e.kind)} <span class="ts">${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · " + esc(t("undone")) : ""}</span></span>
       <span class="amt ${e.kind}">${rs(e.amount)}</span>
-      ${e.transcript ? `<span class="said">${e.audio_id ? `<button class="iconbtn" data-audio="${e.audio_id}" title="Play the original voice note">${ICON.play}</button>` : ""}“${esc(e.transcript)}”</span>` : ""}
+      ${e.transcript ? `<span class="said">${e.audio_id ? `<button class="iconbtn" data-audio="${e.audio_id}" title="${esc(t("playOriginal"))}">${ICON.play}</button>` : ""}“${esc(e.transcript)}”</span>` : ""}
     </li>`
     )
     .join("");
@@ -436,7 +541,7 @@ function renderStock(products, orders) {
   $("#orders").innerHTML = orders
     .map(
       (o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product_name)} → ${esc(o.distributor_name)}<br><span class="sm">${ago(o.created_at)}</span></span>
-      <span class="chip ${o.status === "sent" ? "ok" : o.status === "cancelled" ? "grey" : "warn"}">${o.status === "sent" ? "sent on WhatsApp" : o.status}</span></li>`
+      <span class="chip ${o.status === "sent" ? "ok" : o.status === "cancelled" ? "grey" : "warn"}">${esc(o.status === "sent" ? t("sentWa") : t(o.status))}</span></li>`
     )
     .join("");
 }
@@ -444,7 +549,7 @@ function renderStock(products, orders) {
 function renderReminders(list) {
   $("#remindersWrap").hidden = !list.length;
   $("#reminders").innerHTML = list
-    .map((r) => `<li><span>${esc(r.customer_name)} · ${rs(r.amount)}<br><span class="sm">${ago(r.created_at)}</span></span><span class="chip ${r.status === "sent" ? "ok" : r.status === "expired" || r.status === "opted_out" ? "grey" : "warn"}">${r.status === "sent" ? "sent on WhatsApp" : r.status === "expired" ? "expired" : r.status === "opted_out" ? "reminders off" : "ready to send"}</span></li>`)
+    .map((r) => `<li><span>${esc(r.customer_name)} · ${rs(r.amount)}<br><span class="sm">${ago(r.created_at)}</span></span><span class="chip ${r.status === "sent" ? "ok" : r.status === "expired" || r.status === "opted_out" ? "grey" : "warn"}">${esc(t(r.status === "sent" ? "sentWa" : r.status === "expired" ? "expired" : r.status === "opted_out" ? "remindersOff" : "readySend"))}</span></li>`)
     .join("");
 }
 
@@ -484,7 +589,7 @@ function ideasHTML(groups, titled) {
 }
 
 function renderIdeas() {
-  $("#sheet").innerHTML = ideasHTML(ideaGroups(), true) + `<p class="muted" style="font-size:12px;margin:12px 0 0">Tap a line to send it, or hold the mic and say it in your own words.</p>`;
+  $("#sheet").innerHTML = ideasHTML(ideaGroups(), true) + `<p class="muted" style="font-size:12px;margin:12px 0 0">${esc(t("ideasFoot"))}</p>`;
 }
 
 function renderChat(messages, first) {
@@ -504,19 +609,19 @@ function renderChat(messages, first) {
 
 function messageHTML(m, isNew) {
   const meta = m.meta || {};
-  const via = m.source === "whatsapp" ? '<span class="via wa">WhatsApp</span>' : m.source === "scheduled" ? '<span class="via">9 pm summary</span>' : "";
+  const via = m.source === "whatsapp" ? '<span class="via wa">WhatsApp</span>' : m.source === "scheduled" ? `<span class="via">${esc(t("summary9"))}</span>` : "";
   if (m.role === "owner") {
     return `<div class="msg owner ${isNew ? "" : "still"}">
       <div class="bubble">${esc(m.text)}</div>
-      <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="Play what was said">${ICON.play}</button>` : ""}<span>${clock(m.created_at)}</span></div>
+      <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="${esc(t("playSaid"))}">${ICON.play}</button>` : ""}<span>${clock(m.created_at)}</span></div>
     </div>`;
   }
   if (m.role === "contact") {
     const c = meta.contact || {};
-    const note = meta.reminders ? ` · reminders ${meta.reminders}` : "";
+    const note = meta.reminders ? " · " + t(meta.reminders === "off" ? "remindersOff" : "remindersOn") : "";
     return `<div class="msg kaya contact ${isNew ? "" : "still"}">
       <div class="bubble">${esc(m.text)}</div>
-      <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="Play what was said">${ICON.play}</button>` : ""}<span><span class="who">${esc(c.name || "")}</span> (${esc(c.kind || "")})${esc(note)} · ${clock(m.created_at)}</span></div>
+      <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="${esc(t("playSaid"))}">${ICON.play}</button>` : ""}<span><span class="who">${esc(c.name || "")}</span> (${esc(c.kind === "distributor" ? t("kindDistributor") : c.kind ? t("kindCustomer") : "")})${esc(note)} · ${clock(m.created_at)}</span></div>
     </div>`;
   }
   const card = meta.card ? cardHTML(meta.card) : "";
@@ -525,7 +630,7 @@ function messageHTML(m, isNew) {
     <div class="bubble">${esc(S.code && S.code.id === m.id ? S.code.text : m.text)}</div>
     ${card}
     ${opts}
-    <div class="meta">${via}<button class="iconbtn" data-speak="${m.id}" title="Hear it again">${ICON.speak}</button><span>Kaya · ${clock(m.created_at)}</span></div>
+    <div class="meta">${via}<button class="iconbtn" data-speak="${m.id}" title="${esc(t("hearAgain"))}">${ICON.speak}</button><span>${esc(t("kaya"))} · ${clock(m.created_at)}</span></div>
   </div>`;
 }
 
@@ -545,25 +650,25 @@ function cardHTML(card) {
       return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.customer)}</span><span class="amt">${rs(d.balance)}</span></div>
         <ul>${(d.entries || []).map((e) => `<li><span>${shortDate(e.created_at)} ${kindChip(e.kind)}</span><b>${rs(e.amount)}</b></li>`).join("")}</ul></div>`;
     case "summary":
-      return `<div class="rc"><div class="rc-row"><span class="lbl">Aaj ka hisaab</span></div>
-        <ul><li><span>Udhaar diya</span><b class="credit">${rs(d.credit_given)}</b></li><li><span>Wapas aaye</span><b class="payment">${rs(d.payments_received)}</b></li><li><span>Kul baaki</span><b>${rs(d.outstanding)}</b></li>
+      return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(t("summaryBtn"))}</span></div>
+        <ul><li><span>${esc(t("sumCredit"))}</span><b class="credit">${rs(d.credit_given)}</b></li><li><span>${esc(t("sumPaid"))}</span><b class="payment">${rs(d.payments_received)}</b></li><li><span>${esc(t("total"))}</span><b>${rs(d.outstanding)}</b></li>
         ${(d.overdue || []).map((c) => `<li><span>${esc(c.name)} <span class="chip warn">${esc(t("overdue"))}</span></span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>`;
     case "dues":
       return d && d.length ? `<div class="rc"><ul>${d.slice(0, 6).map((c) => `<li><span>${esc(c.name)}</span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>` : "";
     case "order_confirm":
       return `<div class="rc"><div class="lbl">${esc(t("orderDraft"))}</div><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)}</span><span class="muted">${esc(o.distributor)}</span></li>`).join("")}</ul></div>`;
     case "order_placed":
-      return `<div class="rc"><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)} → ${esc(o.distributor)}</span><span class="chip ${o.sent ? "ok" : "warn"}">${o.sent ? "sent" : "confirmed"}</span></li>`).join("")}</ul></div>`;
+      return `<div class="rc"><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)} → ${esc(o.distributor)}</span><span class="chip ${o.sent ? "ok" : "warn"}">${esc(t(o.sent ? "sent" : "confirmed"))}</span></li>`).join("")}</ul></div>`;
     case "reminders":
-      return d && d.length ? `<div class="rc"><ul>${d.map((r) => `<li><span>${esc(r.customer)} · ${rs(r.amount)}</span><span class="chip ${r.status === "sent" ? "ok" : "warn"}">${r.status === "sent" ? "sent" : "ready"}</span></li>`).join("")}</ul></div>` : "";
+      return d && d.length ? `<div class="rc"><ul>${d.map((r) => `<li><span>${esc(r.customer)} · ${rs(r.amount)}</span><span class="chip ${r.status === "sent" ? "ok" : "warn"}">${esc(t(r.status === "sent" ? "sent" : "ready"))}</span></li>`).join("")}</ul></div>` : "";
     case "undo":
-      return d ? `<div class="rc"><span class="lbl">Undone</span><div style="text-decoration:line-through">${esc(d.summary)}</div></div>` : "";
+      return d ? `<div class="rc"><span class="lbl">${esc(t("undoneLbl"))}</span><div style="text-decoration:line-through">${esc(d.summary)}</div></div>` : "";
     case "status":
       return d && d.length ? `<div class="rc"><ul>${d.map((a) => `<li><span style="${a.undone_at ? "text-decoration:line-through" : ""}">${esc(a.summary)}</span><span class="muted">${ago(a.created_at)}</span></li>`).join("")}</ul></div>` : "";
     case "stock":
       return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}${d.delta ? ` · ${d.delta > 0 ? "+" : ""}${d.delta} ${esc(d.unit)}` : ""}</span><span class="amt ${d.stock <= d.reorder_level ? "credit" : ""}">${d.stock} ${esc(d.unit)}</span></div><div class="said">${esc(t("reorderAt", d.reorder_level + " " + d.unit))}</div></div>` : "";
     case "unclear":
-      return d && d.heard ? `<div class="rc"><span class="lbl">Heard (not saved)</span><div class="said">“${esc(d.heard)}”</div></div>` : "";
+      return d && d.heard ? `<div class="rc"><span class="lbl">${esc(t("heard"))}</span><div class="said">“${esc(d.heard)}”</div></div>` : "";
   }
   return "";
 }
@@ -572,24 +677,28 @@ function renderWhatsApp() {
   const wa = S.cfg.whatsapp || {};
   const st = wa.status || {};
   let html;
+  const pair = `<form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="${esc(t("pairPh"))}"><button class="small" type="submit">${esc(t("getCode"))}</button></form>
+      ${S.pairCode ? `<p class="code">${esc(S.pairCode)}</p><p class="muted">${esc(t("pairHow"))}</p>` : ""}`;
   if (!wa.enabled) {
-    html = `<div class="wa-text"><p><b>WhatsApp is off in this run.</b></p><p>Owners don't need this page at all: they send voice notes to Kaya's WhatsApp number and get a voice note back. The khata here updates live.</p><p class="muted">To turn it on, set <code>WHATSAPP_ENABLED=true</code> in <code>.env</code>, restart, and link a number from this tab.</p></div>`;
+    html = `<div class="wa-text"><p><b>${esc(t("waOff"))}</b></p><p>${esc(t("waOffText"))}</p><p class="muted">${t("waOnHow")}</p></div>`;
   } else if (st.state === "connected") {
-    html = `<div class="wa-text"><p><span class="led"></span> <b>Linked to +${esc(st.phone)}</b></p><p>Send a voice note to this number and watch the khata update here. Kaya answers with the transcript and a spoken reply.</p></div>`;
+    html = `<div class="wa-text"><p><span class="led"></span> <b>${esc(t("waLinkedTo"))}${esc(st.phone)}</b></p><p>${esc(t("waLinkedText"))}</p></div>`;
   } else if (st.state === "qr" && st.qr) {
-    html = `<div class="wa"><img alt="WhatsApp link QR code" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>Link Kaya to a WhatsApp number</b></p><p class="muted">On that phone: WhatsApp → Settings → Linked devices → Link a device, then scan.</p>
-      <form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="Or link by number: 91XXXXXXXXXX"><button class="small" type="submit">Get code</button></form>
-      ${S.pairCode ? `<p class="code">${esc(S.pairCode)}</p><p class="muted">Linked devices → Link a device → Link with phone number instead, then enter this code.</p>` : ""}</div></div>`;
+    html = `<div class="wa"><img alt="${esc(t("qrAlt"))}" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>${esc(t("qrTitle"))}</b></p><p class="muted">${esc(t("qrHow"))}</p>
+      ${pair}</div></div>`;
   } else {
-    html = `<div class="wa-text"><p><b>The link code expired.</b> Start a fresh one when the phone is ready.</p><button class="small" id="waRepair">Show a new QR code</button>
-      <form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="Or link by number: 91XXXXXXXXXX"><button class="small" type="submit">Get code</button></form>
-      ${S.pairCode ? `<p class="code">${esc(S.pairCode)}</p><p class="muted">Linked devices → Link a device → Link with phone number instead, then enter this code.</p>` : ""}</div>`;
+    html = `<div class="wa-text"><p><b>${esc(t("qrExpired"))}</b> ${esc(t("qrFresh"))}</p><button class="small" id="waRepair">${esc(t("newQR"))}</button>
+      ${pair}</div>`;
   }
   if ($("#waCard").dataset.html !== html) {
-    const focused = document.activeElement && document.activeElement.id === "pairPhone" ? $("#pairPhone").value : null;
+    const typed = $("#pairPhone") ? $("#pairPhone").value : "";
+    const focused = document.activeElement && document.activeElement.id === "pairPhone";
     $("#waCard").innerHTML = html;
     $("#waCard").dataset.html = html;
-    if (focused !== null && $("#pairPhone")) { $("#pairPhone").value = focused; $("#pairPhone").focus(); }
+    if ($("#pairPhone")) {
+      $("#pairPhone").value = typed;
+      if (focused) $("#pairPhone").focus();
+    }
   }
 }
 
@@ -770,7 +879,7 @@ function renderMic() {
   const rec = R.phase === "recording";
   $("#micBtn").classList.toggle("busy", working);
   $("#micBtn").classList.toggle("rec", rec);
-  $("#micLabel").textContent = working ? t("writing") : rec ? (R.toggle ? t("tapSend") : "Bol rahe hain…") : t("hold");
+  $("#micLabel").textContent = working ? t("writing") : rec ? (R.toggle ? t("tapSend") : t("speaking")) : t("hold");
   $("#micHint").textContent = working ? t("moment") : t("hint");
 }
 
@@ -790,7 +899,7 @@ function pickMime() {
 async function startRec() {
   if (R.phase !== "idle" || S.busy) return;
   if (!S.cfg.keys.groq && !SR) {
-    toast("This browser has no built-in speech recognition. Use Chrome or Edge, set GROQ_API_KEY, or type below.", 6000);
+    toast(t("noSR"), 6000);
     $("#typeForm").hidden = false;
     return;
   }
@@ -812,7 +921,7 @@ async function startRec() {
     if (take !== R.take) return;
     R.phase = "idle";
     stopUI();
-    toast("Microphone permission is needed to speak to Kaya.");
+    toast(t("micDenied"));
     return;
   }
   if (take !== R.take || R.phase !== "recording") { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -847,7 +956,7 @@ async function startRec() {
     try { sr.start(); } catch {}
     R.sr = sr;
   } else {
-    $("#liveText").textContent = "Boliye… chhodte hi bhej dungi.";
+    $("#liveText").textContent = t("letGo");
   }
 }
 
@@ -880,11 +989,11 @@ async function finishRec() {
   R.sr = null;
   stopUI();
   if (held < 450 && !text) {
-    toast("Hold the mic while you speak, then let go.");
+    toast(t("holdLonger"));
     return;
   }
   if (S.cfg.keys.groq) {
-    if (!blob.size) return toast("No audio was recorded. Check the microphone.");
+    if (!blob.size) return toast(t("noAudio"));
     $("#liveText").textContent = "";
     await sendVoice(blob);
   } else {
@@ -1013,9 +1122,7 @@ function setLang(lang, save) {
 function langNote() {
   const two = S.lang.slice(0, 2);
   if (S.cfg.keys.groq || two === "hi" || two === "en") return "";
-  return two === "kn"
-    ? "Kannada speech works in Chrome. Replies in Kannada need GROQ_API_KEY; without it Kaya replies in Hindi."
-    : "Tamil speech works in Chrome. Replies in Tamil need GROQ_API_KEY; without it Kaya replies in Hindi.";
+  return t("langNote");
 }
 
 function closePops(except) {
@@ -1089,7 +1196,7 @@ function bindUI() {
         const shop = await api("/api/shops", { method: "POST" });
         await loadShops();
         await switchShop(shop.id);
-        toast("New shop created. Say “namaste” to set it up.");
+        toast(t("newShopMade"));
       } else if (act === "signin") {
         location.href = "/login.html";
       } else if (act === "devices") {
@@ -1100,7 +1207,7 @@ function bindUI() {
         store.set("kd.signedIn", "");
         location.replace(S.cfg.login === "required" ? "/login.html" : "/");
       } else if (act === "reset") {
-        if (!confirm("Reset the demo shop to its starting khata?")) return;
+        if (!confirm(t("resetAsk"))) return;
         const demo = await api(`/api/shops/${S.shopId}/reset`, { method: "POST" });
         await loadShops();
         await switchShop(demo.id);
@@ -1126,6 +1233,7 @@ function bindUI() {
   });
   $("#devicesPop").addEventListener("click", async (e) => {
     if (e.target.closest("[data-close]")) {
+      devicesSeq++;
       $("#devicesPop").hidden = true;
       return;
     }
@@ -1134,7 +1242,7 @@ function bindUI() {
     try {
       await api(`/api/auth/sessions/${end.dataset.end}`, { method: "DELETE" });
       await showDevices();
-      toast("Signed out of that device.");
+      toast(t("devEnded"));
     } catch (err) { toast(err.message); }
   });
   document.addEventListener("click", async (e) => {
@@ -1165,5 +1273,5 @@ function bindUI() {
 
 boot().catch((e) => {
   console.error(e);
-  toast("Kaya couldn't start: " + e.message, 8000);
+  toast(t("startFail") + e.message, 8000);
 });
