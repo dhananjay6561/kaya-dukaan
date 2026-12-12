@@ -275,7 +275,11 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 			wants[i] = a.contactWants(ctx, texts[i], !suspended)
 		}
 	}
-	defer a.lockShop(shop.ID)()
+	unlock, err := a.lockShop(ctx, shop.ID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	reply := ""
 	var forwards [][]line
 	for i, m := range msgs {

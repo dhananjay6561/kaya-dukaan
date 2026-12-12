@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,8 +48,9 @@ type Agent struct {
 
 	contactHits map[string][]time.Time
 
-	lmu   sync.Mutex
-	locks map[int64]*sync.Mutex
+	lmu    sync.Mutex
+	locks  map[int64]*sync.Mutex
+	holder string
 
 	Store     *store.Store
 	Parser    nlu.Parser
@@ -139,20 +141,31 @@ func (d shopData) distributor(id *int64) *store.Distributor {
 	return nil
 }
 
-// lockShop serialises a shop's messages: a quick "haan" must not race the message it answers.
-func (a *Agent) lockShop(shopID int64) func() {
+// lockShop serialises a shop's messages, on this instance and across every instance on the
+// database: a quick "haan" must not race the message it answers.
+func (a *Agent) lockShop(ctx context.Context, shopID int64) (func(), error) {
 	a.lmu.Lock()
 	if a.locks == nil {
 		a.locks = map[int64]*sync.Mutex{}
+		a.holder = rand.Text()
 	}
 	m := a.locks[shopID]
 	if m == nil {
 		m = &sync.Mutex{}
 		a.locks[shopID] = m
 	}
+	holder := a.holder
 	a.lmu.Unlock()
 	m.Lock()
-	return m.Unlock
+	unlock, err := a.Store.LockShop(ctx, shopID, holder)
+	if err != nil {
+		m.Unlock()
+		return nil, err
+	}
+	return func() {
+		unlock()
+		m.Unlock()
+	}, nil
 }
 
 // Handle takes one thing the owner said and returns Kaya's reply. Both sides are kept as messages.
@@ -160,7 +173,11 @@ func (a *Agent) lockShop(shopID int64) func() {
 func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), turnTimeout)
 	defer cancel()
-	defer a.lockShop(shopID)()
+	unlock, err := a.lockShop(ctx, shopID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	shop, err := a.Store.Shop(ctx, shopID)
 	if err != nil {
 		return nil, err

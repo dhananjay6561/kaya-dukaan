@@ -25,7 +25,11 @@ func (a *Agent) SuspendedReply(ctx context.Context, shop *store.Shop, in Input) 
 	if shop.Billing.Status != billing.Suspended {
 		return nil, false, nil
 	}
-	defer a.lockShop(shop.ID)()
+	unlock, err := a.lockShop(ctx, shop.ID)
+	if err != nil {
+		return nil, true, err
+	}
+	defer unlock()
 	m, err := a.member(ctx, shop.ID, in.Member)
 	if err != nil {
 		return nil, true, err
