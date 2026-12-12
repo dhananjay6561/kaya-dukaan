@@ -727,6 +727,14 @@ func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data [
 	return id, err
 }
 
+// AudioBytesSince is how many bytes of voice notes the shop kept in the last d.
+func (s *Store) AudioBytesSince(ctx context.Context, shopID int64, d time.Duration) (int64, error) {
+	var n int64
+	err := s.shop(shopID).row(ctx, `SELECT COALESCE(sum(octet_length(data)), 0)::bigint FROM audio
+WHERE shop_id = $1 AND created_at > now() - make_interval(secs => $2)`, shopID, d.Seconds()).Scan(&n)
+	return n, err
+}
+
 func (s *Store) Audio(ctx context.Context, shopID, id int64) (string, []byte, error) {
 	var mime string
 	var data []byte
