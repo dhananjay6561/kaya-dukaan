@@ -557,7 +557,10 @@ if ("speechSynthesis" in window) speechSynthesis.getVoices();
 
 function showTab(tab) {
   S.tab = tab;
-  document.querySelectorAll("#tabs [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  document.querySelectorAll("#tabs [role=tab]").forEach((b) => {
+    b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    b.tabIndex = b.dataset.tab === tab ? 0 : -1;
+  });
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== "panel-" + tab));
 }
 
@@ -902,9 +905,9 @@ function bindUI() {
   orient();
   wide.addEventListener("change", orient);
   $("#tabs").addEventListener("keydown", (e) => {
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
     const i = tabs.indexOf(document.activeElement);
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     if (!step || i < 0) return;
     e.preventDefault();
     const next = tabs[(i + step + tabs.length) % tabs.length];

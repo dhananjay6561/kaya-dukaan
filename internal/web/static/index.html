@@ -93,12 +93,12 @@
     </button>
     <div class="stats" id="stats"></div>
     <div class="tabs" role="tablist" id="tabs">
-      <button role="tab" data-tab="khata" aria-selected="true"><span data-t="tabKhata">Khata</span> <span class="count" id="tabKhata"></span></button>
-      <button role="tab" data-tab="ledger" aria-selected="false"><span data-t="tabLedger">Ledger</span></button>
-      <button role="tab" data-tab="stock" aria-selected="false"><span data-t="tabStock">Stock</span> <span class="count warn" id="tabStock"></span></button>
-      <button role="tab" data-tab="whatsapp" aria-selected="false">WhatsApp <span class="led" id="tabWa"></span></button>
+      <button role="tab" id="tab-khata" data-tab="khata" aria-controls="panel-khata" aria-selected="true" tabindex="0"><span data-t="tabKhata">Khata</span> <span class="count" id="tabKhata"></span></button>
+      <button role="tab" id="tab-ledger" data-tab="ledger" aria-controls="panel-ledger" aria-selected="false" tabindex="-1"><span data-t="tabLedger">Ledger</span></button>
+      <button role="tab" id="tab-stock" data-tab="stock" aria-controls="panel-stock" aria-selected="false" tabindex="-1"><span data-t="tabStock">Stock</span> <span class="count warn" id="tabStock"></span></button>
+      <button role="tab" id="tab-whatsapp" data-tab="whatsapp" aria-controls="panel-whatsapp" aria-selected="false" tabindex="-1">WhatsApp <span class="led" id="tabWa"></span></button>
     </div>
-    <div class="panel" id="panel-khata" role="tabpanel">
+    <div class="panel" id="panel-khata" role="tabpanel" aria-labelledby="tab-khata">
       <h2 class="panel-title" data-t="tabKhata">Khata</h2>
       <div class="panel-bar"><span id="overdueNote"></span><button class="small" data-say="आज का हिसाब सुनाओ"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z"/></svg><span data-t="summaryBtn">आज का हिसाब</span></button></div>
       <ul class="customers" id="customers"></ul>
@@ -107,12 +107,12 @@
         <ul class="rows" id="reminders"></ul>
       </div>
     </div>
-    <div class="panel" id="panel-ledger" role="tabpanel" hidden>
+    <div class="panel" id="panel-ledger" role="tabpanel" aria-labelledby="tab-ledger" hidden>
       <h2 class="panel-title" data-t="tabLedger">Ledger</h2>
       <div class="panel-note" data-t="ledgerNote">Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.</div>
       <ul class="ledger" id="ledger"></ul>
     </div>
-    <div class="panel" id="panel-stock" role="tabpanel" hidden>
+    <div class="panel" id="panel-stock" role="tabpanel" aria-labelledby="tab-stock" hidden>
       <h2 class="panel-title" data-t="tabStock">Stock</h2>
       <div class="panel-note" data-t="stockNote">Say “aata khatam ho raha hai” and Kaya drafts the order. It goes out only after your “haan”.</div>
       <ul class="rows stock" id="stock"></ul>
@@ -121,7 +121,7 @@
         <ul class="rows" id="orders"></ul>
       </div>
     </div>
-    <div class="panel" id="panel-whatsapp" role="tabpanel" hidden>
+    <div class="panel" id="panel-whatsapp" role="tabpanel" aria-labelledby="tab-whatsapp" hidden>
       <h2 class="panel-title">WhatsApp</h2>
       <div id="waCard"></div>
     </div>
