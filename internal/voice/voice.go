@@ -136,7 +136,7 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 		t.note(ctx.Err() == nil)
 		return nil, err
 	}
-	t.note(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500)
+	t.note(resp.StatusCode >= 500)
 	if resp.StatusCode >= 300 {
 		msg := string(audio)
 		if len(msg) > 200 {

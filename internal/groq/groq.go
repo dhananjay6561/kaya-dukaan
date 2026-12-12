@@ -80,11 +80,13 @@ func retryable(err error) bool {
 	return err != nil
 }
 
-// outage reports an error that says Groq itself is down or overloaded, as opposed to this request.
+// outage reports an error that says Groq itself is down, as opposed to this request. A rate limit
+// answers at once and passes, so it is not one: counting it would turn the models off for every shop
+// during a busy minute.
 func outage(err error) bool {
 	var se *StatusError
 	if errors.As(err, &se) {
-		return se.Code == http.StatusTooManyRequests || se.Code >= 500
+		return se.Code >= 500
 	}
 	var ue *url.Error
 	return errors.As(err, &ue)
