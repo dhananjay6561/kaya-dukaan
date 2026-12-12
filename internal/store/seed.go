@@ -145,11 +145,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, shopID, p.name, p.aliases, p.unit, p.s
 }
 
 // ResetDemo deletes the demo shop and seeds it again. The phones a presenter attached (the owner's,
-// and the distributors' and customers' by name) are put back, so WhatsApp keeps reaching the demo.
+// and the distributors' and customers' by name, with a customer's STOP) are put back, so WhatsApp
+// keeps reaching the demo and never a number that opted out.
 func (s *Store) ResetDemo(ctx context.Context) error {
 	type phone struct {
 		table, name, phone string
-		replied            bool
+		replied, off       bool
 	}
 	var owner string
 	var phones []phone
@@ -160,15 +161,15 @@ WHERE s.is_demo AND m.role = 'owner' AND m.removed_at IS NULL ORDER BY s.id LIMI
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-SELECT 'distributors', d.name, d.phone, false FROM distributors d JOIN shops s ON s.id = d.shop_id WHERE s.is_demo AND COALESCE(d.phone, '') <> ''
+SELECT 'distributors', d.name, d.phone, false, false FROM distributors d JOIN shops s ON s.id = d.shop_id WHERE s.is_demo AND COALESCE(d.phone, '') <> ''
 UNION ALL
-SELECT 'customers', c.name, c.phone, c.replied_at IS NOT NULL FROM customers c JOIN shops s ON s.id = c.shop_id WHERE s.is_demo AND COALESCE(c.phone, '') <> ''`)
+SELECT 'customers', c.name, c.phone, c.replied_at IS NOT NULL, c.reminders_off_at IS NOT NULL FROM customers c JOIN shops s ON s.id = c.shop_id WHERE s.is_demo AND COALESCE(c.phone, '') <> ''`)
 		if err != nil {
 			return err
 		}
 		if phones, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (phone, error) {
 			var p phone
-			err := r.Scan(&p.table, &p.name, &p.phone, &p.replied)
+			err := r.Scan(&p.table, &p.name, &p.phone, &p.replied, &p.off)
 			return p, err
 		}); err != nil {
 			return err
@@ -195,8 +196,8 @@ SELECT 'customers', c.name, c.phone, c.replied_at IS NOT NULL FROM customers c J
 		if p.table == "distributors" {
 			err = s.SetDistributorPhone(ctx, demo.ID, p.name, p.phone)
 		} else {
-			_, err = s.shop(demo.ID).exec(ctx, `UPDATE customers SET phone = $3, replied_at = CASE WHEN $4 THEN now() END
-WHERE shop_id = $1 AND name = $2`, demo.ID, p.name, p.phone, p.replied)
+			_, err = s.shop(demo.ID).exec(ctx, `UPDATE customers SET phone = $3, replied_at = CASE WHEN $4 THEN now() END,
+  reminders_off_at = CASE WHEN $5 THEN now() END WHERE shop_id = $1 AND name = $2`, demo.ID, p.name, p.phone, p.replied, p.off)
 		}
 		if err != nil {
 			return err
