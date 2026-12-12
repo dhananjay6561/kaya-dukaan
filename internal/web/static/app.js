@@ -286,9 +286,15 @@ function live() {
   const me = Math.random().toString(36).slice(2);
   const channel = new BroadcastChannel("kd.events");
   let leading = false;
+  // A tab that joins or comes into view asks the holder: an open stream says so, a broken one is retried at once.
   channel.onmessage = ({ data }) => {
     if (leading) {
-      if (data.join && es && es.readyState === EventSource.OPEN && opened > 0) channel.postMessage({ live: data.join });
+      if (!data.join) return;
+      if (es && es.readyState === EventSource.OPEN && opened > 0) channel.postMessage({ live: data.join });
+      else if (!es || es.readyState === EventSource.CLOSED) {
+        backoff = 1000;
+        listen();
+      }
       return;
     }
     if (data.live === me && !opened) {
@@ -297,6 +303,9 @@ function live() {
     }
     if (data.event) onEvent(data.event);
   };
+  document.addEventListener("visibilitychange", () => {
+    if (!leading && document.visibilityState === "visible") channel.postMessage({ join: me });
+  });
   const lead = () => {
     leading = true;
     shared = channel;
