@@ -548,9 +548,10 @@ var (
 	ErrNotYours      = errors.New("someone else made the last change")
 )
 
-// UndoLast reverses the newest undoable action made within the window. With onlyBy set it reverses
-// that member's newest one, and ErrNotYours means only someone else's is left to undo.
-func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration, onlyBy *int64) (*Action, error) {
+// UndoLast reverses the newest undoable action made within the window, with customer set only an
+// entry of that customer. With onlyBy set it reverses that member's newest one, and ErrNotYours
+// comes with someone else's action when only theirs is left to undo.
+func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration, onlyBy, customer *int64) (*Action, error) {
 	var a Action
 	err := s.inShop(ctx, shopID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
@@ -558,7 +559,8 @@ SELECT id, kind, summary, ref_table, ref_id, created_at, member_id
 FROM actions
 WHERE shop_id = $1 AND undone_at IS NULL AND ref_table IN ('entries', 'orders', 'stock_moves')
   AND created_at > now() - make_interval(secs => $2)
-ORDER BY COALESCE(member_id = $3, FALSE) DESC, id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds(), onlyBy).
+  AND ($4::bigint IS NULL OR ref_table = 'entries' AND ref_id IN (SELECT e.id FROM entries e WHERE e.shop_id = $1 AND e.customer_id = $4))
+ORDER BY COALESCE(member_id = $3, FALSE) DESC, id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds(), onlyBy, customer).
 			Scan(&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt, &a.MemberID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNothingToUndo
@@ -588,6 +590,9 @@ FROM stock_moves m WHERE m.id = $1 AND m.shop_id = $2 AND p.id = m.product_id AN
 		_, err = tx.Exec(ctx, `UPDATE actions SET undone_at = now() WHERE id = $1 AND shop_id = $2`, a.ID, shopID)
 		return err
 	})
+	if errors.Is(err, ErrNotYours) {
+		return &a, err
+	}
 	if err != nil {
 		return nil, err
 	}

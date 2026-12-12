@@ -1378,7 +1378,7 @@ func (t *turn) undo(ctx context.Context) (*Reply, error) {
 	if t.member.IsHelper() {
 		onlyBy = &t.member.ID
 	}
-	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, onlyBy)
+	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, onlyBy, nil)
 	if errors.Is(err, store.ErrNothingToUndo) {
 		return t.say(lNothingUndo).with("undo", nil), nil
 	}
