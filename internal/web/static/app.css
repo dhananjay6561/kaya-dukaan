@@ -228,6 +228,7 @@ ul.customers, ul.ledger, ul.rows { list-style: none; margin: 0; padding: 0; }
 .cust:hover { background: var(--raised); }
 .cust[aria-expanded="true"] { background: var(--raised); }
 .cust .name { font-weight: 500; font-size: 15px; }
+.cust .name, .ledger .nm { min-width: 0; overflow-wrap: anywhere; }
 .cust .alias { font-size: 13px; color: var(--muted); }
 .cust .bal { font-size: 16px; font-weight: 600; text-align: right; }
 .cust .bal.zero { color: var(--muted); font-weight: 400; font-size: 14px; }
