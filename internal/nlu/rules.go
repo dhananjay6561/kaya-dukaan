@@ -707,6 +707,21 @@ var contactCommand = set("stop unsubscribe start mat band chalu bhejo bhejiye bh
 // wrongNumber is every word a bare "wrong number" reply may be made of.
 var wrongNumber = set("wrong rong galat number numbr no ye yeh mera meri mujhe hai nahi sorry bhai ji please aap kaun koi")
 
+// saysWrongNumber finds "wrong number" or "galat number" that is not then denied ("wrong number
+// nahi hai").
+func saysWrongNumber(canon []string) bool {
+	for i := 0; i+1 < len(canon); i++ {
+		if !anyOf(canon[i:i+2], "wrong number", "rong number", "galat number", "wrong no") {
+			continue
+		}
+		if i+2 < len(canon) && anyOf(canon[i+2:i+3], "nahi", "nahin", "not") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // ContactWants reads a message from a customer that is only "STOP", "band karo" or "mat bhejo" as
 // stopping reminders, and only "START" or "chalu karo" as restarting them. A message that says
 // anything else ("doodh band kar do", "bus stop pe hun") or negates the command ("start mat
@@ -722,7 +737,7 @@ func (Rules) ContactWants(_ context.Context, text string) (string, error) {
 		canon[i] = Canon(t)
 		wrong = wrong && wrongNumber[canon[i]]
 	}
-	if wrong && anyOf(canon, "wrong number", "rong number", "galat number", "wrong no") {
+	if wrong && saysWrongNumber(canon) {
 		return WantWrong, nil
 	}
 	for _, c := range canon {
