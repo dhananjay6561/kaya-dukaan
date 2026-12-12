@@ -12,6 +12,7 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -571,7 +572,7 @@ func TestSentIDsAreForgottenAfterAWhile(t *testing.T) {
 }
 
 func TestAFailedFirstConnectionKeepsRetrying(t *testing.T) {
-	s := newRealSession(&store.Device{})
+	s := newRealSession(&store.Device{ID: &types.JID{User: "919800000001", Device: 3, Server: types.DefaultUserServer}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if !s.InitialAutoReconnect || !s.EnableAutoReconnect {
 		t.Fatal("a device that starts while the network is down would stay in connecting until someone repairs it")
 	}

@@ -108,17 +108,22 @@ func New(ctx context.Context, dbURL string, log *slog.Logger, handler Handler) (
 		if err != nil {
 			return nil, err
 		}
-		return newRealSession(device), nil
+		return newRealSession(device, log), nil
 	}
 	return newClient(log, handler, newSession), nil
 }
 
-// newRealSession keeps retrying a first connection that failed for network reasons, so a linked
-// device that starts while the network is down connects when it comes back instead of staying in
-// connecting.
-func newRealSession(device *store.Device) realSession {
+// newRealSession keeps retrying a linked device's first connection that failed for network
+// reasons, so a device that starts while the network is down connects when it comes back instead
+// of staying in connecting. whatsmeow never retries an unlinked device, so that error is returned
+// as before. Each failed retry is logged, since whatsmeow's own log is off.
+func newRealSession(device *store.Device, log *slog.Logger) realSession {
 	cli := whatsmeow.NewClient(device, waLog.Noop)
-	cli.InitialAutoReconnect = true
+	cli.InitialAutoReconnect = device.ID != nil
+	cli.AutoReconnectHook = func(err error) bool {
+		log.Warn("whatsapp reconnect failed, trying again", "err", err)
+		return true
+	}
 	return realSession{cli}
 }
 
