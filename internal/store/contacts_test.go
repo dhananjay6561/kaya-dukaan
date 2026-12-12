@@ -5,6 +5,9 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
 )
@@ -27,7 +30,7 @@ func TestPhoneKeys(t *testing.T) {
 	}
 }
 
-func TestContactsByPhoneMatchesEverySavedFormAcrossShops(t *testing.T) {
+func TestContactsByPhoneMatchesShopsThatWroteWithin30Days(t *testing.T) {
 	st, pool, a, b := twoShops(t)
 	ctx := context.Background()
 	exec := func(sql string, args ...any) {
@@ -36,45 +39,146 @@ func TestContactsByPhoneMatchesEverySavedFormAcrossShops(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	lookup := func() []ContactRef {
+		t.Helper()
+		refs, err := st.ContactsByPhone(ctx, "919800000002")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return refs
+	}
 	exec(`UPDATE customers SET phone = '98000 00002' WHERE shop_id = $1`, a)
 	exec(`UPDATE distributors SET phone = '+91-98000-00002' WHERE shop_id = $1`, b)
 	exec(`INSERT INTO customers (shop_id, name, phone) VALUES ($1, 'Someone Else', '919800000003')`, b)
 
-	refs, err := st.ContactsByPhone(ctx, "919800000002")
-	if err != nil {
-		t.Fatal(err)
+	if refs := lookup(); len(refs) != 0 {
+		t.Fatalf("a number no shop wrote to is nobody's contact: %+v", refs)
 	}
-	if len(refs) != 2 {
-		t.Fatalf("want the customer of shop %d and the distributor of shop %d, got %+v", a, b, refs)
-	}
-	if refs[0].ShopID != a || refs[0].Kind != KindCustomer || refs[1].ShopID != b || refs[1].Kind != KindDistributor {
-		t.Fatalf("with nothing sent, customers come first: %+v", refs)
-	}
-	if refs[0].Fresh || refs[1].Fresh {
-		t.Fatalf("nothing was sent yet: %+v", refs)
+	exec(`UPDATE orders SET status = 'sent', created_at = now() - interval '31 days' WHERE shop_id = $1`, b)
+	if refs := lookup(); len(refs) != 0 {
+		t.Fatalf("an order 31 days ago no longer makes it a contact: %+v", refs)
 	}
 
-	exec(`UPDATE orders SET status = 'sent' WHERE shop_id = $1`, b)
-	refs, err = st.ContactsByPhone(ctx, "919800000002")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if refs[0].ShopID != b || !refs[0].Fresh || refs[1].Fresh {
-		t.Fatalf("the shop that sent an order should come first: %+v", refs)
-	}
-	exec(`UPDATE reminders SET status = 'sent', created_at = now() + interval '1 minute' WHERE shop_id = $1`, a)
-	refs, err = st.ContactsByPhone(ctx, "919800000002")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if refs[0].ShopID != a || !refs[0].Fresh || !refs[1].Fresh {
-		t.Fatalf("the newest send should come first: %+v", refs)
+	exec(`UPDATE orders SET created_at = now() - interval '10 days' WHERE shop_id = $1`, b)
+	refs := lookup()
+	if len(refs) != 1 || refs[0].ShopID != b || refs[0].Kind != KindDistributor || refs[0].Fresh {
+		t.Fatalf("an order 10 days ago: want shop %d's distributor, not fresh, got %+v", b, refs)
 	}
 
-	for _, phone := range []string{"919800000009", "12", ""} {
+	exec(`UPDATE reminders SET status = 'sent', created_at = now() - interval '1 day' WHERE shop_id = $1`, a)
+	refs = lookup()
+	if len(refs) != 2 || refs[0].ShopID != a || !refs[0].Fresh || refs[1].ShopID != b || refs[1].Fresh {
+		t.Fatalf("the reminder a day ago comes first and is fresh: %+v", refs)
+	}
+	exec(`UPDATE orders SET created_at = now() WHERE shop_id = $1`, b)
+	if refs = lookup(); refs[0].ShopID != b || !refs[0].Fresh || !refs[1].Fresh {
+		t.Fatalf("the newest send comes first: %+v", refs)
+	}
+
+	for _, phone := range []string{"919800000003", "919800000009", "12", ""} {
 		if refs, err := st.ContactsByPhone(ctx, phone); err != nil || len(refs) != 0 {
 			t.Fatalf("%q matched %+v (%v)", phone, refs, err)
 		}
+	}
+}
+
+func TestContactStateExpiresAndIsClaimedOnce(t *testing.T) {
+	pool := dbtest.New(t)
+	st := New(pool)
+	ctx := context.Background()
+	type pick struct {
+		Shop int64 `json:"shop"`
+	}
+	var p pick
+	if ok, err := st.ContactState(ctx, "919800000002", "pick", &p); ok || err != nil {
+		t.Fatalf("empty state: %v %v", ok, err)
+	}
+	if err := st.SetContactState(ctx, "919800000002", "pick", pick{7}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.ContactState(ctx, "919800000002", "pick", &p); !ok || err != nil || p.Shop != 7 {
+		t.Fatalf("kept pick: %v %+v %v", ok, p, err)
+	}
+	if ok, _ := st.ContactState(ctx, "919800000003", "pick", &p); ok {
+		t.Fatal("another number read this number's state")
+	}
+	if err := st.DropContactState(ctx, "919800000002", "pick"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := st.ContactState(ctx, "919800000002", "pick", &p); ok {
+		t.Fatal("a dropped state is still there")
+	}
+
+	for i, want := range []bool{true, false, false} {
+		if got, err := st.ClaimContactState(ctx, "919800000002", "ack:1", time.Hour); err != nil || got != want {
+			t.Fatalf("claim %d: %v (%v), want %v", i, got, err, want)
+		}
+	}
+	if got, _ := st.ClaimContactState(ctx, "919800000002", "ack:2", time.Hour); !got {
+		t.Fatal("another shop's claim is separate")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE contact_state SET expires_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.ClaimContactState(ctx, "919800000002", "ack:1", time.Hour); !got {
+		t.Fatal("an expired claim can be taken again")
+	}
+	if ok, _ := st.ContactState(ctx, "919800000002", "ack:2", &p); ok {
+		t.Fatal("an expired state is still read")
+	}
+	if err := st.SetContactState(ctx, "919800000002", "pick", pick{8}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contact_state WHERE phone = '919800000002' AND expires_at <= now()`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("expired rows left after a write: %d (%v)", n, err)
+	}
+}
+
+func TestOnlyTheSystemRoleReachesContactState(t *testing.T) {
+	st, pool, a, _ := twoShops(t)
+	ctx := context.Background()
+	if err := st.SetContactState(ctx, "919800000002", "pick", map[string]int64{"shop": a}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		`SELECT count(*) FROM contact_state`,
+		`INSERT INTO contact_state (phone, key, expires_at) VALUES ('1', 'x', now())`,
+		`DELETE FROM contact_state`,
+	} {
+		err := st.inShop(ctx, a, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, sql)
+			return err
+		})
+		if err == nil {
+			t.Errorf("the shop role ran %q", sql)
+		}
+	}
+	var enabled, forced bool
+	if err := pool.QueryRow(ctx, `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'contact_state'::regclass`).Scan(&enabled, &forced); err != nil || !enabled || !forced {
+		t.Fatalf("contact_state rls enabled %v, forced %v (%v)", enabled, forced, err)
+	}
+}
+
+func TestMarkRepliedTouchesOnlyThatShopsCustomers(t *testing.T) {
+	st, pool, a, b := twoShops(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `UPDATE customers SET phone = '919800000002'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkReplied(ctx, a, "+91 98000 00002"); err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := st.Customers(ctx, a)
+	cb, _ := st.Customers(ctx, b)
+	if !ca[0].Replied || cb[0].Replied {
+		t.Fatalf("replied: shop %d %v, shop %d %v", a, ca[0].Replied, b, cb[0].Replied)
+	}
+	if err := st.SetCustomersPhone(ctx, b, "919800000005"); err != nil {
+		t.Fatal(err)
+	}
+	if cb, _ = st.Customers(ctx, b); !cb[0].Replied {
+		t.Fatal("a demo number set from the settings should count as replied")
 	}
 }
 

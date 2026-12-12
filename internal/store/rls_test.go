@@ -96,7 +96,7 @@ SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
           (p.policyname = 'system_access' AND p.roles = ARRAY[$2]::name[]))) = 2
         FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname AND p.permissive = 'PERMISSIVE')
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname <> 'admin_audit' ORDER BY 1`, app, system)
+WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname NOT IN ('admin_audit', 'contact_state') ORDER BY 1`, app, system)
 	if err != nil {
 		t.Fatal(err)
 	}
