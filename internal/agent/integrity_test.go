@@ -2,8 +2,11 @@ package agent
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 )
 
 func (r *rig) count(sql string) int {
@@ -56,6 +59,40 @@ CREATE TRIGGER zz_slow BEFORE INSERT ON actions FOR EACH ROW EXECUTE FUNCTION zz
 	}
 	if n := r.count(`SELECT count(*) FROM entries WHERE amount = 777 AND undone_at IS NULL`); n != 0 {
 		t.Fatalf("%d entries of 777 are still live after undo", n)
+	}
+}
+
+func TestTwoInstancesUseUpOneYesOnce(t *testing.T) {
+	r := newRig(t)
+	r.sender.setConnected(true)
+	ctx := context.Background()
+	if err := r.st.SetDistributorPhone(ctx, r.shop, "Gupta Traders", "919800000001"); err != nil {
+		t.Fatal(err)
+	}
+	other := &Agent{Store: r.st, Fallback: nlu.Rules{}, Sender: r.sender, Log: r.a.Log, RateLimit: 1000}
+	const rounds = 15
+	for range rounds {
+		r.expect("aata ka order bhej do", "ऑर्डर भेजूँ")
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for _, a := range []*Agent{r.a, other} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if _, err := a.Handle(ctx, r.shop, Input{Text: "haan, bhej do", STTConfidence: -1, Source: "test"}); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+	}
+	if n := len(r.orders()); n != rounds {
+		t.Fatalf("%d confirmations placed %d orders", rounds, n)
+	}
+	if n := len(r.sender.messages()); n != rounds {
+		t.Fatalf("%d confirmations sent %d orders", rounds, n)
 	}
 }
 
