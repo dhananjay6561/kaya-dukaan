@@ -75,7 +75,8 @@ Every day at 9 pm IST (set by `SUMMARY_TIME`, which the first-entry message also
 
 - **Nothing saved on a bad hearing.** An empty or low-confidence transcript (traffic, TV, customers talking) gets "Awaaz saaf nahi aayi, ek baar phir boliye" and nothing is written.
 - **Amounts are always read back.** If no amount was said, Kaya asks "Kitne rupaye likhun?". When the LLM is on, an amount that does not appear in what was actually said is dropped, so a made-up number is never saved.
-- **Spoken numbers in Hindi and English.** "do sau saath" → 260, "dhai sau" → 250, "sade teen sau" → 350, "dedh hazaar" → 1,500, "two fifty" → 250, and Devanagari "पाँच सौ" → 500.
+- **One cap on every amount and count.** One entry is at most ₹10,00,000, and one order or stock move at most 10,000; a product's stock stops at 10,00,000. Above that Kaya says the most she writes and saves nothing, with or without the LLM, and the database refuses it too. Totals are added up so that no number of entries can overflow them.
+- **Spoken numbers in Hindi and English.** "do sau saath" → 260, "dhai sau" → 250, "sade teen sau" → 350, "dedh hazaar" → 1,500, "two fifty" → 250, "1.5 lakh" → 1,50,000, "2 lakh 50 hazaar" → 2,50,000, and Devanagari "पाँच सौ" → 500. Paise are rounded to the nearest rupee, half up: "260.50" is saved as ₹261 and read back that way. A number Kaya cannot read cleanly ("-500", "1e9", "1.234", "100 lakh lakh") makes her ask for the amount instead of saving.
 - **Names are fuzzy-matched** against each customer's aliases ("Sharma ji", "Ramesh bhaiya"). With two matches Kaya asks "Ramesh Yadav ya Ramesh Kumar?". An unknown name opens a new khata only after a "haan".
 - **Replies come back in the language spoken.** Hinglish is shown in Roman script, and Hindi replies are spoken from Devanagari so the voice sounds natural. A message in Kannada, Tamil, Telugu, Bengali, Gujarati, Gurmukhi (Punjabi) or Malayalam script is answered in that language, translated by the model when it is on and in Hindi otherwise.
 - **Nothing about the khata leaves without the owner's approval. Fixed system replies to a contact's own message may go out.** Orders and payment reminders always wait for "haan". The only lines Kaya sends on her own are five fixed templates, never written by a model, that carry nothing but the shop's name: "your reply was passed on", "your message went to the shop you picked", "which shop is this for?", "your STOP/START worked" and "this shop is not on Kaya right now". The owner's copy of the contact's message says which of them went back. A test fails if a template carries more, or if any code in the agent or the WhatsApp wiring (`cmd/dukaan`) other than the approved reminder, order, cancel, queue, owner-note and 9 pm summary paths sends a WhatsApp message.
@@ -266,7 +267,7 @@ Amounts are whole rupees (`BIGINT`, no paise). Every `shop_id` is `NOT NULL` wit
 | `paid_until` | `TIMESTAMPTZ` | nullable | End of the trial or the paid time. Set when setup is done (`TRIAL_PERIOD` from then); null for a shop that never finished setup and for the demo shop. |
 | `plan` | `TEXT` | not null, default `'trial'`, `CHECK` in (`trial`, `paid`) | `trial`, or `paid` once a super admin marks the shop paid. A `paid` shop always has a `paid_until` (`CHECK`). |
 | `admin_paused` | `BOOLEAN` | not null, default `false` | The super admin's pause. It suspends the shop, and no owner message can change it (unlike `paused`). |
-| `due_warned_at` | `TIMESTAMPTZ` | nullable | When the last "plan is over" line went out, so it goes out at most once a day (IST). |
+| `due_warned_at` | `TIMESTAMPTZ` | nullable | When the last "plan is over" line went out, so it goes out once a day (IST), and again when the shop falls due anew. |
 
 Unique index `shops_one_demo` on `(is_demo) WHERE is_demo`. The billing status (`trial`, `active`, `due`, `suspended`) is not stored. It is worked out on every read from `paid_until`, `plan`, `admin_paused` and `GRACE_PERIOD`; see [Trial, due and paused shops](#-trial-due-and-paused-shops).
 
@@ -301,7 +302,7 @@ Index `customers_shop` on `(shop_id)`, and `customers_phone_key` on the phone's 
 | `shop_id` | `BIGINT` | FK `shops`, cascade | Owning shop. |
 | `customer_id` | `BIGINT` | not null, FK `customers`, cascade | Whose khata. |
 | `kind` | `TEXT` | not null, `CHECK` in (`credit`, `payment`) | Udhaar given, or money received. |
-| `amount` | `BIGINT` | not null, `CHECK (amount > 0)` | Whole rupees. The sign comes from `kind`. |
+| `amount` | `BIGINT` | not null, `CHECK (amount > 0)`, `CHECK (amount <= 1000000 OR undone_at IS NOT NULL)` | Whole rupees, at most ₹10 lakh. The sign comes from `kind`. Older versions could save more; on start, any such entry is marked undone (the row stays) and logged with its shop and id, so it can be put back by hand if it was real. |
 | `items` | `TEXT` | not null, default `''` | What was bought, as said ("aata 10 kilo, tel"). |
 | `transcript` | `TEXT` | not null, default `''` | Exactly what was heard, kept for disputes. |
 | `audio_id` | `BIGINT` | FK `audio`, set null | The original voice note, when there was one. |
@@ -353,7 +354,7 @@ Index `distributors_shop` on `(shop_id)`, and `distributors_phone_key` on the ph
 | `name` | `TEXT` | not null | Like "Aata". |
 | `aliases` | `TEXT[]` | not null, default `'{}'` | Other spoken names, for matching. |
 | `unit` | `TEXT` | not null, default `''` | Like "bori" or "kilo". |
-| `stock` | `INT` | not null, default `0` | Units on hand. Kept at zero or above. |
+| `stock` | `INT` | not null, default `0` | Units on hand. Kept between zero and 10,00,000. |
 | `reorder_level` | `INT` | not null, default `0` | At or below this, the item is running low. |
 | `reorder_qty` | `INT` | not null, default `0` | The usual order size. |
 | `distributor_id` | `BIGINT` | FK `distributors`, set null | Who supplies it. |
@@ -371,7 +372,7 @@ Index `products_shop` on `(shop_id)`.
 | `shop_id` | `BIGINT` | FK `shops`, cascade | Owning shop. |
 | `distributor_id` | `BIGINT` | not null, FK `distributors`, cascade | Who the order goes to. |
 | `product_id` | `BIGINT` | FK `products`, set null | What was ordered. |
-| `qty` | `INT` | not null | How many. |
+| `qty` | `INT` | not null | How many, 1 to 10,000. |
 | `unit` | `TEXT` | not null, default `''` | In what unit. |
 | `message` | `TEXT` | not null | The order text for the distributor. |
 | `status` | `TEXT` | not null, default `'confirmed'`, `CHECK` in (`confirmed`, `sent`) | `confirmed` after the owner's "haan", `sent` once it went out on WhatsApp. An undone order is shown as `cancelled` but keeps its status. |
@@ -391,7 +392,7 @@ Index `orders_shop_created` on `(shop_id, created_at DESC)`.
 | `id` | `BIGSERIAL` | primary key | |
 | `shop_id` | `BIGINT` | FK `shops`, cascade | Owning shop. |
 | `product_id` | `BIGINT` | not null, FK `products`, cascade | Which product. |
-| `delta` | `INT` | not null | Units added (positive) or taken out (negative). |
+| `delta` | `INT` | not null | Units added (positive) or taken out (negative), at most 10,000 either way. |
 | `transcript` | `TEXT` | not null, default `''` | What was said. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `undone_at` | `TIMESTAMPTZ` | nullable | Set by undo, which also reverses the stock change. |
@@ -670,7 +671,7 @@ Every entry, action and message records which member it came from, and the dashb
 There is no payment gateway yet. Every new shop starts on a free trial (`TRIAL_PERIOD`, 30 days by default), and a super admin marks a shop as paid by hand on the [admin page](#️-super-admin).
 
 - **Trial / active:** Kaya works as usual.
-- **Due** (paid time is over): Kaya still works, and once a day (IST) adds one line to a reply or the 9 pm summary, like "आपका प्लान खत्म हो गया है, 7 दिन में सर्विस रुक जाएगी।"
+- **Due** (paid time is over): Kaya still works, and once a day (IST) adds one line to a reply or the 9 pm summary, like "आपका प्लान खत्म हो गया है, 7 दिन में सर्विस रुक जाएगी।" A shop that is paid and then falls due again the same day (only the admin's "make overdue" can do that) gets the line again, so the owner hears about the new due date.
 - **Suspended** (`GRACE_PERIOD` after it fell due, 7 days by default, or paused by the admin): Kaya only replies "सर्विस अभी बंद है। दोबारा चालू करने के लिए एडमिन से संपर्क करें।" She writes nothing and finishes no open question, voice notes are answered before any speech to text, and the 9 pm summary and queued reminders are held. The khata is kept.
 
 Marking a shop paid (30 days from the admin page) counts from:
@@ -683,7 +684,7 @@ Paying does not lift an admin pause: that stays until the admin lifts it. Remind
 
 The status is worked out from `paid_until` on every read and shows on each shop as `billing` (`status`, `paid_until`, `days_left`) in `GET /api/shops/{id}/state`. It is separate from the owner's own "ruk jao" / "chalu karo", so no owner message can lift it. The demo shop is never billed.
 
-Both periods take `30d` or a Go duration, so a live demo can run with `TRIAL_PERIOD=2m GRACE_PERIOD=2m`. Use demo periods only on a demo database: `GRACE_PERIOD` applies to every shop at once, including ones that fell due before a restart. Shops that existed before billing always start on the default 30 day trial, whatever `TRIAL_PERIOD` is.
+Both periods take `30d` or a Go duration of at least a second (anything shorter or unreadable gives the default), so a live demo can run with `TRIAL_PERIOD=2m GRACE_PERIOD=2m`. A shop exactly at the end of its grace still counts as due, both on the dashboard and when it is marked paid. Use demo periods only on a demo database: `GRACE_PERIOD` applies to every shop at once, including ones that fell due before a restart. Shops that existed before billing always start on the default 30 day trial, whatever `TRIAL_PERIOD` is.
 
 ## 🛡️ Super admin
 
@@ -768,6 +769,7 @@ internal/
   nlu/             Devanagari transliteration, spoken numbers, name matching, built-in parser, LLM parser
   agent/           the conversation, confirmation flows and every reply line (Hinglish, Hindi, English)
   billing/         trial, due and suspended status, worked out from paid_until
+  limits/          the caps on amounts, counts and totals that the parsers and the store share
   store/           Postgres queries and the demo seed
   db/              the schema, roles and row-level security policies
   groq/            Whisper and LLM client
@@ -796,12 +798,12 @@ Lint and vulnerability checks, as CI runs them:
 gofmt -l . && go vet ./... && golangci-lint run && govulncheck ./...
 ```
 
-- `internal/store` (with `KD_TEST_DB`): join codes (wrong, used, expired, replaced, a taken number keeping the code live), removing a helper (never the owner, never across shops, the number freed, their entries still attributed), the app role unable to add or change members, a helper's undo reaching only their own entries, and row-level security on every table: a shop sees and changes only its own rows, no shop sees nothing, writes with another shop's id are refused, a shop cannot change its own `is_demo` or `phone`, the system role sees every shop, pooled connections never keep a shop, and only `scope.go` touches the pool.
+- `internal/store` (with `KD_TEST_DB`): join codes (wrong, used, expired, replaced, a taken number keeping the code live), removing a helper (never the owner, never across shops, the number freed, their entries still attributed), the app role unable to add or change members, a helper's undo reaching only their own entries, and row-level security on every table: a shop sees and changes only its own rows, no shop sees nothing, writes with another shop's id are refused, a shop cannot change its own `is_demo` or `phone`, the system role sees every shop, pooled connections never keep a shop, and only `scope.go` touches the pool. Amounts and counts outside the caps refused by the store and the database, sums held at their bound instead of overflowing, an old entry above the cap undone on the next start, and MarkPaid agreeing with Derive at the exact end of the paid time and of the grace.
 - `internal/db`: how role names are cleaned from database names, the Postgres 16 check, and (with `KD_TEST_DB`) migrate twice without remaking policies while repairing changed or extra ones, on a database from before row-level security, owner rows for shops from before members (as a superuser and as a `CREATEROLE` owner, run twice), as a `CREATEROLE` owner, without the roles, refusing roles that can log in or bypass, revoking connect only as the owner, and two databases on one server that cannot reach each other.
-- `internal/billing`: trial, due and suspended status at fake times, and reading `30d` / `10m` periods.
-- `internal/agent` (with `KD_TEST_DB`): the agent end to end, including due warnings once a day, a suspended shop writing nothing, paying to come back, the demo shop never being billed, every intent the parser can return other than `onboard` and `unknown` getting its own answer, an open question of a kind Kaya does not handle being dropped, at most 20 entries held during setup, and a sign-up code sent again after making its shop failed finishing that shop as a new one, in the app's language.
-- `internal/nlu`: the built-in parser on real shop phrases, spoken numbers in Hindi and English, Devanagari, helper phrases and join codes, the LLM never keeping a helper number the owner did not say, the model's prompt offering exactly the intents the parser accepts, and every Indian script Kaya answers in being recognised.
-- `cmd/dukaan` (with `KD_TEST_DB`): helpers over WhatsApp end to end: joining with a code, wrong, expired, used and rate-limited codes making no shop, another shop's number refused, a helper's entry landing in the owner's khata with who wrote it and never seeing another shop, owner-only actions refused, questions answered only by whom they were asked, removal and the removed number starting its own shop, and a suspended shop's helper getting the off line. Signing up: the code making the shop and starting setup as its owner (in the app's language when it sends one), the code only counting from its own number, wrong and expired "KAYA" codes getting the new-code line and running out, a helper code and an owner's own 6-digit message still working while a sign-up waits, owners and helpers signing in as themselves (with the warning), the admin page seeing a signed-up shop at once, open mode still starting shops, and with `WHATSAPP_SIGNUP=code` a stranger's text or voice note getting one sign-up line a day and saving nothing. Without a database: shutdown waiting for running requests, cutting those still open after five seconds, and ending open dashboard streams at once, and a `your_…` placeholder setting counting as unset.
+- `internal/billing`: trial, due and suspended status at fake times, and reading `30d` / `10m` periods, with anything under a second giving the default.
+- `internal/agent` (with `KD_TEST_DB`): the agent end to end, including due warnings once a day, huge and unclear amounts and counts asked again and never saved, a suspended shop writing nothing, paying to come back, the demo shop never being billed, every intent the parser can return other than `onboard` and `unknown` getting its own answer, an open question of a kind Kaya does not handle being dropped, at most 20 entries held during setup, and a sign-up code sent again after making its shop failed finishing that shop as a new one, in the app's language.
+- `internal/nlu`: the built-in parser on real shop phrases, spoken numbers in Hindi and English, paise, lakh and hazaar together, signs, exponents and numbers past the cap on both parsers, Devanagari, helper phrases and join codes, the LLM never keeping a helper number the owner did not say, the model's prompt offering exactly the intents the parser accepts, and every Indian script Kaya answers in being recognised.
+- `cmd/dukaan` (with `KD_TEST_DB`): helpers over WhatsApp end to end: joining with a code, wrong, expired, used and rate-limited codes making no shop, another shop's number refused, a helper's entry landing in the owner's khata with who wrote it and never seeing another shop, owner-only actions refused, questions answered only by whom they were asked, removal and the removed number starting its own shop, and a suspended shop's helper getting the off line, and a helper's huge amounts never stopping the shop. Signing up: the code making the shop and starting setup as its owner (in the app's language when it sends one), the code only counting from its own number, wrong and expired "KAYA" codes getting the new-code line and running out, a helper code and an owner's own 6-digit message still working while a sign-up waits, owners and helpers signing in as themselves (with the warning), the admin page seeing a signed-up shop at once, open mode still starting shops, and with `WHATSAPP_SIGNUP=code` a stranger's text or voice note getting one sign-up line a day and saving nothing. Without a database: shutdown waiting for running requests, cutting those still open after five seconds, and ending open dashboard streams at once, and a `your_…` placeholder setting counting as unset.
 - `internal/wa`: the WhatsApp link lifecycle against a fake session, including a stale QR timeout that must never undo a newer link, expired codes, logouts, reconnects and concurrent refreshes, a linked device's failed first connection retrying and logging while an unlinked one gets its error, a link started from a dashboard request outliving the request but ending with the client, and Kaya's own messages known by their id for ten minutes and by their device always. The per-chat queue: one chat in order and never two at once, chats in parallel, a waiting worker waking at once, a busy chat never holding up WhatsApp's event loop, groups and statuses kept out, and the flood cap, told once per flood with the chat masked.
 - `internal/groq` and `internal/voice`: the model chain falling through rate limits and outages, a model named twice tried once, and a spoken line rendered twice at once cached once.
 - `internal/store` (with `KD_TEST_DB`): the admin table's statuses, counts, last active and entries in one query, and the audit log, which only the system role can add to or read.
