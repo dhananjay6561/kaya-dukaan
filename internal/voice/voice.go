@@ -25,6 +25,7 @@ type TTS struct {
 	mu    sync.Mutex
 	cache map[string][]byte
 	order []string
+	bytes int
 }
 
 // Options shape how Kaya sounds. The defaults aim for a warm, friendly shopkeeper's helper rather
@@ -130,11 +131,21 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 	return audio, nil
 }
 
-const cachedLines = 300
+const (
+	cachedLines = 300
+	cachedBytes = 32 << 20
+	// cachedLine is the longest line kept: the fixed lines worth caching are short, and one long
+	// line must not push them all out.
+	cachedLine = 1 << 20
+)
 
-// keep caches one rendered line. Two replies can render the same line at once; it is listed once,
-// or its stale second listing would later evict it early.
+// keep caches one rendered line, dropping the oldest past cachedLines or cachedBytes. Two replies
+// can render the same line at once; it is listed once, or its stale second listing would later
+// evict it early.
 func (t *TTS) keep(k string, audio []byte) {
+	if len(audio) > cachedLine {
+		return
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if _, ok := t.cache[k]; ok {
@@ -142,7 +153,9 @@ func (t *TTS) keep(k string, audio []byte) {
 	}
 	t.cache[k] = audio
 	t.order = append(t.order, k)
-	if len(t.order) > cachedLines {
+	t.bytes += len(audio)
+	for len(t.order) > cachedLines || t.bytes > cachedBytes {
+		t.bytes -= len(t.cache[t.order[0]])
 		delete(t.cache, t.order[0])
 		t.order = t.order[1:]
 	}
