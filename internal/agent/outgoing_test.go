@@ -187,3 +187,26 @@ func TestACustomerWhoTurnedRemindersOffGetsNone(t *testing.T) {
 		t.Fatalf("want one reminder to the other overdue customer, got %v", r.sender.messages())
 	}
 }
+
+func TestARecipientWhoRunsAShopOnKayaIsToldToWriteToTheShop(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.ownedBy("Sharma ji", "919811110001")
+	if err := r.st.SetDistributorPhone(ctx, r.shop, "Gupta Traders", "919800000001"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.CreateShop(ctx, "919800000001"); err != nil {
+		t.Fatal(err)
+	}
+	r.sender.setConnected(true)
+	r.expect("aata ka order bhej do", "ऑर्डर भेजूँ")
+	r.expect("haan, bhej do", "व्हाट्सऐप पर मिल गया")
+	got := r.sentTo("919800000001")
+	if len(got) != 1 {
+		t.Fatalf("want one order, got %v", r.sender.messages())
+	}
+	contains(t, "the order to a shopkeeper on Kaya", got[0], "apne aap bheja hai", "Jawab dena ho to dukaan ke number par likhiye", "+91 98111 10001")
+	if strings.Contains(got[0], "Yahin jawab") {
+		t.Fatalf("a member's reply goes to their own shop, so it must not be invited here:\n%s", got[0])
+	}
+}
