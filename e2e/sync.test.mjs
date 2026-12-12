@@ -430,6 +430,32 @@ for (const [w, h] of [[390, 844], [1440, 900]]) {
   });
 }
 
+test("a long shop name without spaces wraps instead of spilling", async () => {
+  const shop = await api("/api/shops", {});
+  await say(shop.id, "Namaste", "typed");
+  await say(shop.id, "Shreeganeshkiranaandgeneralstoresmainbazaarroadnearoldbusstand", "typed");
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.evaluateOnNewDocument((id) => localStorage.setItem("kd.shop", String(id)), shop.id);
+  try {
+    for (const [w, h] of [[360, 740], [768, 1024], [1440, 900]]) {
+      await page.setViewport({ width: w, height: h });
+      await page.goto(BASE, { waitUntil: "domcontentloaded" });
+      await ready(page);
+      const r = await page.evaluate(() => {
+        const h1 = document.querySelector("#shopName");
+        const box = document.querySelector(".talk").getBoundingClientRect();
+        return { name: h1.textContent, right: h1.getBoundingClientRect().right, edge: box.right, over: h1.scrollWidth - h1.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      assert.ok(r.name.length >= 40 && !/\s/.test(r.name), `the shop was not named: ${r.name}`);
+      assert.ok(r.right <= r.edge && r.over <= 0 && r.page <= 0, `the name spills at ${w}px: ${JSON.stringify(r)}`);
+    }
+  } finally {
+    await page.evaluate(() => localStorage.removeItem("kd.shop"));
+    await page.close();
+  }
+});
+
 test("a start-up error is shown on a wide screen", async () => {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
