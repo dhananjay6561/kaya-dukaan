@@ -188,6 +188,21 @@ func TestACustomerWhoTurnedRemindersOffGetsNone(t *testing.T) {
 	}
 }
 
+func TestAShopWithNoNameIsCalledDukaan(t *testing.T) {
+	r := newRig(t)
+	r.exec(`UPDATE shops SET name = '' WHERE id = $1`, r.shop)
+	if err := r.st.SetDistributorPhone(context.Background(), r.shop, "Gupta Traders", "919800000001"); err != nil {
+		t.Fatal(err)
+	}
+	r.sender.setConnected(true)
+	r.expect("aata ka order bhej do", "ऑर्डर भेजूँ")
+	r.expect("haan, bhej do", "व्हाट्सऐप पर मिल गया")
+	got := r.sentTo("919800000001")
+	if len(got) != 1 || !strings.Contains(got[0], "*Dukaan* se naya order") || strings.Contains(got[0], "Aapki") {
+		t.Fatalf("a nameless shop should be called Dukaan: %q", got)
+	}
+}
+
 func TestARecipientWhoRunsAShopOnKayaIsToldToWriteToTheShop(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
