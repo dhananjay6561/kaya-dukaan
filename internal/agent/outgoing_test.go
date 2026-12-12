@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -46,10 +47,39 @@ func contains(t *testing.T, what, got string, want ...string) {
 	}
 }
 
-func TestAReminderSaysWhoItIsFromAndTheRecentKhata(t *testing.T) {
+func TestAFirstReminderCarriesOnlyTheShopAndTheTotal(t *testing.T) {
 	r := newRig(t)
 	r.ownedBy("Sharma ji", "919811110001")
 	r.exec(`UPDATE customers SET phone = '919800000002' WHERE name = 'Ramesh Yadav'`)
+	r.sender.setConnected(true)
+	r.expect("Ramesh bhaiya ko yaad dilao", "(…0002)")
+	r.expect("haan", "याद दिला दिया")
+	got := r.sentTo("919800000002")
+	if len(got) != 1 {
+		t.Fatalf("want one reminder, got %v", r.sender.messages())
+	}
+	contains(t, "the first reminder", got[0],
+		"Namaste Ramesh Yadav,",
+		"*Apna Kirana Store* se ek chhoti si yaad: aapka *₹880* baaki hai",
+		"Kaya ne Apna Kirana Store ki taraf se apne aap bheja hai",
+		"Yahin jawab denge to dukaan tak pahunch jayega")
+	for _, never := range []string{"Sharma ji", "98111", "11110001", "₹540", "Haal ka hisaab", "Kul baaki"} {
+		if strings.Contains(got[0], never) {
+			t.Fatalf("a first reminder must carry only the shop and the total, found %q:\n%s", never, got[0])
+		}
+	}
+	if reminders := r.reminders(); reminders[0].Message != got[0] {
+		t.Fatalf("the saved reminder differs from the one sent:\n%s\n---\n%s", reminders[0].Message, got[0])
+	}
+}
+
+func TestAReminderAfterTheCustomerRepliedCarriesTheRecentKhata(t *testing.T) {
+	r := newRig(t)
+	r.ownedBy("Sharma ji", "919811110001")
+	r.exec(`UPDATE customers SET phone = '919800000002' WHERE name = 'Ramesh Yadav'`)
+	if err := r.st.MarkReplied(context.Background(), r.shop, "919800000002"); err != nil {
+		t.Fatal(err)
+	}
 	r.sender.setConnected(true)
 	r.expect("Ramesh bhaiya ko yaad dilao", "याद दिलाऊँ")
 	r.expect("haan", "याद दिला दिया")
@@ -58,22 +88,15 @@ func TestAReminderSaysWhoItIsFromAndTheRecentKhata(t *testing.T) {
 		t.Fatalf("want one reminder, got %v", r.sender.messages())
 	}
 	contains(t, "the reminder", got[0],
-		"Namaste Ramesh Yadav,",
-		"*Apna Kirana Store* (Sharma ji)",
-		"aapka *₹880* baaki hai",
+		"*Apna Kirana Store* se ek chhoti si yaad: aapka *₹880* baaki hai",
 		"udhaar ₹540", "jama ₹400", "udhaar ₹460", "udhaar ₹280",
 		"Kul baaki: *₹880*",
-		"Dukaan ka number: +91 98111 10001",
-		"Kaya ne Apna Kirana Store ki taraf se apne aap bheja hai",
-		"Yahin jawab denge to dukaan tak pahunch jayega")
-	if strings.Index(got[0], "₹540") > strings.Index(got[0], "₹280") {
-		t.Fatalf("khata lines should run oldest to newest:\n%s", got[0])
+		"Yahin jawab denge")
+	if strings.Index(got[0], "₹540") > strings.Index(got[0], "₹280") || strings.Contains(got[0], "…") {
+		t.Fatalf("all four lines, oldest first:\n%s", got[0])
 	}
-	if strings.Contains(got[0], "…") {
-		t.Fatalf("all four lines fit, nothing should be cut:\n%s", got[0])
-	}
-	if reminders := r.reminders(); reminders[0].Message != got[0] {
-		t.Fatalf("the saved reminder differs from the one sent:\n%s\n---\n%s", reminders[0].Message, got[0])
+	if strings.Contains(got[0], "98111") || strings.Contains(got[0], "Sharma ji") {
+		t.Fatalf("the owner's name or number went out:\n%s", got[0])
 	}
 
 	r.expect("Ramesh bhaiya ne 120 udhaar liya", "₹1,000")
@@ -86,7 +109,7 @@ func TestAReminderSaysWhoItIsFromAndTheRecentKhata(t *testing.T) {
 	}
 }
 
-func TestAQueuedReminderCarriesTheSameDetails(t *testing.T) {
+func TestAQueuedReminderKeepsItsText(t *testing.T) {
 	r := newRig(t)
 	r.ownedBy("Sharma ji", "919811110001")
 	r.exec(`UPDATE customers SET phone = '919800000002' WHERE name = 'Ramesh Yadav'`)
@@ -100,7 +123,37 @@ func TestAQueuedReminderCarriesTheSameDetails(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("want one reminder, got %v", r.sender.messages())
 	}
-	contains(t, "the queued reminder", got[0], "*Apna Kirana Store* (Sharma ji)", "Kul baaki: *₹880*", "+91 98111 10001", "apne aap bheja hai")
+	contains(t, "the queued reminder", got[0], "*Apna Kirana Store* se ek chhoti si yaad: aapka *₹880* baaki hai", "apne aap bheja hai")
+	if strings.Contains(got[0], "98111") {
+		t.Fatalf("the owner's number went out:\n%s", got[0])
+	}
+}
+
+func TestTheDemoNumberGetsTheFullReminder(t *testing.T) {
+	r := newRig(t)
+	if err := r.st.SetCustomersPhone(context.Background(), r.shop, "919800000002"); err != nil {
+		t.Fatal(err)
+	}
+	r.sender.setConnected(true)
+	r.expect("Ramesh bhaiya ko yaad dilao", "याद दिलाऊँ")
+	r.expect("haan", "याद दिला दिया")
+	got := r.sentTo("919800000002")
+	if len(got) != 1 {
+		t.Fatalf("want one reminder, got %v", r.sender.messages())
+	}
+	contains(t, "the demo reminder", got[0], "udhaar ₹540", "Kul baaki: *₹880*")
+}
+
+func TestTheSummaryShowsWhereEachReminderGoes(t *testing.T) {
+	r := newRig(t)
+	r.exec(`UPDATE customers SET phone = '9198000000' || lpad(id::text, 2, '0') WHERE name = 'Pintu Singh'`)
+	rep := r.expect("aaj ka hisaab sunao", "याद दिलाऊँ")
+	if !regexp.MustCompile(`Pintu Singh \(₹640, …00\d\d\)`).MatchString(rep.Text) || !strings.Contains(rep.Text, "Joseph DSouza (₹1,000)") {
+		t.Fatalf("the overdue list should show the last four digits of each saved number: %q", rep.Text)
+	}
+	if strings.Contains(rep.Speak, "…") {
+		t.Fatalf("the digits are shown, not spoken: %q", rep.Speak)
+	}
 }
 
 func TestOrdersAndCancelsSayWhoTheyAreFrom(t *testing.T) {
@@ -121,15 +174,18 @@ func TestOrdersAndCancelsSayWhoTheyAreFrom(t *testing.T) {
 		"Namaste Gupta Traders ji,",
 		"*Apna Kirana Store* (Sharma ji) se naya order:",
 		"• Aata: 10 bori",
-		"Dukaan ka number: +91 98111 10001",
 		"Kaya ne Apna Kirana Store ki taraf se apne aap bheja hai")
 	contains(t, "the cancel", got[1],
 		"*Apna Kirana Store* (Sharma ji) ka pichla order cancel hai: Aata, 10 bori",
-		"Dukaan ka number: +91 98111 10001",
 		"Yahin jawab denge")
+	for _, m := range got {
+		if strings.Contains(m, "98111") || strings.Contains(m, "Dukaan ka number") {
+			t.Fatalf("the owner's number went out:\n%s", m)
+		}
+	}
 }
 
-func TestAShopWithNoOwnerNameOrNumberLeavesThemOut(t *testing.T) {
+func TestAShopWithNoOwnerNameLeavesItOut(t *testing.T) {
 	r := newRig(t)
 	r.ownedBy("", "")
 	if err := r.st.SetDistributorPhone(context.Background(), r.shop, "Gupta Traders", "919800000001"); err != nil {
@@ -143,8 +199,8 @@ func TestAShopWithNoOwnerNameOrNumberLeavesThemOut(t *testing.T) {
 		t.Fatalf("want one order, got %v", r.sender.messages())
 	}
 	contains(t, "the order", got[0], "*Apna Kirana Store* se naya order", "apne aap bheja hai")
-	if strings.Contains(got[0], "()") || strings.Contains(got[0], "Dukaan ka number") {
-		t.Fatalf("an empty owner name or number was written:\n%s", got[0])
+	if strings.Contains(got[0], "()") {
+		t.Fatalf("an empty owner name was written:\n%s", got[0])
 	}
 }
 
@@ -220,7 +276,7 @@ func TestARecipientWhoRunsAShopOnKayaIsToldToWriteToTheShop(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("want one order, got %v", r.sender.messages())
 	}
-	contains(t, "the order to a shopkeeper on Kaya", got[0], "apne aap bheja hai", "Jawab dena ho to dukaan ke number par likhiye", "+91 98111 10001")
+	contains(t, "the order to a shopkeeper on Kaya", got[0], "apne aap bheja hai", "Jawab dena ho to seedha dukaan se baat kijiye")
 	if strings.Contains(got[0], "Yahin jawab") {
 		t.Fatalf("a member's reply goes to their own shop, so it must not be invited here:\n%s", got[0])
 	}
