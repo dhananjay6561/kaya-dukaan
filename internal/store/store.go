@@ -634,11 +634,17 @@ FROM entries WHERE shop_id = $1 AND undone_at IS NULL AND created_at >= $2`, sho
 	return &d, nil
 }
 
+// A question is forgotten PendingFor after it was asked, except setup, which waits until it is done.
+const (
+	PendingOnboard = "onboard"
+	PendingFor     = 15 * time.Minute
+)
+
 func (s *Store) GetPending(ctx context.Context, shopID int64) (*Pending, error) {
 	var p Pending
 	err := s.shop(shopID).row(ctx, `
 SELECT kind, payload, member_id FROM pending
-WHERE shop_id = $1 AND (kind = 'onboard' OR created_at > now() - interval '15 minutes')`, shopID).
+WHERE shop_id = $1 AND (kind = $2 OR created_at > now() - make_interval(secs => $3))`, shopID, PendingOnboard, PendingFor.Seconds()).
 		Scan(&p.Kind, &p.Payload, &p.MemberID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
