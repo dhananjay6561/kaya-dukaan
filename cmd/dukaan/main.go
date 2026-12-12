@@ -201,9 +201,7 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("kaya dukaan is up", "url", "http://localhost"+addr)
-	hs := &http.Server{Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}
-	hs.RegisterOnShutdown(srv.CloseStreams)
-	err = serve(ctx, hs, ln, shutdownGrace)
+	err = serve(ctx, httpServer(srv), ln, shutdownGrace)
 	if errors.Is(err, context.DeadlineExceeded) {
 		log.Warn("requests still open at shutdown were cut", "after", shutdownGrace)
 	} else if err != nil {
@@ -213,6 +211,14 @@ func main() {
 }
 
 const shutdownGrace = 5 * time.Second
+
+// httpServer serves the dashboard; its live streams end as soon as shutdown starts, since they
+// never finish on their own.
+func httpServer(srv *web.Server) *http.Server {
+	hs := &http.Server{Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}
+	hs.RegisterOnShutdown(srv.CloseStreams)
+	return hs
+}
 
 // serve answers on ln until ctx ends. Then it waits up to grace for the requests already running,
 // cuts the rest, and only then returns; Serve itself returns the moment shutdown starts.
