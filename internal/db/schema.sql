@@ -229,7 +229,7 @@ BEGIN
             BEGIN
                 EXECUTE format('ALTER TABLE %I VALIDATE CONSTRAINT %I', c.tbl, c.name);
             EXCEPTION WHEN check_violation THEN
-                RAISE WARNING '% has rows that break %, so only new rows are checked', c.tbl, c.name;
+                RAISE WARNING '% has old rows that break %: new rows are checked, and those rows cannot be changed until they are fixed', c.tbl, c.name;
             END;
         END IF;
     END LOOP;
