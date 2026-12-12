@@ -126,8 +126,7 @@ async function boot() {
   bindUI();
   await Promise.race([document.fonts ? document.fonts.ready : null, new Promise((r) => setTimeout(r, 1500))]);
   document.body.classList.remove("booting");
-  measureMic();
-  window.addEventListener("resize", measureMic);
+  new ResizeObserver(measureMic).observe(document.querySelector(".mic-zone"));
 }
 
 function measureMic() {
