@@ -289,6 +289,30 @@ test("clicking 'Show a new QR code' five times quickly asks once", async () => {
   assert.equal(asked, 2, `${asked} repair requests for five quick clicks and one later click`);
 });
 
+test("clicking three languages quickly leaves the screen and the saved language the same", async () => {
+  const id = await freshDemo();
+  let n = 0;
+  const page = await openPage({
+    routes: async (r, url) => {
+      if (!url.pathname.endsWith("/lang")) return false;
+      const k = ++n;
+      await sleep(k === 2 ? 1200 : 50);
+      r.continue();
+      return true;
+    },
+  });
+  await page.click('#langs [data-lang="en-IN"]');
+  await page.click('#langs [data-lang="kn-IN"]');
+  await page.click('#langs [data-lang="ta-IN"]');
+  await sleep(3000);
+  const ui = await page.evaluate(() => S.lang);
+  const saved = (await api("/api/shops")).find((s) => s.id === id).lang;
+  await close(page);
+  await api(`/api/shops/${id}/lang`, { lang: "hi-IN" });
+  assert.equal(ui, "ta-IN");
+  assert.equal(saved, "ta", `the screen is in ${ui} but the shop saved ${saved}`);
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
