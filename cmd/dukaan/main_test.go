@@ -111,3 +111,18 @@ func TestClockHHMM(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExampleFilePlaceholderCountsAsUnset(t *testing.T) {
+	t.Setenv("KD_TEST_SETTING", "your_groq_api_key")
+	if got := env("KD_TEST_SETTING", ""); got != "" {
+		t.Fatalf("placeholder read as %q; a copied .env.example would turn Groq on with a fake key", got)
+	}
+	t.Setenv("KD_TEST_SETTING", "  gsk_test  ")
+	if got := env("KD_TEST_SETTING", ""); got != "gsk_test" {
+		t.Fatalf("a real value read as %q", got)
+	}
+	t.Setenv("KD_TEST_SETTING", " ")
+	if got := env("KD_TEST_SETTING", "21:00"); got != "21:00" {
+		t.Fatalf("a blank value read as %q, want the default", got)
+	}
+}
