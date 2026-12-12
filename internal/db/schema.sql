@@ -217,7 +217,8 @@ DECLARE
 BEGIN
     FOR c IN SELECT * FROM (VALUES
         ('orders', 'orders_status_check', $q$status IN ('confirmed', 'sent')$q$),
-        ('reminders', 'reminders_status_check', $q$status IN ('approved', 'sent', 'no_phone', 'expired', 'opted_out')$q$)
+        ('reminders', 'reminders_status_check', $q$status IN ('approved', 'sent', 'no_phone', 'expired', 'opted_out')$q$),
+        ('actions', 'actions_ref_table_check', $q$ref_table IN ('', 'customers', 'entries', 'orders', 'reminders', 'stock_moves', 'shop_members')$q$)
     ) v(tbl, name, def) LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = c.tbl::regclass AND conname = c.name) THEN
             EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID', c.tbl, c.name, c.def);
