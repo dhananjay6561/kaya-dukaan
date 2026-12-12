@@ -425,3 +425,25 @@ FROM shops s LEFT JOIN shop_members m ON m.shop_id = s.id`, &got)
 		})
 	}
 }
+
+func TestMigrateFillsSentAtUnderRowSecurity(t *testing.T) {
+	ctx := context.Background()
+	o := newOwner(t, "CREATEROLE")
+	if err := db.Migrate(ctx, o.pool); err != nil {
+		t.Fatal(err)
+	}
+	asSystem(t, o.pool, `
+WITH s AS (INSERT INTO shops (name) VALUES ('A') RETURNING id),
+     c AS (INSERT INTO customers (shop_id, name) SELECT id, 'Ramesh' FROM s RETURNING shop_id, id),
+     d AS (INSERT INTO distributors (shop_id, name) SELECT id, 'Gupta' FROM s RETURNING shop_id, id),
+     r AS (INSERT INTO reminders (shop_id, customer_id, amount, message, status) SELECT shop_id, id, 1, 'x', 'sent' FROM c)
+INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_id, id, 1, 'x', 'sent' FROM d`)
+	if err := db.Migrate(ctx, o.pool); err != nil {
+		t.Fatal(err)
+	}
+	var missing int
+	asSystem(t, o.pool, `SELECT (SELECT count(*) FROM reminders WHERE sent_at IS NULL) + (SELECT count(*) FROM orders WHERE sent_at IS NULL)`, &missing)
+	if missing != 0 {
+		t.Fatalf("%d sent rows still have no sent_at after a migrate by a login that is not a superuser", missing)
+	}
+}
