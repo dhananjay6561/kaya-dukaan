@@ -22,8 +22,17 @@ const (
 	gupta  = "919800000005"
 )
 
-// saved adds a customer (or distributor) with a phone and, for a customer, a balance.
+// saved adds a customer (or distributor) with a phone and, for a customer, a balance, that the
+// shop sent a reminder (or an order) 10 days ago: within 30 days, not within 72 hours.
 func (h *hub) saved(shop int64, kind, name, phone string, owes int64) int64 {
+	h.t.Helper()
+	id := h.savedOnly(shop, kind, name, phone, owes)
+	h.wrote(shop, kind, id, "10 days")
+	return id
+}
+
+// savedOnly is saved without anything ever sent to the number.
+func (h *hub) savedOnly(shop int64, kind, name, phone string, owes int64) int64 {
 	h.t.Helper()
 	ctx := context.Background()
 	var id int64
@@ -31,11 +40,23 @@ func (h *hub) saved(shop int64, kind, name, phone string, owes int64) int64 {
 		h.t.Fatal(err)
 	}
 	if owes > 0 {
-		if _, err := h.pool.Exec(ctx, `INSERT INTO entries (shop_id, customer_id, kind, amount, created_at) VALUES ($1, $2, 'credit', $3, now() - interval '3 days')`, shop, id, owes); err != nil {
+		if _, err := h.pool.Exec(ctx, `INSERT INTO entries (shop_id, customer_id, kind, amount, created_at) VALUES ($1, $2, 'credit', $3, now() - interval '12 days')`, shop, id, owes); err != nil {
 			h.t.Fatal(err)
 		}
 	}
 	return id
+}
+
+// wrote records a reminder (or an order) the shop sent the contact that long ago.
+func (h *hub) wrote(shop int64, kind string, id int64, ago string) {
+	h.t.Helper()
+	sql := `INSERT INTO reminders (shop_id, customer_id, amount, message, status, created_at) VALUES ($1, $2, 1, 'x', 'sent', now() - $3::interval)`
+	if kind == "distributor" {
+		sql = `INSERT INTO orders (shop_id, distributor_id, qty, message, status, created_at) VALUES ($1, $2, 1, 'x', 'sent', now() - $3::interval)`
+	}
+	if _, err := h.pool.Exec(context.Background(), sql, shop, id, ago); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 func (h *hub) chat(shop int64) []store.Message {
@@ -276,7 +297,7 @@ func TestACustomerStopsAndRestartsReminders(t *testing.T) {
 	h.expect(ramesh, "STOP", "ab *Shree Ganesh Kirana* ki taraf se aapko reminder nahi aayenge", "START")
 	h.expect(ramesh, "reminder mat bhejo", "reminder nahi aayenge")
 	told := h.wa.to(ownerA)
-	if len(told) != 2 || !strings.HasSuffix(told[0], "\nRamesh Yadav ने रिमाइंडर बंद करवा दिए। अब उन्हें रिमाइंडर नहीं जाएगा।") ||
+	if len(told) != 2 || !strings.Contains(told[0], "\nRamesh Yadav ने रिमाइंडर बंद करवा दिए। अब उन्हें रिमाइंडर नहीं जाएगा।") ||
 		!strings.Contains(told[0], "> STOP") || !strings.Contains(told[1], "> reminder mat bhejo") || strings.Contains(told[1], "बंद करवा दिए") {
 		t.Fatalf("the owner should get both messages and be told reminders stopped once, got %q", told)
 	}
@@ -287,12 +308,12 @@ func TestACustomerStopsAndRestartsReminders(t *testing.T) {
 	}
 
 	h.expect(ramesh, "chalu karo", "reminder phir se chalu ho gaye")
-	if told := h.wa.to(ownerA); len(told) != 3 || !strings.HasSuffix(told[2], "\nRamesh Yadav ने रिमाइंडर फिर से चालू करवा दिए।") {
+	if told := h.wa.to(ownerA); len(told) != 3 || !strings.Contains(told[2], "\nRamesh Yadav ने रिमाइंडर फिर से चालू करवा दिए।") {
 		t.Fatalf("the owner should be told it is back on, got %q", told)
 	}
 	h.expect(ownerA, "Ramesh ko yaad dilao", "याद दिलाऊँ")
 	h.expect(ownerA, "haan", "याद दिला दिया")
-	if got := h.wa.to(ramesh); len(got) != 1 || !strings.Contains(got[0], "*Shree Ganesh Kirana* (Sharma ji)") {
+	if got := h.wa.to(ramesh); len(got) != 1 || !strings.Contains(got[0], "*Shree Ganesh Kirana* se ek chhoti si yaad") || !strings.Contains(got[0], "Haal ka hisaab") {
 		t.Fatalf("the reminder after START: %q", got)
 	}
 	kept := h.fromContacts(shop)
@@ -313,7 +334,7 @@ func TestAStopByTheModelIsUnderstoodToo(t *testing.T) {
 	}
 }
 
-func TestAContactOfTwoShopsGoesToTheShopThatLastWrote(t *testing.T) {
+func TestAContactOfTwoShopsGoesToTheOnlyOneThatWroteIn72Hours(t *testing.T) {
 	h := newHub(t)
 	a := h.openShop(ownerA, "Shree Ganesh Kirana")
 	b := h.openShop(ownerB, "Balaji Stores")
@@ -324,7 +345,7 @@ func TestAContactOfTwoShopsGoesToTheShopThatLastWrote(t *testing.T) {
 	h.expect(ownerB, "haan", "याद दिला दिया")
 	h.expect(ramesh, "theek hai", "*Balaji Stores* ki taraf se tha")
 	if len(h.wa.to(ownerA)) != 0 || len(h.fromContacts(a)) != 0 {
-		t.Fatal("the reply went to the shop that never wrote")
+		t.Fatal("the reply went to the shop that did not write in the last 72 hours")
 	}
 	if told := h.wa.to(ownerB); len(told) != 1 || !strings.Contains(told[0], "theek hai") {
 		t.Fatalf("shop B's owner was told %q", told)
@@ -332,9 +353,9 @@ func TestAContactOfTwoShopsGoesToTheShopThatLastWrote(t *testing.T) {
 
 	h.expect(ownerA, "Ramesh ko yaad dilao", "याद दिलाऊँ")
 	h.expect(ownerA, "haan", "याद दिला दिया")
-	h.expect(ramesh, "kal dunga", "*Shree Ganesh Kirana* ki taraf se tha")
-	if told := h.wa.to(ownerA); len(told) != 1 || !strings.Contains(told[0], "kal dunga") {
-		t.Fatalf("the newest sender should get it, shop A's owner was told %q", told)
+	h.expect(ramesh, "kal dunga", "kis dukaan ke liye", "Shree Ganesh Kirana", "Balaji Stores")
+	if len(h.wa.to(ownerA)) != 0 || len(h.wa.to(ownerB)) != 1 {
+		t.Fatal("with two shops writing in 72 hours, nobody gets the message before the contact picks")
 	}
 }
 
@@ -343,12 +364,13 @@ func TestAContactOfTwoShopsIsAskedWhichShop(t *testing.T) {
 	a := h.openShop(ownerA, "Shree Ganesh Kirana")
 	b := h.openShop(ownerB, "Balaji Stores")
 	c := h.openShop("919866660078", "Third Kirana")
-	h.saved(a, "customer", "Ramesh Yadav", ramesh, 880)
+	h.wrote(a, "customer", h.saved(a, "customer", "Ramesh Yadav", ramesh, 880), "9 days")
 	h.saved(b, "distributor", "Ramesh Traders", ramesh, 0)
+	h.wrote(c, "customer", h.savedOnly(c, "customer", "Ramesh Purana", ramesh, 50), "40 days")
 
 	got := h.expect(ramesh, "bhaiya, mera hisaab bhej do", "1. Shree Ganesh Kirana\n2. Balaji Stores", "kis dukaan ke liye")
 	if strings.Contains(got, "Third Kirana") {
-		t.Fatalf("a shop that never saved the number was listed: %q", got)
+		t.Fatalf("a shop that has not written to the number in 30 days was listed: %q", got)
 	}
 	if len(h.wa.to(ownerA))+len(h.wa.to(ownerB)) != 0 || len(h.fromContacts(a))+len(h.fromContacts(b))+len(h.fromContacts(c)) != 0 {
 		t.Fatal("a message went to a shop before the contact picked one")
@@ -591,7 +613,7 @@ func TestAPickThatSaysMoreIsPassedOnAndANumberInASentenceIsNoPick(t *testing.T) 
 	h2 := newHub(t)
 	a2 := h2.openShop(ownerA, "Shree Ganesh Kirana")
 	b2 := h2.openShop(ownerB, "Balaji Stores")
-	h2.saved(a2, "customer", "Ramesh Yadav", ramesh, 880)
+	h2.wrote(a2, "customer", h2.saved(a2, "customer", "Ramesh Yadav", ramesh, 880), "9 days")
 	h2.saved(b2, "customer", "Ramesh", ramesh, 150)
 	h2.expect(ramesh, "STOP", "kis dukaan ke liye")
 	got := h2.expect(ramesh, "number 1", "*Shree Ganesh Kirana* ko bhej diya", "reminder nahi aayenge")
