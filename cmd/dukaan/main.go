@@ -235,7 +235,9 @@ func main() {
 	}
 }
 
-const shutdownGrace = 5 * time.Second
+// shutdownGrace covers a turn whose model call and translation both run out their 8 s budgets, so a
+// restart lets the messages already in flight finish. docker-compose.yml waits a little longer.
+const shutdownGrace = 30 * time.Second
 
 // httpServer serves the dashboard; its live streams end as soon as shutdown starts, since they
 // never finish on their own.
