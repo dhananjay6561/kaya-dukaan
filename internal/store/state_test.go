@@ -55,3 +55,17 @@ func TestOnlyKnownStatusesAreStored(t *testing.T) {
 		}
 	}
 }
+
+func TestAnActionPointsAtAKnownTable(t *testing.T) {
+	ctx := context.Background()
+	st := New(dbtest.New(t))
+	shop, _ := newShop(t, st, "919800000102")
+	for _, table := range []string{"", "customers", "entries", "orders", "reminders", "stock_moves", "shop_members"} {
+		if err := st.RecordAction(ctx, shop.ID, "entry", "x", table, 1, nil); err != nil {
+			t.Fatalf("ref table %q: %v", table, err)
+		}
+	}
+	if err := st.RecordAction(ctx, shop.ID, "entry", "x", "entry", 1, nil); !checkFailed(err) {
+		t.Fatalf("an action pointing at a table that does not exist was stored: %v", err)
+	}
+}
