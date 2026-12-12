@@ -837,7 +837,7 @@ async function loadLabelFonts() {
     const url = "https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;500&family=Anek+Tamil:wght@400;500&text=" + encodeURIComponent("ಕನ್ನಡதமிழ்");
     const css = await (await fetch(url)).text();
     for (const [, family, weight, src] of css.matchAll(/font-family: '([^']+)';[^}]*?font-weight: (\d+);[^}]*?src: (url\([^)]+\))/g))
-      document.fonts.add(new FontFace(family + " Label", src, { weight }));
+      document.fonts.add(new FontFace(family + " Label", src, { weight, display: "swap" }));
   } catch {}
 }
 
