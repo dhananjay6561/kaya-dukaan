@@ -126,15 +126,26 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 		}
 	}
 
+	t.keep(k, audio)
+	return audio, nil
+}
+
+const cachedLines = 300
+
+// keep caches one rendered line. Two replies can render the same line at once; it is listed once,
+// or its stale second listing would later evict it early.
+func (t *TTS) keep(k string, audio []byte) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, ok := t.cache[k]; ok {
+		return
+	}
 	t.cache[k] = audio
 	t.order = append(t.order, k)
-	if len(t.order) > 300 {
+	if len(t.order) > cachedLines {
 		delete(t.cache, t.order[0])
 		t.order = t.order[1:]
 	}
-	t.mu.Unlock()
-	return audio, nil
 }
 
 // ToVoiceNote converts audio to the OGG/Opus format WhatsApp plays as a voice note, and returns its length in seconds.
