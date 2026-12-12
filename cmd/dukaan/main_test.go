@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
+	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
 	"github.com/dhananjay6561/kaya-dukaan/internal/groq"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
@@ -151,5 +154,21 @@ func TestAnUnknownSecuritySwitchStopsTheStart(t *testing.T) {
 	t.Setenv("WHATSAPP_SIGNUP", "closed")
 	if on, err := switchSetting("WHATSAPP_SIGNUP", "open", "code"); err == nil || on {
 		t.Fatalf("WHATSAPP_SIGNUP=closed ran with code %v (err %v); it must stop the start", on, err)
+	}
+}
+
+func TestABadBillingPeriodIsLogged(t *testing.T) {
+	for value, bad := range map[string]bool{"forever": true, "-5d": true, "0": true, "30d": false, "10m": false, "": false} {
+		var out bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&out, nil))
+		t.Setenv("GRACE_PERIOD", value)
+		got := period(log, "GRACE_PERIOD", billing.DefaultGrace)
+		warned := strings.Contains(out.String(), "level=WARN") && strings.Contains(out.String(), "GRACE_PERIOD")
+		if warned != bad {
+			t.Errorf("GRACE_PERIOD=%q: warned %v, want %v:\n%s", value, warned, bad, out.String())
+		}
+		if bad && got != billing.DefaultGrace {
+			t.Errorf("GRACE_PERIOD=%q gave %s, want the default", value, got)
+		}
 	}
 }
