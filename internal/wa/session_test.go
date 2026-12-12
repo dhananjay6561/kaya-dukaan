@@ -680,6 +680,26 @@ func TestGroupsAndStatusesNeverReachTheChatQueue(t *testing.T) {
 	}
 }
 
+func TestALaterSessionEndsWithTheClient(t *testing.T) {
+	r, c := newRig(t)
+	run, stop := context.WithCancel(context.Background())
+	defer stop()
+	if err := c.Start(run); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Fresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	s := r.session(1)
+	s.mu.Lock()
+	qr, conn := s.qrCtx, s.connCtx
+	s.mu.Unlock()
+	if qr.Err() == nil || conn.Err() == nil {
+		t.Fatal("a session started by Fresh outlived the client's context, so shutdown would leave it running")
+	}
+}
+
 func TestStatesAreTheWordsTheDashboardReads(t *testing.T) {
 	words := map[State]string{
 		Starting: "starting", Connecting: "connecting", WaitingQR: "qr",
