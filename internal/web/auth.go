@@ -167,12 +167,13 @@ func (s *Server) adminOnly(h http.HandlerFunc) http.HandlerFunc {
 
 // canLink says who may link Kaya's number to a phone: the admin, signed in at /admin. Without
 // ADMIN_PASSWORD and with WEB_LOGIN=open, also a page on the machine Kaya runs on, for a quick start
-// on a laptop; a shop that signs in never can.
+// on a laptop; a shop that signs in never can. Behind a proxy (TRUST_PROXY) every visitor can
+// arrive from this machine, so then only the admin can.
 func (s *Server) canLink(r *http.Request) bool {
 	switch {
 	case s.AdminPassword != "":
 		return s.adminAuthed(r)
-	case s.LoginRequired:
+	case s.LoginRequired, len(s.TrustProxy) > 0:
 		return false
 	}
 	return s.local(r)
