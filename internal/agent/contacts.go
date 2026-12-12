@@ -60,6 +60,7 @@ type heldMsg struct {
 
 type contactAsk struct {
 	Shops []int64   `json:"shops"`
+	Names []string  `json:"names"`
 	Held  []heldMsg `json:"held"`
 }
 
@@ -90,9 +91,10 @@ func (a *Agent) Contact(ctx context.Context, in ContactInput) (reply string, han
 }
 
 // routeContact picks the shop a contact's message is for, among the shops that wrote to the number
-// within store.ContactWindow: the only one, else the only one that wrote within
-// store.FreshWindow, else the one the contact picked in the last day. Otherwise it asks the
-// contact and holds their messages until they answer.
+// within store.ContactWindow: the one the contact names in answer to an open which-shop question,
+// else the only shop, else the only one that wrote within store.FreshWindow, else the one the
+// contact picked in the last day. Messages held for an open question go to that shop first.
+// Otherwise it asks the contact and holds their messages until they answer.
 func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, refs []store.ContactRef) (*store.ContactRef, []contactMsg, bool, string, error) {
 	var shops, fresh []int64
 	first := map[int64]store.ContactRef{}
@@ -105,21 +107,51 @@ func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, 
 			fresh = append(fresh, r.ShopID)
 		}
 	}
-	to := func(id int64, msgs []contactMsg, picked bool) (*store.ContactRef, []contactMsg, bool, string, error) {
+	var ask contactAsk
+	open, err := a.Store.ContactState(ctx, phone, "ask", &ask)
+	if err != nil {
+		return nil, nil, false, "", err
+	}
+	deliver := func(id int64, pick bool, withMsg bool) (*store.ContactRef, []contactMsg, bool, string, error) {
+		var held contactAsk
+		took := false
+		if open && slices.Contains(ask.Shops, id) {
+			putKey := ""
+			if pick {
+				putKey = "pick"
+			}
+			if took, err = a.Store.TakeContactState(ctx, phone, "ask", &held, putKey, contactPick{Shop: id}, contactPickFor); err != nil {
+				return nil, nil, false, "", err
+			}
+		}
+		var msgs []contactMsg
+		for _, h := range held.Held {
+			msgs = append(msgs, contactMsg{text: h.Text, voice: h.Voice})
+		}
+		if withMsg {
+			msgs = append(msgs, msg)
+		}
 		r := first[id]
-		return &r, msgs, picked, "", nil
+		return &r, msgs, pick && took && len(held.Held) > 0, "", nil
+	}
+	if open && !msg.voice {
+		if i, more := pickShop(msg.text, ask.Names); i >= 0 && i < len(ask.Shops) {
+			if _, known := first[ask.Shops[i]]; known {
+				return deliver(ask.Shops[i], true, more)
+			}
+		}
 	}
 	switch {
 	case len(shops) == 1:
-		return to(shops[0], []contactMsg{msg}, false)
+		return deliver(shops[0], false, true)
 	case len(fresh) == 1:
-		return to(fresh[0], []contactMsg{msg}, false)
+		return deliver(fresh[0], false, true)
 	}
 	var p contactPick
 	if ok, err := a.Store.ContactState(ctx, phone, "pick", &p); err != nil {
 		return nil, nil, false, "", err
 	} else if _, known := first[p.Shop]; ok && known {
-		return to(p.Shop, []contactMsg{msg}, false)
+		return deliver(p.Shop, false, true)
 	}
 	names := make([]string, len(shops))
 	for i, id := range shops {
@@ -131,35 +163,14 @@ func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, 
 			names[i] = sh.Name
 		}
 	}
-	var ask contactAsk
-	open, err := a.Store.ContactState(ctx, phone, "ask", &ask)
-	if err != nil {
-		return nil, nil, false, "", err
+	held := ask.Held
+	if !open || !slices.ContainsFunc(ask.Shops, func(id int64) bool { return slices.Contains(shops, id) }) {
+		held = nil
 	}
-	if open && slices.Equal(ask.Shops, shops) {
-		if i, more := pickShop(msg.text, names); i >= 0 && !msg.voice {
-			if err := a.Store.SetContactState(ctx, phone, "pick", contactPick{Shop: shops[i]}, contactPickFor); err != nil {
-				return nil, nil, false, "", err
-			}
-			if err := a.Store.DropContactState(ctx, phone, "ask"); err != nil {
-				return nil, nil, false, "", err
-			}
-			var held []contactMsg
-			for _, h := range ask.Held {
-				held = append(held, contactMsg{text: h.Text, voice: h.Voice})
-			}
-			if more {
-				held = append(held, msg)
-			}
-			return to(shops[i], held, true)
-		}
-	} else {
-		ask = contactAsk{Shops: shops}
+	if len(held) < heldMax {
+		held = append(slices.Clip(held), heldMsg{Text: msg.text, Voice: msg.voice})
 	}
-	if len(ask.Held) < heldMax {
-		ask.Held = append(ask.Held, heldMsg{Text: msg.text, Voice: msg.voice})
-	}
-	if err := a.Store.SetContactState(ctx, phone, "ask", ask, contactAskFor); err != nil {
+	if err := a.Store.SetContactState(ctx, phone, "ask", contactAsk{Shops: shops, Names: names, Held: held}, contactAskFor); err != nil {
 		return nil, nil, false, "", err
 	}
 	var list []string
@@ -314,6 +325,9 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 		}
 		forwards = append(forwards, append([]line{lContactSaid.fl(same(c.Name), contactKind(c.Kind), same(quoted(said)), same(showPhone(in.Phone)))}, notes...))
 		a.changed(shop.ID)
+	}
+	if len(forwards) == 0 && !suspended && reply == "" {
+		return "", nil
 	}
 	if reply, err = a.contactReply(ctx, in.Phone, shop, reply, picked, suspended); err != nil {
 		return "", err
