@@ -415,6 +415,21 @@ test("the tabs are linked to their panels and only the selected one is in the ta
   await page.close();
 });
 
+for (const [w, h] of [[390, 844], [1440, 900]]) {
+  test(`the ideas sheet stays above the type box at ${w}px`, async () => {
+    await freshDemo();
+    const page = await openPage();
+    await page.setViewport({ width: w, height: h });
+    await page.click("#typeBtn");
+    await page.waitForFunction(() => !document.querySelector("#typeForm").hidden, { timeout: WAIT });
+    await page.click("#ideasBtn");
+    await page.waitForFunction(() => !document.querySelector("#sheet").hidden, { timeout: WAIT });
+    const gap = await page.evaluate(() => document.querySelector(".mic-zone").getBoundingClientRect().top - document.querySelector("#sheet").getBoundingClientRect().bottom);
+    assert.ok(gap >= 0, `the ideas sheet covers the mic bar by ${-gap}px`);
+    await page.close();
+  });
+}
+
 test("a start-up error is shown on a wide screen", async () => {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
