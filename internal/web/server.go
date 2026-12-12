@@ -383,15 +383,45 @@ func (s *Server) Transcribe(ctx context.Context, shopID int64, audio []byte, fil
 	return s.Groq.Transcribe(ctx, audio, filename, lang, s.sttPrompt(ctx, shopID))
 }
 
+// maxAudio is the biggest recording taken: minutes of speech, far more than one khata line needs.
+const maxAudio = 4 << 20
+
+var errAudioTooLarge = errors.New("recording is too large")
+
+// readForm parses a body of one recording and a few fields. On an error it answers, 413 past the
+// limit, and reports false.
+func readForm(w http.ResponseWriter, r *http.Request) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAudio+maxJSON)
+	if err := r.ParseMultipartForm(maxAudio + maxJSON); err != nil {
+		if !tooLarge(w, err) {
+			fail(w, http.StatusBadRequest, "bad_form", err.Error())
+		}
+		return false
+	}
+	return true
+}
+
+// audioRefused answers a recording that cannot be taken and reports whether it did.
+func audioRefused(w http.ResponseWriter, err error) bool {
+	if errors.Is(err, errAudioTooLarge) {
+		fail(w, http.StatusRequestEntityTooLarge, "too_large", "the recording is too long")
+		return true
+	}
+	return false
+}
+
 func readAudio(r *http.Request) ([]byte, string, string, error) {
 	f, hdr, err := r.FormFile("audio")
 	if err != nil {
 		return nil, "", "", err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 15<<20))
+	data, err := io.ReadAll(io.LimitReader(f, maxAudio+1))
 	if err != nil {
 		return nil, "", "", err
+	}
+	if len(data) > maxAudio {
+		return nil, "", "", errAudioTooLarge
 	}
 	mime := hdr.Header.Get("Content-Type")
 	if mime == "" {
@@ -428,8 +458,7 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusPreconditionFailed, "key_not_set", "GROQ_API_KEY not set. Using the browser's speech recognition instead.")
 		return
 	}
-	if err := r.ParseMultipartForm(16 << 20); err != nil {
-		fail(w, http.StatusBadRequest, "bad_form", err.Error())
+	if !readForm(w, r) {
 		return
 	}
 	ctx := r.Context()
@@ -438,6 +467,9 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, mime, name, err := readAudio(r)
+	if audioRefused(w, err) {
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusBadRequest, "no_audio", err.Error())
 		return
@@ -525,15 +557,18 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	conf := -1.0
 	var audioID *int64
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-		if err := r.ParseMultipartForm(16 << 20); err != nil {
-			fail(w, http.StatusBadRequest, "bad_form", err.Error())
+		if !readForm(w, r) {
 			return
 		}
 		text, lang, source = r.FormValue("text"), r.FormValue("lang"), r.FormValue("source")
 		if c, err := strconv.ParseFloat(r.FormValue("confidence"), 64); err == nil && c > 0 {
 			conf = c
 		}
-		if data, mime, _, err := readAudio(r); err == nil && len(data) > 0 {
+		data, mime, _, err := readAudio(r)
+		if audioRefused(w, err) {
+			return
+		}
+		if err == nil && len(data) > 0 {
 			if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
 				audioID = &aid
 			}
