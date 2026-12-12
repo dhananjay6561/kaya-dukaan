@@ -443,7 +443,10 @@ SELECT o.id, o.status, d.name, COALESCE(d.phone, ''), COALESCE(p.name, ''), o.qt
 FROM orders o JOIN distributors d ON d.id = o.distributor_id AND d.shop_id = o.shop_id
 LEFT JOIN products p ON p.id = o.product_id AND p.shop_id = o.shop_id
 WHERE o.id = $2 AND o.shop_id = $1`, shopID, id).Scan(&o.ID, &o.Status, &o.Distributor, &o.Phone, &o.Product, &o.Qty, &o.Unit)
-	return &o, found(err)
+	if err != nil {
+		return nil, found(err)
+	}
+	return &o, nil
 }
 
 // QueuedReminder is an approved reminder waiting for WhatsApp.
