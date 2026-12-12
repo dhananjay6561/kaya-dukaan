@@ -20,16 +20,18 @@ type chatQueue struct {
 }
 
 type worker struct {
-	jobs []func()
-	wake chan struct{}
+	jobs    []func()
+	wake    chan struct{}
+	dropped int
 }
 
 func newChatQueue(idle time.Duration) *chatQueue {
 	return &chatQueue{idle: idle, workers: map[string]*worker{}}
 }
 
-// Push queues job for the chat, or reports false when the chat already has maxWaiting waiting.
-func (q *chatQueue) Push(key string, job func()) bool {
+// Push queues job for the chat and returns 0. When the chat already has maxWaiting waiting, job is
+// dropped and Push returns how many this flood has dropped so far, so the first drop can be told.
+func (q *chatQueue) Push(key string, job func()) int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	w := q.workers[key]
@@ -39,14 +41,16 @@ func (q *chatQueue) Push(key string, job func()) bool {
 		go q.run(key, w)
 	}
 	if len(w.jobs) >= maxWaiting {
-		return false
+		w.dropped++
+		return w.dropped
 	}
+	w.dropped = 0
 	w.jobs = append(w.jobs, job)
 	select {
 	case w.wake <- struct{}{}:
 	default:
 	}
-	return true
+	return 0
 }
 
 func (q *chatQueue) run(key string, w *worker) {

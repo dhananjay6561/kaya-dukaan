@@ -157,7 +157,7 @@ func TestAFloodingChatIsCappedAndOthersStillRun(t *testing.T) {
 	<-started
 	accepted := 0
 	for i := 0; i < maxWaiting+20; i++ {
-		if q.Push("chat-a", func() {}) {
+		if q.Push("chat-a", func() {}) == 0 {
 			accepted++
 		}
 	}
@@ -165,7 +165,7 @@ func TestAFloodingChatIsCappedAndOthersStillRun(t *testing.T) {
 		t.Fatalf("%d messages waiting for one chat, want the cap of %d", accepted, maxWaiting)
 	}
 	other := make(chan struct{})
-	if !q.Push("chat-b", func() { close(other) }) {
+	if q.Push("chat-b", func() { close(other) }) != 0 {
 		t.Fatal("another chat was refused")
 	}
 	select {

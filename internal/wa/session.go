@@ -375,8 +375,8 @@ func (c *Client) onEvent(ctx context.Context, s session, evt any) {
 			return
 		}
 		// One chat's messages are answered in the order they were sent.
-		if !c.queue.Push(e.Info.Chat.String(), func() { c.onMessage(ctx, e) }) {
-			c.log.Warn("whatsapp chat flooded, message dropped", "waiting", maxWaiting)
+		if c.queue.Push(e.Info.Chat.String(), func() { c.onMessage(ctx, e) }) == 1 {
+			c.floodWarn(e.Info.Chat)
 		}
 	}
 }

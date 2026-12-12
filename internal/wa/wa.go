@@ -11,6 +11,8 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
+
+	kdstore "github.com/dhananjay6561/kaya-dukaan/internal/store"
 )
 
 type Incoming struct {
@@ -139,6 +141,11 @@ func (c *Client) send(ctx context.Context, to types.JID, m *waE2E.Message) error
 	c.mu.Unlock()
 	_, err := cli.SendMessage(ctx, to, m, whatsmeow.SendRequestExtra{ID: id})
 	return err
+}
+
+// floodWarn says once per flood that a chat's messages are being dropped.
+func (c *Client) floodWarn(chat types.JID) {
+	c.log.Warn("whatsapp chat flooded, dropping its messages until it catches up", "chat", kdstore.MaskPhone(chat.User), "waiting", maxWaiting)
 }
 
 // sentMemory is how long Kaya knows her own message when WhatsApp hands it back in the owner's
