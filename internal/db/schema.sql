@@ -234,3 +234,10 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+DO $$
+BEGIN
+    CREATE UNIQUE INDEX IF NOT EXISTS shops_one_demo ON shops (is_demo) WHERE is_demo;
+EXCEPTION WHEN unique_violation THEN
+    RAISE WARNING 'there is more than one demo shop, so another one is not refused yet';
+END $$;
