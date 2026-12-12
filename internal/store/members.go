@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
 )
 
 const (
@@ -129,6 +131,7 @@ WHERE id = $2 AND shop_id = $1 AND role = 'helper' AND removed_at IS NULL`, shop
 var (
 	ErrBadCode    = errors.New("join code is wrong, used or expired")
 	ErrPhoneTaken = errors.New("this number already belongs to a shop")
+	ErrShopOff    = errors.New("the code's shop is suspended")
 )
 
 func codeHash(code string) string {
@@ -159,10 +162,10 @@ ON CONFLICT (shop_id) DO UPDATE SET code_hash = EXCLUDED.code_hash, created_by =
 	return "", errors.New("could not make a unique join code")
 }
 
-// Join adds phone to the shop whose live code this is, as a helper, and uses the code up. A shop the
-// number only started (setup not done, nothing written, as when a helper says hello first) is
-// deleted so the number can join. A number that belongs to a real shop gets ErrPhoneTaken and the
-// code stays live for the right phone.
+// Join adds phone to the shop whose live code this is, as a helper, and uses the code up. A
+// suspended shop gets ErrShopOff and keeps its code. A shop the number only started (setup not
+// done, nothing written, as when a helper says hello first) is deleted so the number can join. A
+// number that belongs to a real shop gets ErrPhoneTaken and the code stays live for the right phone.
 func (s *Store) Join(ctx context.Context, phone, code string) (*Shop, *Member, error) {
 	var shop *Shop
 	var m *Member
@@ -176,6 +179,11 @@ func (s *Store) Join(ctx context.Context, phone, code string) (*Shop, *Member, e
 		}
 		if err != nil {
 			return err
+		}
+		if sh, err := s.scanShop(tx.QueryRow(ctx, `SELECT `+shopCols+` FROM shops WHERE id = $1`, shopID)); err != nil {
+			return err
+		} else if sh == nil || sh.Billing.Status == billing.Suspended {
+			return ErrShopOff
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM join_codes WHERE shop_id = $1`, shopID); err != nil {
 			return err
