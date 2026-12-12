@@ -173,7 +173,7 @@ Jab suvidha ho, chuka dijiye. Dhanyavaad!
 _Ye message Kaya ne Apna Kirana Store ki taraf se apne aap bheja hai. Yahin jawab denge to dukaan tak pahunch jayega._
 ```
 
-Once the customer has replied to Kaya's number (anything but STOP or "wrong number"), later reminders also list the last 4 khata lines with dates, oldest first ("…" when there are older ones), and the total:
+Once the customer has replied to Kaya's number (anything but STOP, START or "wrong number"), later reminders also list the last 4 khata lines with dates, oldest first ("…" when there are older ones), and the total:
 
 ```text
 Haal ka hisaab:
@@ -283,7 +283,7 @@ The billing status (`trial`, `active`, `due`, `suspended`) is not stored. It is 
 | `phone` | `TEXT` | nullable | Where payment reminders go, and how the customer's replies to Kaya's number find this shop. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `reminders_off_at` | `TIMESTAMPTZ` | nullable | Set when the customer replied STOP; cleared by START. No reminder is sent or flushed while it is set. Shown as `reminders_off`. |
-| `replied_at` | `TIMESTAMPTZ` | nullable | When the customer first replied to Kaya's number with anything but STOP or "wrong number" (or when `DEMO_CUSTOMER_PHONE` was set). Reminders carry the khata lines only once it is set. Shown as `replied`. |
+| `replied_at` | `TIMESTAMPTZ` | nullable | When the customer first replied to Kaya's number with anything but STOP, START or "wrong number" (or when `DEMO_CUSTOMER_PHONE` was set). Reminders carry the khata lines only once it is set. Shown as `replied`. |
 
 There is no balance column. A balance is credits minus payments over the customer's entries that are not undone.
 
