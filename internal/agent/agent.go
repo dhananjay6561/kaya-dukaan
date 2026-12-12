@@ -1373,17 +1373,28 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 	return r.with("reminders", out), nil
 }
 
+// undo takes back the speaker's own last change. Only the owner reaches someone else's, by naming
+// the customer or the helper.
 func (t *turn) undo(ctx context.Context) (*Reply, error) {
-	var onlyBy *int64
-	if t.member.IsHelper() {
-		onlyBy = &t.member.ID
+	var customer *int64
+	if t.intent.Customer != "" {
+		if cust, _, _, _ := t.findCustomer(t.intent.Customer); cust != nil {
+			customer = &cust.ID
+		}
 	}
-	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, onlyBy, nil)
+	onlyBy := t.memberID()
+	if !t.member.IsHelper() && (customer != nil || nlu.MentionsHelper(t.text)) {
+		onlyBy = nil
+	}
+	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, onlyBy, customer)
 	if errors.Is(err, store.ErrNothingToUndo) {
 		return t.say(lNothingUndo).with("undo", nil), nil
 	}
 	if errors.Is(err, store.ErrNotYours) {
-		return t.say(lUndoNotYours).with("owner_only", nil), nil
+		if t.member.IsHelper() {
+			return t.say(lUndoNotYours).with("owner_only", nil), nil
+		}
+		return t.say(lUndoOthers.f(act.Summary)).with("undo", nil), nil
 	}
 	if err != nil {
 		return nil, err
