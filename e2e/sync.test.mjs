@@ -248,10 +248,11 @@ for (const [w, h] of [[360, 740], [390, 844], [430, 932], [768, 1024], [1024, 76
 }
 
 for (const lang of ["ta-IN", "kn-IN"]) {
-  for (const w of [360, 390, 1081]) {
+  for (const w of [360, 390, 1081, 1280, 1359, 1360, 1440]) {
     test(`panels and totals fit in ${lang} at ${w}px`, async () => {
       const id = await freshDemo();
-      await say(id, "रमेश भैया ने 1250000 उधार लिया", "typed");
+      await say(id, "रमेश भैया ने 13750000 उधार लिया", "typed");
+      await say(id, "शर्मा जी ने 13750000 जमा किए", "typed");
       const page = await browser.newPage();
       await page.setViewport({ width: w, height: 900 });
       page.on("pageerror", (e) => errors.push(e.message));
