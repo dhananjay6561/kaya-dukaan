@@ -159,7 +159,12 @@ func TestEntriesSaidBeforeJoiningAreAskedForAgain(t *testing.T) {
 	h := newHub(t)
 	h.openShop(ownerA, "Shree Ganesh Kirana")
 	h.expect(helperA, "Ramesh ne 200 udhaar liya", "मैं काया हूँ")
-	h.expect(helperA, h.code(ownerA), "में हेल्पर हैं", "जुड़ने से पहले बोली 1 एंट्री नहीं लिखी गई, उन्हें फिर से बोलिए।")
+	code := h.code(ownerA)
+	h.expect(helperA, code, "1 एंट्री", "हट जाएँगी", "कोड एक बार और भेजिए")
+	if shop, m := h.whoIs(helperA); shop == nil || !m.IsOwner() || h.shops() != 2 {
+		t.Fatalf("the started shop and its held entry went before the helper said yes: %+v as %+v", shop, m)
+	}
+	h.expect(helperA, code, "में हेल्पर हैं", "जुड़ने से पहले बोली 1 एंट्री नहीं लिखी गई, उन्हें फिर से बोलिए।")
 	h.expect(helperA, "Ramesh ne 200 udhaar liya", "₹200")
 }
 
