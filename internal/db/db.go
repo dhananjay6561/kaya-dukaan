@@ -43,6 +43,9 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 			}
 			pool.Close()
 		}
+		if permanent(err) {
+			return nil, err
+		}
 		lastErr = err
 		log.Info("waiting for postgres", "attempt", attempt, "err", err)
 		select {
@@ -52,6 +55,12 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 		}
 	}
 	return nil, fmt.Errorf("postgres not reachable: %w", lastErr)
+}
+
+// permanent reports a start error that waiting does not fix: a wrong user or password, or no such database.
+func permanent(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "28P01" || pgErr.Code == "28000" || pgErr.Code == "3D000")
 }
 
 // Roles names the two roles row-level security uses in one database: the app role, which only
