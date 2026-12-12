@@ -66,6 +66,8 @@ type Server struct {
 	adminSubs  hub
 	adminDirty map[int64]bool
 	adminBusy  bool
+	open       int
+	openBy     map[string]int
 	logins     loginLimiter
 	starts     startLimiter
 
@@ -199,6 +201,43 @@ func (s *Server) join(h *hub) *subscriber {
 	(*h)[sub] = struct{}{}
 	s.mu.Unlock()
 	return sub
+}
+
+// Every live event goes to every open stream, so their number is what bounds that work.
+const (
+	defaultMaxStreams       = 500
+	defaultMaxClientStreams = 50
+)
+
+// openStream takes a place for one more stream from client, and reports whether there was one.
+func (s *Server) openStream(client string) bool {
+	most, each := s.maxStreams, s.maxClientStreams
+	if most <= 0 {
+		most = defaultMaxStreams
+	}
+	if each <= 0 {
+		each = defaultMaxClientStreams
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.openBy == nil {
+		s.openBy = map[string]int{}
+	}
+	if s.open >= most || s.openBy[client] >= each {
+		return false
+	}
+	s.open++
+	s.openBy[client]++
+	return true
+}
+
+func (s *Server) closeStream(client string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.open--
+	if s.openBy[client]--; s.openBy[client] <= 0 {
+		delete(s.openBy, client)
+	}
 }
 
 func (s *Server) leave(h *hub, sub *subscriber) {
@@ -863,6 +902,12 @@ func (s *Server) streamKept(w http.ResponseWriter, r *http.Request, h *hub, firs
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	client := loginKey(s.clientAddr(r))
+	if !s.openStream(client) {
+		fail(w, http.StatusTooManyRequests, "too_many_streams", "too many live pages are open from here; close a tab and reload")
+		return
+	}
+	defer s.closeStream(client)
 	sub := s.join(h)
 	defer s.leave(h, sub)
 	if alive != nil && !alive() {
