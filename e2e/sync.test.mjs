@@ -351,6 +351,21 @@ test("the kannada font loads only after kannada is picked", async () => {
   await page.close();
 });
 
+test("no kannada or tamil face is registered before that language is picked", async () => {
+  await freshDemo();
+  const page = await openPage();
+  await page.evaluate(() => document.fonts.ready);
+  const families = () => page.evaluate(() => [...new Set([...document.fonts].map((f) => f.family.replace(/"/g, "")))]);
+  const before = await families();
+  assert.ok(!before.some((f) => /^Anek (Kannada|Tamil)$/.test(f)), `registered up front: ${before}`);
+  await page.click('#langs [data-lang="ta-IN"]');
+  await page.waitForFunction(() => [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Anek Tamil"), { timeout: WAIT });
+  assert.ok(!(await families()).includes("Anek Kannada"), "kannada registered with tamil");
+  await page.click('#langs [data-lang="hi-IN"]');
+  await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
+  await page.close();
+});
+
 for (const lang of ["ta-IN", "kn-IN"]) {
   for (const blocked of [false, true]) {
     test(`${lang} words use one typeface${blocked ? " even when the full font fails" : ""}`, async () => {
