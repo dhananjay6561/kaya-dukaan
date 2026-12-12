@@ -352,12 +352,15 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 	}
 	input := agent.Input{Text: in.Text, STTConfidence: -1, Source: "whatsapp", Member: member}
 	if len(in.Audio) > 0 {
-		audioID, err := st.SaveAudio(ctx, shop.ID, in.AudioMime, in.Audio)
-		switch {
-		case err == nil:
+		mime := in.AudioMime
+		if mime == "" {
+			mime = "audio/ogg"
+		}
+		// The note is heard even when it cannot be kept (past the quota, or not a type a page can play).
+		if audioID, err := st.SaveAudio(ctx, shop.ID, mime, in.Audio); err == nil {
 			input.AudioID = &audioID
-		case !errors.Is(err, store.ErrAudioQuota):
-			return nil, err
+		} else if !errors.Is(err, store.ErrAudioQuota) && !errors.Is(err, store.ErrNotAudio) {
+			srv.Log.Warn("voice note not kept", "shop", shop.ID, "err", err)
 		}
 		if srv.Groq == nil {
 			return &wa.Outgoing{Text: "Voice note sunne ke liye GROQ_API_KEY set nahi hai. Abhi text mein likh kar bhejiye, jaise: Ramesh ne 200 udhaar liya."}, nil

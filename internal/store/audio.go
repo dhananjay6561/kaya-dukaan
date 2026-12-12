@@ -24,7 +24,8 @@ func DefaultAudioQuota() AudioQuota { return AudioQuota{Day: 30 << 20, Keep: 30 
 
 var audioTypes = map[string]bool{
 	"audio/webm": true, "audio/ogg": true, "audio/mpeg": true, "audio/mp4": true, "audio/aac": true,
-	"audio/wav": true, "audio/x-wav": true, "audio/wave": true, "audio/x-m4a": true,
+	"audio/wav": true, "audio/x-wav": true, "audio/wave": true, "audio/x-m4a": true, "audio/opus": true,
+	"audio/flac": true, "audio/x-flac": true,
 }
 
 // AudioType is mime without its parameters when it is a known audio type, so a recording is only

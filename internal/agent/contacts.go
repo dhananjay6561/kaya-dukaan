@@ -319,12 +319,10 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 			if mime == "" {
 				mime = "audio/ogg"
 			}
-			id, err := a.Store.SaveAudio(ctx, shop.ID, mime, m.audio)
-			switch {
-			case err == nil:
+			if id, err := a.Store.SaveAudio(ctx, shop.ID, mime, m.audio); err == nil {
 				audioID = &id
-			case !errors.Is(err, store.ErrAudioQuota):
-				return "", err
+			} else if !errors.Is(err, store.ErrAudioQuota) && !errors.Is(err, store.ErrNotAudio) {
+				a.Log.Warn("contact voice note not kept", "shop", shop.ID, "err", err)
 			}
 		}
 		if err := a.keepContact(ctx, shop, c, said, audioID, state); err != nil {
