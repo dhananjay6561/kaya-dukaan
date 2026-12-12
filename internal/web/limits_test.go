@@ -372,3 +372,43 @@ func TestASuspendedShopKeepsNoRecordingFromTheDashboard(t *testing.T) {
 		t.Fatalf("groq was called %d times", n)
 	}
 }
+
+func TestASuspendedShopsDashboardSettingsChangeNothing(t *testing.T) {
+	r := newLimitsRig(t)
+	ctx := context.Background()
+	shop, err := r.st.CreateShop(ctx, "919800000073")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.FinishOnboarding(ctx, shop.ID, "Band Kirana", "Ravi", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := r.st.Owner(ctx, shop.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := r.st.NewJoinCode(ctx, shop.ID, &owner.ID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, helper, err := r.st.Join(ctx, "919800000074", code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.MakeSuspended(ctx, shop.ID); err != nil {
+		t.Fatal(err)
+	}
+	before := r.rows()
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", fmt.Sprintf("/api/shops/%d/lang", shop.ID), `{"lang":"en"}`},
+		{"DELETE", fmt.Sprintf("/api/shops/%d/members/%d", shop.ID, helper.ID), ``},
+	} {
+		got, out := r.do(c.method, c.path, "application/json", strings.NewReader(c.body))
+		if got != http.StatusForbidden || !strings.Contains(out, `"suspended"`) {
+			t.Errorf("%s %s on a suspended shop: %d %.120s, want 403 suspended", c.method, c.path, got, out)
+		}
+	}
+	if after := r.rows(); after != before {
+		t.Errorf("a suspended shop's dashboard changed rows: %s -> %s", before, after)
+	}
+}
