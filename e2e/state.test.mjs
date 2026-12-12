@@ -52,7 +52,7 @@ async function openPage({ init, routes } = {}) {
   await page.setViewport({ width: 1440, height: 900 });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.evaluateOnNewDocument(() => localStorage.removeItem("kd.shop"));
-  if (init) await page.evaluateOnNewDocument(init);
+  for (const f of [].concat(init || [])) await page.evaluateOnNewDocument(f);
   if (routes) await route(page, routes);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !document.body.classList.contains("booting") && document.querySelector("#shopName").textContent.length > 0, { timeout: WAIT });
@@ -322,6 +322,27 @@ test("letting go of the mic outside the button still sends the note", async () =
   await page.mouse.up();
   await chatHas(page, "Sharma ji का ₹1,750 बाकी है");
   assert.equal(await page.$eval("#micBtn", (b) => b.classList.contains("rec")), false);
+  await page.close();
+});
+
+test("a quick tap the microphone refused does not leave the next press waiting for a second tap", async () => {
+  await freshDemo();
+  const refuseOnce = () => {
+    const allow = navigator.mediaDevices.getUserMedia;
+    let refused = false;
+    navigator.mediaDevices.getUserMedia = (c) => (refused ? allow(c) : ((refused = true), new Promise((_, no) => setTimeout(() => no(new Error("denied")), 300))));
+  };
+  const page = await openPage({ init: [fakeMic, refuseOnce] });
+  const [x, y] = await micCentre(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await sleep(50);
+  await page.mouse.up();
+  await sleep(600);
+  await page.mouse.down();
+  await sleep(700);
+  await page.mouse.up();
+  await chatHas(page, "Sharma ji का ₹1,750 बाकी है");
   await page.close();
 });
 
