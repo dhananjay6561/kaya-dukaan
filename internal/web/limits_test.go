@@ -24,6 +24,7 @@ import (
 	"github.com/dhananjay6561/kaya-dukaan/internal/groq"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 	"github.com/dhananjay6561/kaya-dukaan/internal/store"
+	"github.com/dhananjay6561/kaya-dukaan/internal/voice"
 )
 
 // limitsRig is the demo shop behind a server with the built-in parser.
@@ -494,5 +495,16 @@ func TestAdminJSONCarriesThePageHeadersHeadIsAReadAndMissingShopsAreAudited(t *t
 	}
 	if !found {
 		t.Errorf("an action on a missing shop left no audit line: %+v", r.audit())
+	}
+}
+
+func TestSpokenTextIsCapped(t *testing.T) {
+	s := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), TTS: voice.NewElevenLabs("test-key", "test-voice", voice.DefaultOptions())}
+	ts := httptest.NewServer(s.Routes())
+	t.Cleanup(ts.Close)
+	long := strings.Repeat("ा", 2001)
+	status, body := postJSON(t, ts.URL+"/api/tts", `{"text":"`+long+`"}`)
+	if status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("2001 characters to speak: %d %v, want 413", status, body)
 	}
 }
