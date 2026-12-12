@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -128,9 +129,29 @@ func logRequests(log *slog.Logger, h http.Handler) http.Handler {
 	})
 }
 
+// eventType is a live event's "type". static/app.js and admin/admin.js switch on these, and a test
+// checks they still do.
+type eventType string
+
+const (
+	eventHello         eventType = "hello"
+	eventShop          eventType = "shop"
+	eventWhatsApp      eventType = "whatsapp"
+	eventAdminShop     eventType = "admin_shop"
+	eventAdminShopGone eventType = "admin_shop_gone"
+	eventAdminAudit    eventType = "admin_audit"
+)
+
+func event(typ eventType, fields map[string]any) string {
+	m := map[string]any{"type": typ}
+	maps.Copy(m, fields)
+	raw, _ := json.Marshal(m)
+	return string(raw)
+}
+
 // Notify tells every open dashboard that a shop changed.
 func (s *Server) Notify(shopID int64) {
-	s.broadcast(fmt.Sprintf(`{"type":"shop","shop_id":%d}`, shopID))
+	s.broadcast(event(eventShop, map[string]any{"shop_id": shopID}))
 	s.adminChanged(shopID)
 }
 
@@ -522,8 +543,7 @@ func (s *Server) tts(w http.ResponseWriter, r *http.Request) {
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	var first []string
 	if s.WA != nil {
-		raw, _ := json.Marshal(map[string]any{"type": "whatsapp", "status": s.WA.Status()})
-		first = append(first, string(raw))
+		first = append(first, event(eventWhatsApp, map[string]any{"status": s.WA.Status()}))
 	}
 	s.stream(w, r, s.subs, first, nil, nil)
 }
@@ -553,7 +573,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, subs map[chan st
 	for _, m := range first {
 		fmt.Fprintf(w, "data: %s\n\n", m)
 	}
-	fmt.Fprint(w, "data: {\"type\":\"hello\"}\n\n")
+	fmt.Fprintf(w, "data: %s\n\n", event(eventHello, nil))
 	flusher.Flush()
 	every := s.pingEvery
 	if every <= 0 {
@@ -603,8 +623,7 @@ func (s *Server) WatchWhatsApp(ctx context.Context) {
 			st := s.WA.Status()
 			if key := st.State + "|" + st.QR; key != last {
 				last = key
-				raw, _ := json.Marshal(map[string]any{"type": "whatsapp", "status": st})
-				s.broadcast(string(raw))
+				s.broadcast(event(eventWhatsApp, map[string]any{"status": st}))
 			}
 		}
 	}

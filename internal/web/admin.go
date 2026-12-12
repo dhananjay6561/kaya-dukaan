@@ -325,8 +325,7 @@ func (s *Server) audit(r *http.Request, action string, shopID *int64, detail any
 		s.Log.Error("admin audit", "action", action, "err", err)
 		return false
 	}
-	raw, _ := json.Marshal(map[string]any{"type": "admin_audit", "entry": entry})
-	s.adminBroadcast(string(raw))
+	s.adminBroadcast(event(eventAdminAudit, map[string]any{"entry": entry}))
 	return true
 }
 
@@ -453,12 +452,11 @@ func (s *Server) flushAdmin() {
 				s.Log.Warn("admin row", "shop", id, "err", err)
 				continue
 			}
-			msg := map[string]any{"type": "admin_shop", "shop": row}
+			msg := event(eventAdminShop, map[string]any{"shop": row})
 			if row == nil {
-				msg = map[string]any{"type": "admin_shop_gone", "shop_id": id}
+				msg = event(eventAdminShopGone, map[string]any{"shop_id": id})
 			}
-			raw, _ := json.Marshal(msg)
-			s.adminBroadcast(string(raw))
+			s.adminBroadcast(msg)
 		}
 	}
 }
