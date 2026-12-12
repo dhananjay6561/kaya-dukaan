@@ -508,3 +508,50 @@ func TestSpokenTextIsCapped(t *testing.T) {
 		t.Fatalf("2001 characters to speak: %d %v, want 413", status, body)
 	}
 }
+
+// openFrom opens a live stream as the client at addr, behind a trusted proxy on loopback, and
+// returns its status and a function that closes it.
+func openFrom(t *testing.T, ts *httptest.Server, addr string) (int, string, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/events", nil)
+	req.Header.Set("X-Forwarded-For", addr)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	var body string
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		body = string(b)
+	}
+	t.Cleanup(cancel)
+	return resp.StatusCode, body, func() { cancel(); resp.Body.Close() }
+}
+
+func TestLiveStreamsAreCappedPerClientAndInAll(t *testing.T) {
+	s, ts := newTestServer(t, nil)
+	s.TrustProxy, _ = ParseTrustProxy("loopback")
+	s.maxStreams, s.maxClientStreams = 3, 2
+	var closers []func()
+	for _, addr := range []string{"198.51.100.1", "198.51.100.1", "198.51.100.2"} {
+		code, body, end := openFrom(t, ts, addr)
+		if code != http.StatusOK {
+			t.Fatalf("stream from %s: %d %s", addr, code, body)
+		}
+		closers = append(closers, end)
+	}
+	if code, body, _ := openFrom(t, ts, "198.51.100.1"); code != http.StatusTooManyRequests || !strings.Contains(body, "too_many_streams") {
+		t.Fatalf("a third stream from one client: %d %s, want 429 too_many_streams", code, body)
+	}
+	if code, body, _ := openFrom(t, ts, "198.51.100.3"); code != http.StatusTooManyRequests || !strings.Contains(body, "too_many_streams") {
+		t.Fatalf("a fourth stream in all: %d %s, want 429 too_many_streams", code, body)
+	}
+	closers[0]()
+	waitUntil(t, "a closed stream to free its place", func() bool {
+		code, _, end := openFrom(t, ts, "198.51.100.1")
+		end()
+		return code == http.StatusOK
+	})
+}
