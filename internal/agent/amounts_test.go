@@ -84,6 +84,20 @@ func TestAnUnclearAmountIsAskedAgain(t *testing.T) {
 	}
 }
 
+func TestAnOrderSaidWhileAskedForAnAmountIsNotSavedAsRupees(t *testing.T) {
+	r := newRig(t)
+	for _, text := range []string{"aata 10 bori order bhej do", "aata 5000000000 bori order bhej do", "aata kitna bacha hai?", "aaj ka hisaab sunao"} {
+		r.expect("Ramesh bhaiya ne udhaar liya", "कितने रुपये लिखूँ")
+		before := len(r.entries())
+		if rep := r.say(text); strings.Contains(rep.Text, "कितने रुपये लिखूँ") || len(r.entries()) != before {
+			t.Fatalf("%q while asked for an amount: %q, %d entries saved", text, rep.Text, len(r.entries())-before)
+		}
+		r.say("nahi")
+	}
+	r.expect("Ramesh bhaiya ne udhaar liya", "कितने रुपये लिखूँ")
+	r.expect("300 likh do", "₹300")
+}
+
 func TestHugeQuantitiesAreRefused(t *testing.T) {
 	r := newRig(t)
 	stock := func() int {
