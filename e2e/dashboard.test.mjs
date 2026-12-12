@@ -269,6 +269,26 @@ test("a phone code that arrives after its QR session ended is not shown", async 
   assert.deepEqual(r, { code: null, card: false });
 });
 
+test("clicking 'Show a new QR code' five times quickly asks once", async () => {
+  let asked = 0;
+  const page = await openPage({
+    routes: linkingRoutes({ state: "timeout" }, async (r, url) => {
+      if (url.pathname !== "/api/whatsapp/repair") return false;
+      asked++;
+      await sleep(500);
+      json(r, {});
+      return true;
+    }),
+  });
+  await page.evaluate(() => showTab("whatsapp"));
+  await page.click("#waRepair", { count: 5 });
+  await sleep(1500);
+  await page.click("#waRepair");
+  await sleep(800);
+  await close(page);
+  assert.equal(asked, 2, `${asked} repair requests for five quick clicks and one later click`);
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
