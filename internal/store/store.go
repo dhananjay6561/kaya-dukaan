@@ -80,6 +80,7 @@ type Entry struct {
 	Source       string     `json:"source"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UndoneAt     *time.Time `json:"undone_at,omitempty"`
+	WrittenBy    *Writer    `json:"written_by,omitempty"`
 }
 
 type Distributor struct {
@@ -128,6 +129,8 @@ type Action struct {
 	RefID     int64      `json:"ref_id"`
 	CreatedAt time.Time  `json:"created_at"`
 	UndoneAt  *time.Time `json:"undone_at,omitempty"`
+	WrittenBy *Writer    `json:"written_by,omitempty"`
+	MemberID  *int64     `json:"-"`
 }
 
 type Message struct {
@@ -140,11 +143,47 @@ type Message struct {
 	Source    string          `json:"source"`
 	Meta      json.RawMessage `json:"meta"`
 	CreatedAt time.Time       `json:"created_at"`
+	MemberID  *int64          `json:"-"`
+	Member    *Writer         `json:"member,omitempty"`
 }
 
 type Pending struct {
-	Kind    string          `json:"kind"`
-	Payload json.RawMessage `json:"payload"`
+	Kind     string          `json:"kind"`
+	Payload  json.RawMessage `json:"payload"`
+	MemberID *int64          `json:"member_id,omitempty"`
+}
+
+// For reports whether m may answer the question: the member it was asked of, or the owner for a
+// question asked of nobody in particular (on the dashboard, or before members).
+func (p *Pending) For(m *Member) bool {
+	if p.MemberID == nil {
+		return m == nil || m.IsOwner()
+	}
+	return m != nil && m.ID == *p.MemberID
+}
+
+// writerJoin and writerCols read who wrote a row of table alias %[1]s, from the same shop only.
+const writerJoin = ` LEFT JOIN shop_members wm ON wm.id = %[1]s.member_id AND wm.shop_id = %[1]s.shop_id LEFT JOIN shops ws ON ws.id = wm.shop_id`
+
+const writerCols = `wm.id, COALESCE(wm.role, ''), COALESCE(wm.phone, ''), COALESCE(CASE WHEN wm.role = 'owner' THEN ws.owner_name END, '')`
+
+type writerScan struct {
+	id                *int64
+	role, phone, name string
+}
+
+func (w *writerScan) dest() []any { return []any{&w.id, &w.role, &w.phone, &w.name} }
+
+func (w *writerScan) writer() *Writer {
+	if w.id == nil {
+		return nil
+	}
+	return &Writer{MemberID: *w.id, Role: w.role, Name: w.name, Phone: MaskPhone(w.phone)}
+}
+
+// memberOf is the member id in memberArg when it belongs to the shop in shopArg, else NULL.
+func memberOf(shopArg, memberArg string) string {
+	return `(SELECT m.id FROM shop_members m WHERE m.id = ` + memberArg + ` AND m.shop_id = ` + shopArg + `)`
 }
 
 // shopCols ends with the database's now(), so billing is worked out on the same clock that wrote it.
@@ -174,13 +213,18 @@ func (s *Store) DemoShop(ctx context.Context) (*Shop, error) {
 	return s.scanShop(s.system().row(ctx, `SELECT `+shopCols+` FROM shops WHERE is_demo ORDER BY id LIMIT 1`))
 }
 
-func (s *Store) ShopByPhone(ctx context.Context, phone string) (*Shop, error) {
-	return s.scanShop(s.system().row(ctx, `SELECT `+shopCols+` FROM shops WHERE phone = $1`, phone))
-}
-
+// CreateShop makes a shop with phone as its owner. shops.phone keeps a copy of the owner's number.
 func (s *Store) CreateShop(ctx context.Context, phone string) (*Shop, error) {
-	return s.scanShop(s.system().row(ctx,
-		`INSERT INTO shops (phone) VALUES ($1) RETURNING `+shopCols, phone))
+	var sh *Shop
+	err := s.inSystem(ctx, func(tx pgx.Tx) error {
+		var err error
+		if sh, err = s.scanShop(tx.QueryRow(ctx, `INSERT INTO shops (phone) VALUES ($1) RETURNING `+shopCols, phone)); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO shop_members (shop_id, phone, role) VALUES ($1, $2, 'owner')`, sh.ID, phone)
+		return err
+	})
+	return sh, err
 }
 
 // StartTrial starts a shop's trial when it finishes onboarding, so a number that messaged once
@@ -273,14 +317,15 @@ func (s *Store) CreateCustomer(ctx context.Context, shopID int64, name string, a
 	return id, err
 }
 
-func (s *Store) AddEntry(ctx context.Context, shopID, customerID int64, kind string, amount int64, items, transcript string, audioID *int64, source string) (int64, error) {
+// AddEntry writes a credit or payment. memberID is who said it, nil when nobody is known.
+func (s *Store) AddEntry(ctx context.Context, shopID, customerID int64, kind string, amount int64, items, transcript string, audioID *int64, source string, memberID *int64) (int64, error) {
 	var id int64
 	err := s.shop(shopID).row(ctx, `
-INSERT INTO entries (shop_id, customer_id, kind, amount, items, transcript, audio_id, source)
-SELECT $1, c.id, $3, $4::bigint, $5, $6, (SELECT a.id FROM audio a WHERE a.id = $7 AND a.shop_id = $1), $8
+INSERT INTO entries (shop_id, customer_id, kind, amount, items, transcript, audio_id, source, member_id)
+SELECT $1, c.id, $3, $4::bigint, $5, $6, (SELECT a.id FROM audio a WHERE a.id = $7 AND a.shop_id = $1), $8, `+memberOf("$1", "$9")+`
 FROM customers c WHERE c.id = $2 AND c.shop_id = $1
 RETURNING id`,
-		shopID, customerID, kind, amount, items, transcript, audioID, source).Scan(&id)
+		shopID, customerID, kind, amount, items, transcript, audioID, source, memberID).Scan(&id)
 	return id, found(err)
 }
 
@@ -291,16 +336,18 @@ func (s *Store) EntriesEver(ctx context.Context, shopID int64) (int, error) {
 	return n, err
 }
 
-const entryQuery = `
-SELECT e.id, e.customer_id, c.name, e.kind, e.amount, e.items, e.transcript, e.audio_id, e.source, e.created_at, e.undone_at
-FROM entries e JOIN customers c ON c.id = e.customer_id AND c.shop_id = e.shop_id
+var entryQuery = `
+SELECT e.id, e.customer_id, c.name, e.kind, e.amount, e.items, e.transcript, e.audio_id, e.source, e.created_at, e.undone_at, ` + writerCols + `
+FROM entries e JOIN customers c ON c.id = e.customer_id AND c.shop_id = e.shop_id` + fmt.Sprintf(writerJoin, "e") + `
 WHERE e.shop_id = $1 %s
 ORDER BY e.created_at DESC, e.id DESC
 LIMIT $2`
 
 func scanEntry(r pgx.CollectableRow) (Entry, error) {
 	var e Entry
-	err := r.Scan(&e.ID, &e.CustomerID, &e.CustomerName, &e.Kind, &e.Amount, &e.Items, &e.Transcript, &e.AudioID, &e.Source, &e.CreatedAt, &e.UndoneAt)
+	var w writerScan
+	err := r.Scan(append([]any{&e.ID, &e.CustomerID, &e.CustomerName, &e.Kind, &e.Amount, &e.Items, &e.Transcript, &e.AudioID, &e.Source, &e.CreatedAt, &e.UndoneAt}, w.dest()...)...)
+	e.WrittenBy = w.writer()
 	return e, err
 }
 
@@ -424,19 +471,23 @@ WHERE r.shop_id = $1 ORDER BY r.created_at DESC LIMIT $2`, []any{shopID, limit},
 	})
 }
 
-func (s *Store) RecordAction(ctx context.Context, shopID int64, kind, summary, refTable string, refID int64) error {
+func (s *Store) RecordAction(ctx context.Context, shopID int64, kind, summary, refTable string, refID int64, memberID *int64) error {
 	_, err := s.shop(shopID).exec(ctx, `
-INSERT INTO actions (shop_id, kind, summary, ref_table, ref_id) VALUES ($1, $2, $3, $4, $5)`,
-		shopID, kind, summary, refTable, refID)
+INSERT INTO actions (shop_id, kind, summary, ref_table, ref_id, member_id) VALUES ($1, $2, $3, $4, $5, `+memberOf("$1", "$6")+`)`,
+		shopID, kind, summary, refTable, refID, memberID)
 	return err
 }
 
 func (s *Store) Actions(ctx context.Context, shopID int64, limit int) ([]Action, error) {
 	return query(ctx, s.shop(shopID), `
-SELECT id, kind, summary, ref_table, ref_id, created_at, undone_at
-FROM actions WHERE shop_id = $1 ORDER BY id DESC LIMIT $2`, []any{shopID, limit}, func(r pgx.CollectableRow) (Action, error) {
+SELECT a.id, a.kind, a.summary, a.ref_table, a.ref_id, a.created_at, a.undone_at, `+writerCols+`
+FROM actions a`+fmt.Sprintf(writerJoin, "a")+` WHERE a.shop_id = $1 ORDER BY a.id DESC LIMIT $2`, []any{shopID, limit}, func(r pgx.CollectableRow) (Action, error) {
 		var a Action
-		err := r.Scan(&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt, &a.UndoneAt)
+		var w writerScan
+		err := r.Scan(append([]any{&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt, &a.UndoneAt}, w.dest()...)...)
+		if a.WrittenBy = w.writer(); a.WrittenBy != nil {
+			a.MemberID = &a.WrittenBy.MemberID
+		}
 		return a, err
 	})
 }
@@ -465,23 +516,31 @@ INSERT INTO stock_moves (shop_id, product_id, delta, transcript) VALUES ($1, $2,
 	return moveID, stock, nil
 }
 
-var ErrNothingToUndo = errors.New("nothing to undo")
+var (
+	ErrNothingToUndo = errors.New("nothing to undo")
+	ErrNotYours      = errors.New("someone else made the last change")
+)
 
-// UndoLast reverses the newest undoable action made within the window.
-func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration) (*Action, error) {
+// UndoLast reverses the newest undoable action made within the window. With onlyBy set it reverses
+// that member's newest one, and ErrNotYours means only someone else's is left to undo.
+func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration, onlyBy *int64) (*Action, error) {
 	var a Action
 	err := s.inShop(ctx, shopID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-SELECT id, kind, summary, ref_table, ref_id, created_at
+SELECT id, kind, summary, ref_table, ref_id, created_at, member_id
 FROM actions
 WHERE shop_id = $1 AND undone_at IS NULL AND ref_table IN ('entries', 'orders', 'stock_moves')
   AND created_at > now() - make_interval(secs => $2)
-ORDER BY id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds()).Scan(&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt)
+ORDER BY COALESCE(member_id = $3, FALSE) DESC, id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds(), onlyBy).
+			Scan(&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt, &a.MemberID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNothingToUndo
 		}
 		if err != nil {
 			return err
+		}
+		if onlyBy != nil && (a.MemberID == nil || *a.MemberID != *onlyBy) {
+			return ErrNotYours
 		}
 		switch a.RefTable {
 		case "entries":
@@ -555,24 +614,25 @@ FROM entries WHERE shop_id = $1 AND undone_at IS NULL AND created_at >= $2`, sho
 func (s *Store) GetPending(ctx context.Context, shopID int64) (*Pending, error) {
 	var p Pending
 	err := s.shop(shopID).row(ctx, `
-SELECT kind, payload FROM pending
+SELECT kind, payload, member_id FROM pending
 WHERE shop_id = $1 AND (kind = 'onboard' OR created_at > now() - interval '15 minutes')`, shopID).
-		Scan(&p.Kind, &p.Payload)
+		Scan(&p.Kind, &p.Payload, &p.MemberID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return &p, err
 }
 
-func (s *Store) SetPending(ctx context.Context, shopID int64, kind string, payload any) error {
+// SetPending saves the one question the shop is waiting on, asked of memberID (nil: nobody in particular).
+func (s *Store) SetPending(ctx context.Context, shopID int64, kind string, payload any, memberID *int64) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	_, err = s.shop(shopID).exec(ctx, `
-INSERT INTO pending (shop_id, kind, payload) VALUES ($1, $2, $3)
-ON CONFLICT (shop_id) DO UPDATE SET kind = EXCLUDED.kind, payload = EXCLUDED.payload, created_at = now()`,
-		shopID, kind, raw)
+INSERT INTO pending (shop_id, kind, payload, member_id) VALUES ($1, $2, $3, `+memberOf("$1", "$4")+`)
+ON CONFLICT (shop_id) DO UPDATE SET kind = EXCLUDED.kind, payload = EXCLUDED.payload, member_id = EXCLUDED.member_id, created_at = now()`,
+		shopID, kind, raw, memberID)
 	return err
 }
 
@@ -589,14 +649,15 @@ type LastTurn struct {
 	Reply    string `json:"-"`
 }
 
-func (s *Store) LastTurn(ctx context.Context, shopID int64, within time.Duration) (*LastTurn, error) {
+// LastTurn is Kaya's last answer to this member, so one member's follow-up never carries on another's.
+func (s *Store) LastTurn(ctx context.Context, shopID int64, within time.Duration, memberID *int64) (*LastTurn, error) {
 	var raw []byte
 	var text string
 	err := s.shop(shopID).row(ctx, `
 SELECT COALESCE(meta->'intent', 'null'::jsonb), text FROM messages
-WHERE shop_id = $1 AND role = 'kaya' AND created_at > now() - make_interval(secs => $2)
-  AND COALESCE(meta->'intent'->>'intent', '') NOT IN ('', 'yes', 'no', 'unknown', 'greeting', 'help', 'pause', 'resume', 'status')
-ORDER BY id DESC LIMIT 1`, shopID, within.Seconds()).Scan(&raw, &text)
+WHERE shop_id = $1 AND role = 'kaya' AND created_at > now() - make_interval(secs => $2) AND member_id IS NOT DISTINCT FROM $3
+  AND COALESCE(meta->'intent'->>'intent', '') NOT IN ('', 'yes', 'no', 'unknown', 'greeting', 'help', 'pause', 'resume', 'status', 'add_helper')
+ORDER BY id DESC LIMIT 1`, shopID, within.Seconds(), memberID).Scan(&raw, &text)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -636,19 +697,24 @@ func (s *Store) AddMessage(ctx context.Context, shopID int64, m Message) (*Messa
 		m.Meta = json.RawMessage(`{}`)
 	}
 	err := s.shop(shopID).row(ctx, `
-INSERT INTO messages (shop_id, role, text, speak, lang, audio_id, source, meta)
-VALUES ($1, $2, $3, $4, $5, (SELECT a.id FROM audio a WHERE a.id = $6 AND a.shop_id = $1), $7, $8) RETURNING id, audio_id, created_at`,
-		shopID, m.Role, m.Text, m.Speak, m.Lang, m.AudioID, m.Source, m.Meta).Scan(&m.ID, &m.AudioID, &m.CreatedAt)
+INSERT INTO messages (shop_id, role, text, speak, lang, audio_id, source, meta, member_id)
+VALUES ($1, $2, $3, $4, $5, (SELECT a.id FROM audio a WHERE a.id = $6 AND a.shop_id = $1), $7, $8, `+memberOf("$1", "$9")+`)
+RETURNING id, audio_id, created_at, member_id`,
+		shopID, m.Role, m.Text, m.Speak, m.Lang, m.AudioID, m.Source, m.Meta, m.MemberID).Scan(&m.ID, &m.AudioID, &m.CreatedAt, &m.MemberID)
 	return &m, err
 }
 
 func (s *Store) Messages(ctx context.Context, shopID int64, limit int) ([]Message, error) {
 	return query(ctx, s.shop(shopID), `
-SELECT id, role, text, speak, lang, audio_id, source, meta, created_at FROM (
+SELECT g.id, g.role, g.text, g.speak, g.lang, g.audio_id, g.source, g.meta, g.created_at, `+writerCols+` FROM (
   SELECT * FROM messages WHERE shop_id = $1 ORDER BY id DESC LIMIT $2
-) m ORDER BY id`, []any{shopID, limit}, func(r pgx.CollectableRow) (Message, error) {
+) g`+fmt.Sprintf(writerJoin, "g")+` ORDER BY g.id`, []any{shopID, limit}, func(r pgx.CollectableRow) (Message, error) {
 		var m Message
-		err := r.Scan(&m.ID, &m.Role, &m.Text, &m.Speak, &m.Lang, &m.AudioID, &m.Source, &m.Meta, &m.CreatedAt)
+		var w writerScan
+		err := r.Scan(append([]any{&m.ID, &m.Role, &m.Text, &m.Speak, &m.Lang, &m.AudioID, &m.Source, &m.Meta, &m.CreatedAt}, w.dest()...)...)
+		if m.Member = w.writer(); m.Member != nil {
+			m.MemberID = &m.Member.MemberID
+		}
 		return m, err
 	})
 }

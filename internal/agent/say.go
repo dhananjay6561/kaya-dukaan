@@ -99,6 +99,21 @@ var (
 	lHello         = line{"Namaste %s!", "नमस्ते %s!", "Hello %s!"}
 	lSuspended     = line{"Service abhi band hai. Dobara chalu karne ke liye admin se sampark karein.", "सर्विस अभी बंद है। दोबारा चालू करने के लिए एडमिन से संपर्क करें।", "Service is off right now. Please contact the admin to turn it back on."}
 	lPlanDue       = line{"Aapka plan khatam ho gaya hai, %s mein service ruk jayegi.", "आपका प्लान खत्म हो गया है, %s में सर्विस रुक जाएगी।", "Your plan has ended. Service stops in %s."}
+	lOwnerOnly     = line{"Ye sirf malik kar sakte hain.", "ये सिर्फ़ मालिक कर सकते हैं।", "Only the owner can do that."}
+	lUndoNotYours  = line{"Pichhli entry kisi aur ne likhi thi. Use sirf malik hata sakte hain.", "पिछली एंट्री किसी और ने लिखी थी। उसे सिर्फ़ मालिक हटा सकते हैं।", "Someone else wrote the last entry. Only the owner can remove it."}
+	lHelperCode    = line{"Helper ke phone se mujhe ye code bhejiye: %s. Ye 10 minute chalega.", "हेल्पर के फ़ोन से मुझे ये कोड भेजिए: %s। ये दस मिनट चलेगा।", "From your helper's phone, send me this code: %s. It works for 10 minutes."}
+	lJoinWelcome   = line{"Namaste! Ab aap %s mein helper hain. Udhaar aur jama likhwa sakte hain, aur baaki ya stock pooch sakte hain.", "नमस्ते! अब आप %s में हेल्पर हैं। उधार और जमा लिखवा सकते हैं, और बाकी या स्टॉक पूछ सकते हैं।", "Namaste! You are now a helper at %s. You can write credit and payments, and ask about balances or stock."}
+	lBadCode       = line{"Ye code sahi nahi hai ya purana ho gaya. Malik se naya code mangiye.", "ये कोड सही नहीं है या पुराना हो गया। मालिक से नया कोड माँगिए।", "That code is wrong or has expired. Please ask the owner for a new one."}
+	lCodeTaken     = line{"Ye number pehle se ek dukaan se juda hai, isliye helper nahi ban sakta.", "ये नंबर पहले से एक दुकान से जुड़ा है, इसलिए हेल्पर नहीं बन सकता।", "This number already belongs to a shop, so it can't join as a helper."}
+	lCodeWait      = line{"Bahut galat code aaye. Thodi der baad koshish kijiye.", "बहुत गलत कोड आए। थोड़ी देर बाद कोशिश कीजिए।", "Too many wrong codes. Please try again later."}
+	lNoHelpers     = line{"Abhi koi helper nahi hai. Jodne ke liye 'Helper add karo' boliye.", "अभी कोई हेल्पर नहीं है। जोड़ने के लिए 'हेल्पर ऐड करो' बोलिए।", "You have no helpers yet. Say 'add a helper' to add one."}
+	lHelpers       = line{"Aapke helper: %s.", "आपके हेल्पर: %s।", "Your helpers: %s."}
+	lHelperJoined  = line{"%s ab aapki dukaan mein helper hai.", "%s अब आपकी दुकान में हेल्पर है।", "%s is now a helper in your shop."}
+	lHelperRemoved = line{"%s ko hata diya. Ye number ab is dukaan mein kuch nahi likh payega.", "%s को हटा दिया। ये नंबर अब इस दुकान में कुछ नहीं लिख पाएगा।", "Removed %s. That number can no longer write in this shop."}
+	lConfirmHelper = line{"%s ko hata dun?", "%s को हटा दूँ?", "Remove %s?"}
+	lWhichHelper   = line{"Kise hataun? %s", "किसे हटाऊँ? %s", "Which helper should I remove? %s"}
+	lJoinDropped   = line{"Judne se pehle boli %d entry nahi likhi gayi, unhe phir se boliye.", "जुड़ने से पहले बोली %d एंट्री नहीं लिखी गई, उन्हें फिर से बोलिए।", "The %d entries you said before joining were not written. Please say them again."}
+	lNoSuchHelper  = line{"%s wala koi helper nahi mila. Aapke helper: %s.", "%s वाला कोई हेल्पर नहीं मिला। आपके हेल्पर: %s।", "No helper matches %s. Your helpers: %s."}
 )
 
 // speakable drops what a voice cannot say from a chat reply (emojis, circled numbers, card and

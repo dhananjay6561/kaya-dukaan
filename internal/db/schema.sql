@@ -140,6 +140,37 @@ CREATE INDEX IF NOT EXISTS actions_shop_id ON actions (shop_id, id DESC);
 CREATE INDEX IF NOT EXISTS audio_shop ON audio (shop_id);
 CREATE INDEX IF NOT EXISTS stock_moves_shop ON stock_moves (shop_id);
 
+CREATE TABLE IF NOT EXISTS shop_members (
+    id          BIGSERIAL PRIMARY KEY,
+    shop_id     BIGINT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    phone       TEXT NOT NULL,
+    role        TEXT NOT NULL CHECK (role IN ('owner', 'helper')),
+    added_by    BIGINT REFERENCES shop_members(id) ON DELETE SET NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    removed_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS shop_members_phone ON shop_members (phone) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS shop_members_one_owner ON shop_members (shop_id) WHERE role = 'owner' AND removed_at IS NULL;
+CREATE INDEX IF NOT EXISTS shop_members_shop ON shop_members (shop_id);
+
+CREATE TABLE IF NOT EXISTS join_codes (
+    shop_id     BIGINT PRIMARY KEY REFERENCES shops(id) ON DELETE CASCADE,
+    code_hash   TEXT NOT NULL UNIQUE,
+    created_by  BIGINT REFERENCES shop_members(id) ON DELETE SET NULL,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS member_id BIGINT REFERENCES shop_members(id) ON DELETE SET NULL;
+ALTER TABLE actions ADD COLUMN IF NOT EXISTS member_id BIGINT REFERENCES shop_members(id) ON DELETE SET NULL;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS member_id BIGINT REFERENCES shop_members(id) ON DELETE SET NULL;
+ALTER TABLE pending ADD COLUMN IF NOT EXISTS member_id BIGINT REFERENCES shop_members(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS entries_member ON entries (member_id);
+CREATE INDEX IF NOT EXISTS actions_member ON actions (member_id);
+CREATE INDEX IF NOT EXISTS messages_member ON messages (member_id);
+CREATE INDEX IF NOT EXISTS shop_members_added_by ON shop_members (added_by);
+CREATE INDEX IF NOT EXISTS join_codes_created_by ON join_codes (created_by);
+
 CREATE TABLE IF NOT EXISTS admin_audit (
     id          BIGSERIAL PRIMARY KEY,
     at          TIMESTAMPTZ NOT NULL DEFAULT now(),

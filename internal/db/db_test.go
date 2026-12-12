@@ -50,8 +50,8 @@ func TestMigrateTwice(t *testing.T) {
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)
 	}
-	if n := policies(t, pool); n != 24 {
-		t.Fatalf("%d shop policies, want 24", n)
+	if n := policies(t, pool); n != 28 {
+		t.Fatalf("%d shop policies, want 28", n)
 	}
 	if after := policyIDs(t, pool); !slices.Equal(before, after) {
 		t.Fatalf("a second migrate made the policies again: %v, then %v", before, after)
@@ -64,8 +64,8 @@ func TestMigrateTwice(t *testing.T) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if n := policies(t, pool); n != 24 {
-		t.Fatalf("after a drift, %d shop policies, want 24", n)
+	if n := policies(t, pool); n != 28 {
+		t.Fatalf("after a drift, %d shop policies, want 28", n)
 	}
 	var qual string
 	if err := pool.QueryRow(ctx, `SELECT qual FROM pg_policies WHERE tablename = 'customers' AND policyname = 'shop_isolation'`).Scan(&qual); err != nil || qual == "true" {
@@ -114,8 +114,8 @@ SELECT min(shop_id), max(shop_id) FROM c`).Scan(&a, &b); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n := policies(t, pool); n != 24 {
-		t.Fatalf("%d shop policies, want 24", n)
+	if n := policies(t, pool); n != 28 {
+		t.Fatalf("%d shop policies, want 28", n)
 	}
 	st := store.New(pool)
 	for _, shop := range []int64{a, b} {
@@ -363,5 +363,65 @@ func TestConnectIsRevokedOnlyByTheOwner(t *testing.T) {
 	}
 	if publicCanConnect(t, mine, name) {
 		t.Fatalf("the owner's migrate left connect on %s open to public", name)
+	}
+}
+
+// asSystem runs sql as the database's system role, which a login that is not a superuser needs to see shops.
+func asSystem(t *testing.T, pool *pgxpool.Pool, sql string, dest ...any) {
+	t.Helper()
+	ctx := context.Background()
+	var database string
+	if err := pool.QueryRow(ctx, `SELECT current_database()`).Scan(&database); err != nil {
+		t.Fatal(err)
+	}
+	_, system := db.Roles(database)
+	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{BeginQuery: "BEGIN; SET LOCAL ROLE " + pgx.Identifier{system}.Sanitize()}, func(tx pgx.Tx) error {
+		if len(dest) > 0 {
+			return tx.QueryRow(ctx, sql).Scan(dest...)
+		}
+		_, err := tx.Exec(ctx, sql)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrateGivesOldShopsAnOwner(t *testing.T) {
+	ctx := context.Background()
+	super := dbtest.New(t)
+	o := newOwner(t, "CREATEROLE")
+	if err := db.Migrate(ctx, o.pool); err != nil {
+		t.Fatal(err)
+	}
+	for name, pool := range map[string]*pgxpool.Pool{"superuser": super, "owner": o.pool} {
+		t.Run(name, func(t *testing.T) {
+			asSystem(t, pool, `
+WITH s AS (INSERT INTO shops (name, phone) VALUES ('A', '911'), ('B', '912'), ('C', NULL), ('D', '914'), ('E', '915') RETURNING id, name)
+INSERT INTO shop_members (shop_id, phone, role)
+SELECT id, CASE name WHEN 'D' THEN '914' ELSE '915' END, CASE name WHEN 'D' THEN 'owner' ELSE 'helper' END FROM s WHERE name IN ('A', 'D')`)
+			var before string
+			for i := range 2 {
+				if err := db.Migrate(ctx, pool); err != nil {
+					t.Fatal(err)
+				}
+				var got string
+				asSystem(t, pool, `
+SELECT string_agg(s.name || ':' || COALESCE(m.role || ' ' || m.phone || ' #' || m.id, '-'), ', ' ORDER BY s.name, m.role)
+FROM shops s LEFT JOIN shop_members m ON m.shop_id = s.id`, &got)
+				if i == 1 && got != before {
+					t.Fatalf("a second migrate changed the members:\n%s\n%s", before, got)
+				}
+				before = got
+			}
+			want := []string{"A:helper 915", "A:owner 911", "B:owner 912", "C:-", "D:owner 914", "E:-"}
+			parts := strings.Split(before, ", ")
+			for i := range parts {
+				parts[i], _, _ = strings.Cut(parts[i], " #")
+			}
+			if !slices.Equal(parts, want) {
+				t.Fatalf("members after migrate: %v, want %v (E's number already belongs to A's helper)", parts, want)
+			}
+		})
 	}
 }

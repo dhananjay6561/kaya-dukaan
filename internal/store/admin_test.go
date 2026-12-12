@@ -45,12 +45,12 @@ func TestAdminShopsListsEveryShopWithItsCounts(t *testing.T) {
 	cust, err := st.CreateCustomer(ctx, trial, "Ramesh", []string{})
 	ok(err)
 	for range 3 {
-		_, err = st.AddEntry(ctx, trial, cust, "credit", 100, "", "", nil, "web")
+		_, err = st.AddEntry(ctx, trial, cust, "credit", 100, "", "", nil, "web", nil)
 		ok(err)
 	}
-	undone, err := st.AddEntry(ctx, trial, cust, "credit", 50, "", "", nil, "web")
+	undone, err := st.AddEntry(ctx, trial, cust, "credit", 50, "", "", nil, "web", nil)
 	ok(err)
-	old, err := st.AddEntry(ctx, trial, cust, "credit", 70, "", "", nil, "web")
+	old, err := st.AddEntry(ctx, trial, cust, "credit", 70, "", "", nil, "web", nil)
 	ok(err)
 	_, err = pool.Exec(ctx, `UPDATE entries SET undone_at = now() WHERE id = $1`, undone)
 	ok(err)

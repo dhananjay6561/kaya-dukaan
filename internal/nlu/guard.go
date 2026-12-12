@@ -20,6 +20,7 @@ var validIntents = map[string]bool{
 	AddCredit: true, Payment: true, Balance: true, Stock: true, StockIn: true, StockOut: true, Reorder: true,
 	Summary: true, Dues: true, Remind: true, Undo: true, Pause: true, Resume: true, Status: true,
 	Yes: true, No: true, Greeting: true, Help: true, Onboard: true, Unknown: true,
+	AddHelper: true, ListHelpers: true, RemoveHelper: true,
 }
 
 var (

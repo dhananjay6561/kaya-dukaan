@@ -28,7 +28,7 @@ It works on a web page with a mic button, and as a WhatsApp bot that takes plain
 
 ![Kaya Dukaan dashboard: the shop picker and khata, ledger, stock and WhatsApp sections on the left, total baaki, today's udhaar and jama over each customer's balance in the middle, and a Hindi voice conversation recording credit, a payment and a stock sale on the right](docs/dashboard.png)
 
-**Contents:** [Who it's for](#-who-its-for) · [Quick start](#-quick-start) · [Try saying](#️-try-saying) · [Built for noisy shops](#-built-for-noisy-shops-and-real-speech) · [How it works](#-how-it-works) · [Database schema](#-database-schema) · [Keys](#-works-with-no-keys-gets-better-with-keys) · [WhatsApp](#-whatsapp) · [Super admin](#️-super-admin) · [Settings](#️-settings) · [Project layout](#️-project-layout) · [License](#-license)
+**Contents:** [Who it's for](#-who-its-for) · [Quick start](#-quick-start) · [Try saying](#️-try-saying) · [Built for noisy shops](#-built-for-noisy-shops-and-real-speech) · [How it works](#-how-it-works) · [Database schema](#-database-schema) · [Keys](#-works-with-no-keys-gets-better-with-keys) · [WhatsApp](#-whatsapp) · [Owner and helpers](#-owner-and-helpers) · [Super admin](#️-super-admin) · [Settings](#️-settings) · [Project layout](#️-project-layout) · [License](#-license)
 
 ## 🏪 Who it's for
 
@@ -37,7 +37,7 @@ Small shops in India where customers buy on credit and the owner's hands are bus
 - **Kirana and general stores** that keep an udhaar khata for regular customers and families.
 - **Sabzi vendors, tea stalls and medical stores**, or any counter where typing into an app mid-sale is not practical.
 - **Shops that restock from a few distributors.** Each item is linked to its distributor, so "aata khatam hone wala hai" becomes a ready order, and the distributor gets it on WhatsApp once the owner says yes.
-- **Family members** who help run the shop and want to see the khata. The dashboard updates live.
+- **Family members and counter staff** who help run the shop. The owner adds them as helpers, who write entries from their own phone, and the dashboard updates live.
 
 ## 🚀 Quick start
 
@@ -66,6 +66,7 @@ Open **http://localhost:3000**. No keys and no `.env` are needed.
 | "Aaj ka hisaab sunao" | Today's credit, payments, total due, and who hasn't paid for 14 days, then "Inko yaad dilaun?" |
 | "Galat hai, hata do" | Undoes the last entry or order (within 10 minutes) |
 | "Ruk jao" / "Chalu karo" / "Status batao" | Pause, resume, read back the last five actions |
+| "Helper add karo" / "Helpers dikhao" / "98xxxx12 ko hatao" | Gives a 6-digit code for a helper's phone, lists helpers, removes one (see [Owner and helpers](#-owner-and-helpers)) |
 | "Namaste" (new shop) | Setup, one question at a time: ① the shop's name, ② what to call the owner (can be skipped), ③ a first try entry, which comes back as a small khata card with a list of what else to say |
 
 Every day at 9 pm IST (set by `SUMMARY_TIME`, which the first-entry message also tells the owner) Kaya speaks the day's summary, greeting the owner by name when they gave one. **Play today's summary** in the ⋯ menu runs it now.
@@ -165,6 +166,12 @@ Every shop lives in one shared Postgres database, and every row belongs to a sho
 
 ```mermaid
 erDiagram
+    shops ||--o{ shop_members : "owner and helpers"
+    shops ||--o| join_codes : "invites with"
+    shop_members |o--o{ shop_members : "added"
+    shop_members |o--o{ entries : wrote
+    shop_members |o--o{ actions : did
+    shop_members |o--o{ messages : "sent or was answered"
     shops ||--o{ customers : has
     shops ||--o{ entries : has
     shops ||--o{ audio : has
@@ -196,7 +203,7 @@ Amounts are whole rupees (`BIGINT`, no paise). Every `shop_id` is `NOT NULL` wit
 | `id` | `BIGSERIAL` | primary key | The shop. Every other table points here. |
 | `name` | `TEXT` | not null, default `''` | Shop name, saved as soon as setup hears it. |
 | `owner_name` | `TEXT` | not null, default `''` | What to call the owner ("Sharma ji"). Empty when skipped. |
-| `phone` | `TEXT` | `UNIQUE`, nullable | The owner's WhatsApp number. A shop made from the dashboard gets a `web-…` placeholder, which the daily WhatsApp summary skips. The seeded demo shop has none until `WHATSAPP_OWNER_PHONE` attaches a number. |
+| `phone` | `TEXT` | `UNIQUE`, nullable | A copy of the owner's number from `shop_members`, written in the same transaction, which the daily summary is sent to. Lookups by number go through `shop_members`. A shop made from the dashboard gets a `web-…` placeholder, which the daily WhatsApp summary skips. The seeded demo shop has none until `WHATSAPP_OWNER_PHONE` attaches a number. |
 | `lang` | `TEXT` | not null, default `'hi'` | Reply language code, like `hi` (Hindi and Hinglish), `en`, `kn` or `ta`. |
 | `onboarded` | `BOOLEAN` | not null, default `false` | Set once setup is done. |
 | `paused` | `BOOLEAN` | not null, default `false` | "Ruk jao" sets it, "Chalu karo" clears it. |
@@ -245,8 +252,9 @@ Index `customers_shop` on `(shop_id)`.
 | `source` | `TEXT` | not null, default `'web'` | Where it came from: `web` (dashboard voice), `typed` or `tap` (dashboard keyboard or a tapped example), `whatsapp`, or `seed` for demo data. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `undone_at` | `TIMESTAMPTZ` | nullable | Set by "galat hai, hata do". The row stays but no longer counts. |
+| `member_id` | `BIGINT` | FK `shop_members`, set null | Who said it: the owner (also for the dashboard) or a helper. Null for seed data and entries from before members. The dashboard gets it as `written_by`. |
 
-Index `entries_shop_customer` on `(shop_id, customer_id, created_at DESC)`.
+Index `entries_shop_customer` on `(shop_id, customer_id, created_at DESC)`, and `entries_member` on `(member_id)` so deleting a member row (a shop delete) does not scan every entry.
 
 </details>
 
@@ -359,14 +367,15 @@ Index `reminders_shop_created` on `(shop_id, created_at DESC)`.
 | --- | --- | --- | --- |
 | `id` | `BIGSERIAL` | primary key | |
 | `shop_id` | `BIGINT` | FK `shops`, cascade | Owning shop. |
-| `kind` | `TEXT` | not null | `entry`, `order`, `stock`, `reminder` or `customer`. |
+| `kind` | `TEXT` | not null | `entry`, `order`, `stock`, `reminder`, `customer` or `helper` (joined or removed). |
 | `summary` | `TEXT` | not null | One readable line, like "Order: 10 bori Aata → Gupta Traders". |
 | `ref_table` | `TEXT` | not null, default `''` | Table of the row this action made. |
 | `ref_id` | `BIGINT` | not null, default `0` | Id of that row (0 for `reminder`). Not a foreign key. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `undone_at` | `TIMESTAMPTZ` | nullable | Set when undone. Undo covers `entries`, `orders` and `stock_moves` within 10 minutes. |
+| `member_id` | `BIGINT` | FK `shop_members`, set null | Who did it. A helper's undo only reaches their own actions. Shown as `written_by`. |
 
-Index `actions_shop_id` on `(shop_id, id DESC)`.
+Index `actions_shop_id` on `(shop_id, id DESC)`, and `actions_member` on `(member_id)`.
 
 </details>
 
@@ -385,8 +394,9 @@ Index `actions_shop_id` on `(shop_id, id DESC)`.
 | `source` | `TEXT` | not null, default `'web'` | `web`, `typed`, `tap` or `whatsapp` as for entries, or `scheduled` for the daily summary (the 9 pm job or **Play today's summary**). |
 | `meta` | `JSONB` | not null, default `'{}'` | Kaya's card, options and the understood intent, so short follow-ups ("aur cheeni?") can carry on. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
+| `member_id` | `BIGINT` | FK `shop_members`, set null | Who sent it, or whom Kaya answered. `role` stays `owner` for anything from the shop's side; this column says which member. Follow-ups only carry on the same member's last turn. Shown as `member`. |
 
-Index `messages_shop` on `(shop_id, id DESC)`.
+Index `messages_shop` on `(shop_id, id DESC)`, and `messages_member` on `(member_id)`.
 
 </details>
 
@@ -399,6 +409,43 @@ Index `messages_shop` on `(shop_id, id DESC)`.
 | `kind` | `TEXT` | not null | What Kaya asked: `onboard`, `ask_amount`, `ask_customer`, `choose_customer`, `choose_kind`, `create_customer`, `send_order` or `send_reminders`. |
 | `payload` | `JSONB` | not null | What is needed to finish once the owner answers. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | Questions older than 15 minutes are ignored, except `onboard`, so setup survives a long pause. |
+| `member_id` | `BIGINT` | FK `shop_members`, set null | Whom Kaya asked. Only they can answer; a question asked of nobody in particular (null) is the owner's. Another member's new question replaces it. |
+
+`kind` can also be `choose_helper`, when the owner said "helper hatao" with more than one helper.
+
+</details>
+
+<details>
+<summary><b>shop_members</b>: the phones that talk to Kaya for a shop</summary>
+
+| Column | Type | Key / constraint | Meaning |
+| --- | --- | --- | --- |
+| `id` | `BIGSERIAL` | primary key | |
+| `shop_id` | `BIGINT` | FK `shops`, cascade | The shop. |
+| `phone` | `TEXT` | not null, unique among current members | The WhatsApp number. A number belongs to one shop at a time. |
+| `role` | `TEXT` | not null, `CHECK` in (`owner`, `helper`) | One current owner per shop. |
+| `added_by` | `BIGINT` | FK `shop_members`, set null | The owner who made the helper's code. Null for owners. |
+| `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
+| `removed_at` | `TIMESTAMPTZ` | nullable | Set when the owner removes a helper. The row stays so the helper's entries still say who wrote them, and the number is free: its next message starts a shop of its own. |
+
+Unique indexes `shop_members_phone` on `(phone)` and `shop_members_one_owner` on `(shop_id) WHERE role = 'owner'`, both only over rows with no `removed_at`. Index `shop_members_shop` on `(shop_id)`, and `shop_members_added_by` on `(added_by)`.
+
+Every new shop gets its owner row in the same transaction. On start, a shop with a `phone` and no owner row (one from before members) gets one, unless the number already belongs to another shop's member; running it again changes nothing.
+
+</details>
+
+<details>
+<summary><b>join_codes</b>: the one live helper code per shop</summary>
+
+| Column | Type | Key / constraint | Meaning |
+| --- | --- | --- | --- |
+| `shop_id` | `BIGINT` | primary key, FK `shops`, cascade | One live code per shop. A new "helper add karo" replaces it. |
+| `code_hash` | `TEXT` | not null, `UNIQUE` | SHA-256 of the 6-digit code. The code itself is only in Kaya's reply to the owner; the saved chat shows it as `••••••` and it is never sent to the model as the previous turn. |
+| `created_by` | `BIGINT` | FK `shop_members`, set null | The owner who asked for it. |
+| `expires_at` | `TIMESTAMPTZ` | not null | 10 minutes after it was made. |
+| `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
+
+A code is deleted when a helper uses it, so it works once. Index `join_codes_created_by` on `(created_by)`.
 
 </details>
 
@@ -422,8 +469,9 @@ Only `<db>_system` can reach it, and only to add and read lines: `<db>_app` has 
 
 - `shops.id` is the only shop key. Every other table except `pending` has its own `BIGSERIAL` id plus a `shop_id` foreign key with `ON DELETE CASCADE`.
 - Ids are global, not per shop, so every query filters by `shop_id`, and a link to another row (a customer, a product, a voice note) is only written when that row belongs to the same shop. This is done in the store, see [`internal/store/store.go`](internal/store/store.go).
-- `pending` uses `shop_id` as its primary key, so a shop has at most one open question.
-- Postgres enforces it too: `shops` and every table with a `shop_id` have row-level security forced on, with a `shop_isolation` policy for `<db>_app` (only rows whose `shop_id`, or `shops.id`, equals the transaction's `app.shop_id`) and a `system_access` policy for `<db>_system` (every row). See [Keeping shops apart](#-keeping-shops-apart).
+- `pending` uses `shop_id` as its primary key, so a shop has at most one open question, and `join_codes` does the same for helper codes.
+- A member, a code and every `member_id` link are checked to be in the same shop on write, like customers and voice notes.
+- Postgres enforces it too: `shops` and every table with a `shop_id` (including `shop_members` and `join_codes`) have row-level security forced on, with a `shop_isolation` policy for `<db>_app` (only rows whose `shop_id`, or `shops.id`, equals the transaction's `app.shop_id`) and a `system_access` policy for `<db>_system` (every row). See [Keeping shops apart](#-keeping-shops-apart).
 
 Known follow-ups:
 
@@ -457,12 +505,35 @@ WhatsApp is optional. Set `WHATSAPP_ENABLED=true` and restart. The dashboard the
 
 Once linked:
 
-- The owner sends voice notes (or text) to that number. Each new number is onboarded as its own shop, one question per message, and the first entry's khata card is sent as a monospace block. `WHATSAPP_OWNER_PHONE` points one number at the demo shop.
+- The owner sends voice notes (or text) to that number. Each new number is onboarded as its own shop, one question per message, and the first entry's khata card is sent as a monospace block, unless its first message is a helper code (see below). A number that already belongs to a shop, as owner or helper, goes to that shop. `WHATSAPP_OWNER_PHONE` points one number at the demo shop.
 - Kaya replies with the transcript and the answer, plus a voice note when ElevenLabs is set. Voice notes need `GROQ_API_KEY`; without it, send text.
 - The dashboard updates live as messages come in, so the family can follow the khata too.
 - Confirmed orders go to the distributor's WhatsApp, and approved reminders go to customers. Use `DEMO_DISTRIBUTOR_PHONE` and `DEMO_CUSTOMER_PHONE` to try this with real numbers.
 
 The prototype links through WhatsApp's linked-devices protocol. A production rollout would move to the WhatsApp Business Platform; the gateway is the only part that changes.
+
+## 👥 Owner and helpers
+
+A shop can have helpers: family or counter staff who write entries from their own phone into the owner's khata, on the same Kaya number.
+
+1. The owner says **"Helper add karo"**. Kaya replies with a 6-digit code, good for 10 minutes. Asking again replaces it. On the dashboard the code shows in that reply until the page is reloaded; the saved chat only has `••••••`.
+2. The helper sends that code to Kaya from their phone, on its own ("268271") or in a short message that says it is a code and has no other number but minutes ("mera code 268271 hai", or Kaya's message forwarded). A pin code is never taken for one. A number no shop knows joins as a helper, and so does one that only started a shop of its own (said hello first, setup not done, not marked paid): that shop is deleted, and if they said entries during that setup, Kaya asks them to say those again. A number that belongs to a real shop is refused ("ये नंबर पहले से एक दुकान से जुड़ा है"), and the code stays live for the right phone. A wrong, used or expired code makes no shop. After 5 wrong codes in an hour a number is told to try later; a shop's own numbers together get 20, and at most 10,000 numbers are tracked at once (past that, new numbers wait), so the limiter cannot grow without bound.
+3. Kaya tells the owner on WhatsApp and in the chat: "98xxxx12 अब आपकी दुकान में हेल्पर है।"
+
+The code is what joins the shop, so a mistyped number never gets the khata.
+
+| A helper can | Only the owner can |
+| --- | --- |
+| Write credit and payments, open a khata for a new customer | Hear today's hisaab and get the 9 pm summary |
+| Ask balances, dues and stock, and record stock in and out | Send reminders and orders (a helper is never offered one) |
+| Undo their own last entry | Undo someone else's entry |
+| | Add, list and remove helpers; pause and resume Kaya; change the language (setup and dashboard) |
+
+A helper asking for an owner action gets "ये सिर्फ़ मालिक कर सकते हैं।" ("Only the owner can do that."). Kaya's open question belongs to whoever she asked, so a helper's "haan" never confirms the owner's order. Trial, due and suspension cover the whole shop: a suspended shop's helpers get the same off line, rate limited with the owner's messages, but each member gets their own off line, so a helper never uses up the owner's. The once-a-day "plan is over" line only goes to the owner. A sentence about an entry, an amount (in digits or words) or a customer ("helper ne galat likha, hata do", "Raju helper ko paanch sau udhaar diya") is never read as a helper command, while "last helper hatao" still removes a helper.
+
+"Helpers dikhao" lists them as `98xxxx12`. "98xxxx12 ko hatao" removes one at once; "helper hatao" asks first ("98xxxx12 को हटा दूँ?", removed on "haan"), or asks which when there are several. A removed helper's next message is treated as a new number and starts its own shop; what they wrote stays in the khata with their number on it. Until that shop is set up, a new code from the owner adds them back.
+
+Every entry, action and message records which member it came from, and the dashboard API returns it as `written_by` (entries, actions) and `member` (messages): `member_id`, `role`, the owner's name, and the masked number. `GET /api/shops/{id}/members` lists members with masked numbers, `DELETE /api/shops/{id}/members/{memberId}` removes a helper (never the owner), and `GET /api/shops/{id}/state` includes `members`. The dashboard acts as the owner; like the other routes, these are scoped by shop id until there is a login.
 
 ## 💳 Trial, due and paused shops
 
@@ -537,9 +608,9 @@ Every shop lives in one shared database, so Postgres itself keeps them apart wit
   - `shop_isolation` for the app role: a row is visible and writable only when its `shop_id` (for `shops`, its `id`) equals the `app.shop_id` setting. With no shop set nothing is visible, and a write with another shop's id is refused.
   - `system_access` for the system role: every row, so cross-shop access is spelled out table by table.
 - **Per-call scope.** Each store call runs in a transaction that switches to the app role and sets `app.shop_id` for that transaction only, so a pooled connection never carries a shop into the next request.
-- **Cross-shop calls.** A few calls run as the system role: finding a shop by WhatsApp number, listing shops (dashboard, summaries and suspended shops), creating a shop, the demo seed and reset, linking a phone, the reminder queue, starting trials for shops from before billing, and the super admin's table of shops and audit log.
+- **Cross-shop calls.** A few calls run as the system role: finding a member and their shop by WhatsApp number, joining a shop with a helper code, listing shops (dashboard, summaries and suspended shops), creating a shop, the demo seed and reset, linking a phone, the reminder queue, starting trials for shops from before billing, and the super admin's table of shops and audit log.
 - **Not a shop table.** `admin_audit` has a `shop_id` but belongs to no shop, so it is left out of the shop policies: the app role has no grant on it, and the system role can only add and read lines.
-- **Narrow grants.** The app role can read `shops` but update only `name`, `owner_name`, `lang`, `onboarded`, `paused` and the billing columns, never `is_demo`, `phone` or `id`, and it cannot create or delete shops.
+- **Narrow grants.** The app role can read `shops` but update only `name`, `owner_name`, `lang`, `onboarded`, `paused` and the billing columns, never `is_demo`, `phone` or `id`, and it cannot create or delete shops. On `shop_members` it can only read and set `removed_at`, so it can remove a helper but never add a number, change a role or move a member; members are added as the system role.
 
 The policies are in [`internal/db/rls.sql`](internal/db/rls.sql), the roles in [`internal/db/roles.sql`](internal/db/roles.sql). Start-up leaves policies that are already right alone, so it takes no table locks once they are in place. It puts back a policy that was changed and drops any other permissive policy on a shop table, since an extra one could only let a shop see more. Restrictive policies are kept, because they can only narrow what is visible.
 
@@ -559,7 +630,7 @@ Setup notes:
 ## 🗂️ Project layout
 
 ```text
-cmd/dukaan/        wiring, WhatsApp handling, the 9 pm summary job
+cmd/dukaan/        wiring, WhatsApp handling (members and helper codes), the 9 pm summary job
 internal/
   nlu/             Devanagari transliteration, spoken numbers, name matching, built-in parser, LLM parser
   agent/           the conversation, confirmation flows and every reply line (Hinglish, Hindi, English)
@@ -592,15 +663,16 @@ Lint and vulnerability checks, as CI runs them:
 gofmt -l . && go vet ./... && golangci-lint run && govulncheck ./...
 ```
 
-- `internal/store` (with `KD_TEST_DB`): row-level security on every table: a shop sees and changes only its own rows, no shop sees nothing, writes with another shop's id are refused, a shop cannot change its own `is_demo` or `phone`, the system role sees every shop, pooled connections never keep a shop, and only `scope.go` touches the pool.
-- `internal/db`: how role names are cleaned from database names, the Postgres 16 check, and (with `KD_TEST_DB`) migrate twice without remaking policies while repairing changed or extra ones, on a database from before row-level security, as a `CREATEROLE` owner, without the roles, refusing roles that can log in or bypass, revoking connect only as the owner, and two databases on one server that cannot reach each other.
+- `internal/store` (with `KD_TEST_DB`): join codes (wrong, used, expired, replaced, a taken number keeping the code live), removing a helper (never the owner, never across shops, the number freed, their entries still attributed), the app role unable to add or change members, a helper's undo reaching only their own entries, and row-level security on every table: a shop sees and changes only its own rows, no shop sees nothing, writes with another shop's id are refused, a shop cannot change its own `is_demo` or `phone`, the system role sees every shop, pooled connections never keep a shop, and only `scope.go` touches the pool.
+- `internal/db`: how role names are cleaned from database names, the Postgres 16 check, and (with `KD_TEST_DB`) migrate twice without remaking policies while repairing changed or extra ones, on a database from before row-level security, owner rows for shops from before members (as a superuser and as a `CREATEROLE` owner, run twice), as a `CREATEROLE` owner, without the roles, refusing roles that can log in or bypass, revoking connect only as the owner, and two databases on one server that cannot reach each other.
 - `internal/billing`: trial, due and suspended status at fake times, and reading `30d` / `10m` periods.
 - `internal/agent` (with `KD_TEST_DB`): the agent end to end, including due warnings once a day, a suspended shop writing nothing, paying to come back, and the demo shop never being billed.
-- `internal/nlu`: the built-in parser on real shop phrases, spoken numbers in Hindi and English, Devanagari.
+- `internal/nlu`: the built-in parser on real shop phrases, spoken numbers in Hindi and English, Devanagari, helper phrases and join codes, and the LLM never keeping a helper number the owner did not say.
+- `cmd/dukaan` (with `KD_TEST_DB`): helpers over WhatsApp end to end: joining with a code, wrong, expired, used and rate-limited codes making no shop, another shop's number refused, a helper's entry landing in the owner's khata with who wrote it and never seeing another shop, owner-only actions refused, questions answered only by whom they were asked, removal and the removed number starting its own shop, and a suspended shop's helper getting the off line.
 - `internal/wa`: the WhatsApp link lifecycle against a fake session, including a stale QR timeout that must never undo a newer link, expired codes, logouts, reconnects and concurrent refreshes.
 - `internal/store` (with `KD_TEST_DB`): the admin table's statuses, counts, last active and entries in one query, and the audit log, which only the system role can add to or read.
 - `internal/web` (with `KD_TEST_DB` for the database parts): the admin page off without `ADMIN_PASSWORD`, login with a good and a wrong password, the cookie's flags and `__Host-` name, logout ending every session across a restart, a login needed on every admin route (forged, expired and re-signed cookies too), cross-site changes refused, escaped `/admin%2F…` paths never served, each action reaching the right billing change and the audit log (and saying so when the audit write fails), the demo shop refused, a new shop reaching the admin stream but not the shopkeeper one, and the stream closing on logout and on expiry. The login delay: 200 parallel wrong tries get exactly five checks, the delay doubling to a minute, the right password after the wait, loopback and IPv6 /64 grouping, the cap on clients and on audit lines, and `TRUST_PROXY` reading only the trusted hop.
-- `internal/web`: live updates (every page gets the WhatsApp status and a hello on connect, slow pages never block others, closed pages are dropped) and the WhatsApp endpoints.
+- `internal/web`: live updates (every page gets the WhatsApp status and a hello on connect, slow pages never block others, closed pages are dropped) the WhatsApp endpoints, and listing and removing members.
 
 The browser tests drive the real dashboard in Chrome against a running app:
 

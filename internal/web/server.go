@@ -89,6 +89,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/shops/{id}/reset", s.reset)
 	mux.HandleFunc("POST /api/shops/{id}/lang", s.setLang)
 	mux.HandleFunc("GET /api/shops/{id}/audio/{audioId}", s.audio)
+	mux.HandleFunc("GET /api/shops/{id}/members", s.members)
+	mux.HandleFunc("DELETE /api/shops/{id}/members/{memberId}", s.removeMember)
 	mux.HandleFunc("POST /api/tts", s.tts)
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/whatsapp/qr.png", s.qr)
@@ -212,6 +214,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	get("reminders", func() (any, error) { return s.Store.Reminders(ctx, id, 10) })
 	get("actions", func() (any, error) { return s.Store.Actions(ctx, id, 8) })
 	get("messages", func() (any, error) { return s.Store.Messages(ctx, id, 60) })
+	get("members", func() (any, error) { return s.memberList(ctx, shop) })
 	get("today", func() (any, error) {
 		n := time.Now().In(time.FixedZone("IST", 19800))
 		return s.Store.Summary(ctx, id, time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()))

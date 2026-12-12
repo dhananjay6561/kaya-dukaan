@@ -3,6 +3,7 @@ package nlu
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -144,6 +145,11 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 			in.Type, in.Confidence = Yes, 0.95
 			return in, nil
 		}
+	}
+
+	if kind := helperIntent(toks, canon, text, c); kind != "" {
+		in.Type, in.Confidence, in.Helper = kind, 0.9, HelperRef(text)
+		return in, nil
 	}
 
 	matches := FindNames(toks, c.Customers)
@@ -302,6 +308,86 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 		return in, nil
 	}
 	return in, nil
+}
+
+var (
+	helperWords = set("helper helpers helpar madadgar")
+	entryWords  = set("entry entri entries likha likhi likhe galat galti")
+	moneyWords  = set("udhar udhaar credit rupaye rupees rs")
+)
+
+// helperIntent reads "Helper add karo", "Helpers dikhao", "helper hatao" and "98xxxx12 ko hatao".
+// A number alone only removes, so "hata do" after an entry is still an undo. A sentence about an
+// entry ("helper ne galat likha, hata do"), money or a customer is never about managing helpers.
+func helperIntent(toks, canon []string, text string, c Context) string {
+	named := countIn(canon, helperWords) > 0
+	ref := HelperRef(text)
+	if !named && ref == "" || countIn(canon, entryWords)+countIn(canon, moneyWords) > 0 || len(FindNames(toks, c.Customers)) > 0 {
+		return ""
+	}
+	if ref == "" && slices.ContainsFunc(Numbers(toks), func(n Number) bool { return n.Int() >= 10 }) {
+		return ""
+	}
+	switch {
+	case anyOf(canon, "hata", "hatao", "hata do", "hatado", "nikalo", "nikal do", "remove", "delete"):
+		return RemoveHelper
+	case !named:
+		return ""
+	case anyOf(canon, "add", "aid", "jodo", "joro", "jod do", "jodna", "banao", "bana do", "rakhna", "rakho", "naya", "nayi", "new"):
+		return AddHelper
+	}
+	return ListHelpers
+}
+
+var (
+	maskedRe = regexp.MustCompile(`(?i)(\d{2,})\s*[x*]{2,}\s*(\d{2,})`)
+	phoneRe  = regexp.MustCompile(`\+?\d[\d\s-]{8,}\d`)
+	codeRe   = regexp.MustCompile(`(?i)^\s*(?:code|kod|कोड)?\s*[:#-]?\s*(\d{3})[\s-]?(\d{3})\s*[.!]?\s*$`)
+	codeWord = regexp.MustCompile(`(?i)\b(code|kod)\b`)
+	pinWord  = regexp.MustCompile(`(?i)\bpin\b`)
+	digitRun = regexp.MustCompile(`(?i)(\d+)(\s*(?:min|mins|minat|minut|minute|minutes)\b)?`)
+)
+
+// HelperRef is the helper's number in a message: "98xxxx12" as Kaya shows it, or a full number's
+// digits. "" when there is none.
+func HelperRef(text string) string {
+	text = Translit(text)
+	if m := maskedRe.FindStringSubmatch(text); m != nil {
+		return m[1] + "xxxx" + m[2]
+	}
+	var d []rune
+	for _, r := range phoneRe.FindString(text) {
+		if r >= '0' && r <= '9' {
+			d = append(d, r)
+		}
+	}
+	if len(d) >= 10 {
+		return string(d)
+	}
+	return ""
+}
+
+// JoinCode is the 6-digit helper code when that is all a message says ("482913", "code 482 913"),
+// or when a short message names a code and has no other number but minutes ("mera code 482913
+// hai", or Kaya's own message forwarded). A pin code is not one.
+func JoinCode(text string) string {
+	t := Translit(text)
+	if m := codeRe.FindStringSubmatch(t); m != nil {
+		return m[1] + m[2]
+	}
+	if len([]rune(t)) > 200 || !codeWord.MatchString(t) || pinWord.MatchString(t) {
+		return ""
+	}
+	var runs []string
+	for _, m := range digitRun.FindAllStringSubmatch(t, -1) {
+		if m[2] == "" {
+			runs = append(runs, m[1])
+		}
+	}
+	if len(runs) == 1 && len(runs[0]) == 6 {
+		return runs[0]
+	}
+	return ""
 }
 
 var followWords = set("aur and or what about kya hai hain ka ki ke ji bhi")

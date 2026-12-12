@@ -436,7 +436,7 @@ function messageHTML(m, isNew) {
   const card = meta.card ? cardHTML(meta.card) : "";
   const opts = isLatest(m) && meta.options && meta.options.length ? `<div class="opts">${meta.options.map((o) => `<button class="opt" data-say="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : "";
   return `<div class="msg kaya ${isNew ? "" : "still"}">
-    <div class="bubble">${esc(m.text)}</div>
+    <div class="bubble">${esc(S.code && S.code.id === m.id ? S.code.text : m.text)}</div>
     ${card}
     ${opts}
     <div class="meta">${via}<button class="iconbtn" data-speak="${m.id}" title="Hear it again">${ICON.speak}</button><span>Kaya · ${clock(m.created_at)}</span></div>
@@ -582,7 +582,16 @@ async function handleResult(res) {
   }
   await loadState(false);
   S.flashEntry = S.flashCustomer = null;
+  if (r && r.card && r.card.type === "helper_code") showCode(r.text);
   if (r) speak(r.speak, r.lang);
+}
+
+// The helper code is never saved, so the chat has it hidden: show the reply as sent until a reload.
+function showCode(text) {
+  const kaya = ((S.data && S.data.messages) || []).filter((m) => m.role === "kaya");
+  if (!kaya.length) return;
+  S.code = { id: kaya[kaya.length - 1].id, text };
+  renderChat(S.data.messages, false);
 }
 
 function pending(text) {

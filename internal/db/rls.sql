@@ -27,8 +27,15 @@ BEGIN
          WHERE c.table_schema = current_schema() AND c.column_name = 'shop_id' AND tb.table_type = 'BASE TABLE' AND c.table_name <> 'admin_audit'
          ORDER BY 1)
     LOOP
-        IF t <> 'shops' THEN
+        IF t = 'shop_members' THEN
+            EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO %I', t, sys);
+            EXECUTE format('GRANT SELECT ON %I TO %I', t, app);
+            EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON %I FROM %I', t, app);
+            EXECUTE format('GRANT UPDATE (removed_at) ON %I TO %I', t, app);
+        ELSIF t <> 'shops' THEN
             EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO %I, %I', t, app, sys);
+        END IF;
+        IF t <> 'shops' THEN
             FOR seq IN
                 SELECT d.objid::regclass::text FROM pg_depend d JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
                 WHERE d.refobjid = quote_ident(t)::regclass AND d.deptype IN ('a', 'i')

@@ -26,6 +26,10 @@ const (
 	Help      = "help"
 	Unknown   = "unknown"
 	Onboard   = "onboard"
+
+	AddHelper    = "add_helper"
+	ListHelpers  = "list_helpers"
+	RemoveHelper = "remove_helper"
 )
 
 // Where a new shop is in setup: Kaya has not spoken yet, or has asked for the shop's name, or for
@@ -53,6 +57,7 @@ type Intent struct {
 	Known      string  `json:"customer_known,omitempty"`
 	Reply      string  `json:"reply,omitempty"`
 	ReplySpeak string  `json:"reply_speak,omitempty"`
+	Helper     string  `json:"helper,omitempty"`
 	Engine     string  `json:"engine"`
 }
 

@@ -26,7 +26,7 @@ func (r *rig) shopWithRamesh(phone string, owes int64) (*rig, int64) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if _, err := r.st.AddEntry(ctx, sh.ID, id, "credit", owes, "", "", nil, "test"); err != nil {
+	if _, err := r.st.AddEntry(ctx, sh.ID, id, "credit", owes, "", "", nil, "test", nil); err != nil {
 		r.t.Fatal(err)
 	}
 	other := *r
@@ -130,7 +130,7 @@ func TestAnotherShopsIDsCannotBeWritten(t *testing.T) {
 	dists, _ := r.st.Distributors(ctx, r.shop)
 	audio, _ := r.st.SaveAudio(ctx, r.shop, "audio/ogg", []byte("voice"))
 
-	_, err := r.st.AddEntry(ctx, b.shop, custs[0].ID, "credit", 100, "", "", nil, "test")
+	_, err := r.st.AddEntry(ctx, b.shop, custs[0].ID, "credit", 100, "", "", nil, "test", nil)
 	notFound(t, "entry for a customer", err)
 	_, err = r.st.CreateReminder(ctx, b.shop, custs[0].ID, 100, "yaad", "approved")
 	notFound(t, "reminder for a customer", err)
@@ -142,7 +142,7 @@ func TestAnotherShopsIDsCannotBeWritten(t *testing.T) {
 	_, _, err = r.st.MoveStock(ctx, b.shop, prods[0].ID, 5, "")
 	notFound(t, "stock move", err)
 
-	if _, err := r.st.AddEntry(ctx, b.shop, bRamesh, "credit", 10, "", "", &audio, "test"); err != nil {
+	if _, err := r.st.AddEntry(ctx, b.shop, bRamesh, "credit", 10, "", "", &audio, "test", nil); err != nil {
 		t.Fatal(err)
 	}
 	if es, _ := r.st.Entries(ctx, b.shop, 1); es[0].AudioID != nil {
@@ -193,7 +193,7 @@ func TestAPendingAnswerNamingAnotherShopsRowsWritesNothing(t *testing.T) {
 		{"send_order", "haan", pendingEntry{Orders: []pendingOrder{{DistributorID: bDist, Distributor: "B Traders", ProductID: prods[0].ID, Product: prods[0].Name, Qty: 1}}}},
 	}
 	for _, c := range cases {
-		if err := r.st.SetPending(ctx, b.shop, c.kind, c.pe); err != nil {
+		if err := r.st.SetPending(ctx, b.shop, c.kind, c.pe, nil); err != nil {
 			t.Fatal(err)
 		}
 		b.expect(c.said, "पक्का समझ नहीं आया")
@@ -271,10 +271,10 @@ func TestUndoPointingOutsideTheShopChangesNothing(t *testing.T) {
 	r.expect("haan, bhej do", "ऑर्डर पक्का")
 	acts, _ := r.st.Actions(ctx, r.shop, 10)
 	for _, a := range acts {
-		if err := r.st.RecordAction(ctx, b.shop, a.Kind, a.Summary, a.RefTable, a.RefID); err != nil {
+		if err := r.st.RecordAction(ctx, b.shop, a.Kind, a.Summary, a.RefTable, a.RefID, nil); err != nil {
 			t.Fatal(err)
 		}
-		_, err := r.st.UndoLast(ctx, b.shop, time.Minute)
+		_, err := r.st.UndoLast(ctx, b.shop, time.Minute, nil)
 		notFound(t, "undo of "+a.RefTable, err)
 		if mine, _ := r.st.Actions(ctx, b.shop, 1); mine[0].UndoneAt != nil {
 			t.Fatalf("shop b's %s action was marked undone though nothing changed", a.RefTable)

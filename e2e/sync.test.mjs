@@ -554,6 +554,26 @@ test("a voice note plays back from its own shop's audio route", async () => {
   await page.close();
 });
 
+test("the owner sees the helper code on the dashboard, and the saved chat never keeps it", async () => {
+  const id = await freshDemo();
+  const page = await openPage();
+  await page.evaluate(() => sendText("Helper add karo", "typed"));
+  const codeShown = () =>
+    page.waitForFunction(() => {
+      const bubbles = [...document.querySelectorAll("#chat .msg.kaya .bubble")];
+      const m = bubbles.length && bubbles[bubbles.length - 1].textContent.match(/कोड भेजिए: (\d{6})/);
+      return m && m[1];
+    }, { timeout: WAIT });
+  const code = await (await codeShown()).jsonValue();
+  assert.match(code, /^\d{6}$/);
+  await page.evaluate(() => loadState(false));
+  assert.equal(await (await codeShown()).jsonValue(), code);
+  const state = await api(`/api/shops/${id}/state`);
+  assert.ok(!state.messages.some((m) => (m.text + m.speak + JSON.stringify(m.meta)).includes(code)), "the code was saved in the chat");
+  assert.ok(state.messages.some((m) => m.text.includes("••••••")));
+  await page.close();
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });

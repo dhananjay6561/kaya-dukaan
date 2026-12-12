@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -16,7 +17,7 @@ import (
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
 )
 
-var shopTables = []string{"actions", "audio", "customers", "distributors", "entries", "messages", "orders", "pending", "products", "reminders", "stock_moves"}
+var shopTables = []string{"actions", "audio", "customers", "distributors", "entries", "join_codes", "messages", "orders", "pending", "products", "reminders", "shop_members", "stock_moves"}
 
 // fill makes a shop with a row in every shop table.
 func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
@@ -31,11 +32,19 @@ func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
 	sh, err := st.CreateShop(ctx, phone)
 	ok(err)
 	shop := sh.ID
+	owner, err := st.Owner(ctx, shop)
+	ok(err)
+	code, err := st.NewJoinCode(ctx, shop, &owner.ID, time.Minute)
+	ok(err)
+	_, helper, err := st.Join(ctx, phone+"9", code)
+	ok(err)
+	_, err = st.NewJoinCode(ctx, shop, &owner.ID, time.Minute)
+	ok(err)
 	cust, err := st.CreateCustomer(ctx, shop, "Ramesh", []string{"ramesh"})
 	ok(err)
 	audio, err := st.SaveAudio(ctx, shop, "audio/webm", []byte("x"))
 	ok(err)
-	_, err = st.AddEntry(ctx, shop, cust, "credit", 100, "", "", &audio, "web")
+	_, err = st.AddEntry(ctx, shop, cust, "credit", 100, "", "", &audio, "web", &helper.ID)
 	ok(err)
 	var dist, prod int64
 	ok(pool.QueryRow(ctx, `INSERT INTO distributors (shop_id, name) VALUES ($1, 'Gupta') RETURNING id`, shop).Scan(&dist))
@@ -44,9 +53,9 @@ func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
 	ok(err)
 	_, err = st.CreateReminder(ctx, shop, cust, 100, "please pay", "approved")
 	ok(err)
-	ok(st.RecordAction(ctx, shop, "entry", "100 credit", "entries", 1))
-	ok(st.SetPending(ctx, shop, "confirm", map[string]int{"n": 1}))
-	_, err = st.AddMessage(ctx, shop, Message{Role: "owner", Text: "hi", Source: "web"})
+	ok(st.RecordAction(ctx, shop, "entry", "100 credit", "entries", 1, &helper.ID))
+	ok(st.SetPending(ctx, shop, "confirm", map[string]int{"n": 1}, &helper.ID))
+	_, err = st.AddMessage(ctx, shop, Message{Role: "owner", Text: "hi", Source: "web", MemberID: &helper.ID})
 	ok(err)
 	_, _, err = st.MoveStock(ctx, shop, prod, 3, "")
 	ok(err)
@@ -200,7 +209,7 @@ func TestWritesIntoAnotherShopAreRefused(t *testing.T) {
 			t.Errorf("moving shop %d's %s rows to shop %d: %v", a, table, b, err)
 		}
 		tag, err := st.shop(a).exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE shop_id = $1`, table), b)
-		if err != nil || tag.RowsAffected() != 0 {
+		if (err != nil || tag.RowsAffected() != 0) && !rlsDenied(err) {
 			t.Errorf("shop %d deleted %d of shop %d's %s rows (err %v)", a, tag.RowsAffected(), b, table, err)
 		}
 	}

@@ -23,7 +23,7 @@ const systemPrompt = `You turn a kirana shop owner's message into JSON for "Kaya
 Owners speak or type in any Indian language, English, or a code-mixed mix, in any script, with spelling mistakes and speech-to-text errors. Understand the meaning, not exact words.
 
 Return ONLY one JSON object with these keys:
-"intent": one of add_credit, payment, balance, stock, stock_in, stock_out, reorder, summary, dues, remind, undo, pause, resume, status, yes, no, greeting, help, onboard, unknown
+"intent": one of add_credit, payment, balance, stock, stock_in, stock_out, reorder, summary, dues, remind, undo, pause, resume, status, add_helper, list_helpers, remove_helper, yes, no, greeting, help, onboard, unknown
 "customer": the person's name as said, in Latin letters, keeping honorifics (ji, bhaiya, didi, akka, uncle). "" if none.
 "customer_known": if the person clearly is one of the known customers, that customer's exact name from the list; otherwise "".
 "amount": integer rupees ONLY if a money amount was clearly said; otherwise 0. Never guess. Quantities of goods (2 kilo, 10 bori, ek tel) are NOT the amount.
@@ -53,6 +53,9 @@ dues = who all owe money.
 remind = send payment reminders.
 undo = the last entry was wrong, remove it ("galat hai, hata do").
 pause = stop for now ("ruk jao"). resume = start again. status = what did you do recently.
+add_helper = add a helper (a worker or family member) who can write entries from their own phone ("helper add karo", "mere bete ko helper banao").
+list_helpers = show the shop's helpers ("helpers dikhao").
+remove_helper = take a helper out of the shop ("98xxxx12 ko hatao", "helper hatao"). Removing a helper or a phone number is remove_helper; removing the last entry is undo, even when a helper wrote it ("helper ne galat likha, hata do" is undo). A credit or payment that mentions a helper ("Raju helper ko 500 udhaar diya") is add_credit or payment.
 yes / no = answering Kaya's question. onboard = the owner answering a setup question (the shop's name, or what to call them).
 unknown = anything else, including questions Kaya cannot answer.
 
@@ -141,6 +144,10 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	case Greeting, Help, Unknown:
 	default:
 		in.Reply, in.ReplySpeak = "", ""
+	}
+	in.Helper = ""
+	if in.Type == RemoveHelper {
+		in.Helper = HelperRef(text)
 	}
 	if in.Amount > 0 && !amountSpoken(text, in.Amount, in.AmountSaid) {
 		in.Amount, in.AmountSaid = 0, ""

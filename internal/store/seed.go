@@ -151,13 +151,25 @@ func (s *Store) SetCustomersPhone(ctx context.Context, shopID int64, phone strin
 	return err
 }
 
-// AttachPhone links a WhatsApp number to a shop (used to point the owner's phone at the demo shop).
+// AttachPhone makes a WhatsApp number the shop's owner (used to point the owner's phone at the demo
+// shop). Whoever had the number before, owner or helper of another shop, loses it.
 func (s *Store) AttachPhone(ctx context.Context, shopID int64, phone string) error {
 	return s.inSystem(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE shop_members SET removed_at = now()
+WHERE phone = $2 AND removed_at IS NULL AND NOT (shop_id = $1 AND role = 'owner')`, shopID, phone); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE shops SET phone = NULL WHERE phone = $1 AND id <> $2`, phone, shopID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE shops SET phone = $2 WHERE id = $1`, shopID, phone)
+		if _, err := tx.Exec(ctx, `UPDATE shops SET phone = $2 WHERE id = $1`, shopID, phone); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE shop_members SET phone = $2 WHERE shop_id = $1 AND role = 'owner' AND removed_at IS NULL`, shopID, phone)
+		if err != nil || tag.RowsAffected() > 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO shop_members (shop_id, phone, role) VALUES ($1, $2, 'owner')`, shopID, phone)
 		return err
 	})
 }

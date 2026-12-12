@@ -207,33 +207,54 @@ func applyDemoPhones(ctx context.Context, st *store.Store, demoID int64, log *sl
 	}
 }
 
+// handleWhatsApp answers one message to the Kaya number. The sender's number finds their shop and
+// whether they are its owner or a helper; a number no shop knows sends a helper code or starts a shop.
 func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, owner string, in wa.Incoming) (*wa.Outgoing, error) {
-	shop, err := st.ShopByPhone(ctx, in.Phone)
+	shop, member, err := st.MemberByPhone(ctx, in.Phone)
 	if err != nil {
 		return nil, err
 	}
-	if shop == nil && owner != "" && in.Phone == owner {
-		demo, err := st.DemoShop(ctx)
-		if err != nil || demo == nil {
-			return nil, fmt.Errorf("demo shop: %w", err)
+	if len(in.Audio) == 0 {
+		var from int64
+		if shop != nil {
+			from = shop.ID
 		}
-		if err := st.AttachPhone(ctx, demo.ID, owner); err != nil {
+		r, handled, err := ag.Join(ctx, in.Phone, in.Text, from)
+		if err != nil {
 			return nil, err
 		}
-		shop = demo
-	} else if shop == nil {
-		if shop, err = st.CreateShop(ctx, in.Phone); err == nil {
-			srv.Notify(shop.ID)
+		if handled {
+			return &wa.Outgoing{Text: r.Text}, nil
 		}
 	}
-	if err != nil {
-		return nil, err
+	if shop == nil {
+		if owner != "" && in.Phone == owner {
+			var demo *store.Shop
+			if demo, err = st.DemoShop(ctx); err != nil || demo == nil {
+				return nil, fmt.Errorf("demo shop: %w", err)
+			}
+			err = st.AttachPhone(ctx, demo.ID, owner)
+		} else {
+			var created *store.Shop
+			if created, err = st.CreateShop(ctx, in.Phone); err == nil {
+				srv.Notify(created.ID)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if shop, member, err = st.MemberByPhone(ctx, in.Phone); err != nil || shop == nil {
+			return nil, fmt.Errorf("new shop for %s not found: %w", store.MaskPhone(in.Phone), err)
+		}
 	}
 	said := in.Text
 	if len(in.Audio) > 0 {
 		said = "🎙️"
 	}
-	off, suspended, err := ag.SuspendedReply(ctx, shop, agent.Input{Text: said, Source: "whatsapp"})
+	off, suspended, err := ag.SuspendedReply(ctx, shop, agent.Input{Text: said, Source: "whatsapp", Member: member})
+	if errors.Is(err, agent.ErrNotMember) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +264,7 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		}
 		return &wa.Outgoing{Text: off.Text}, nil
 	}
-	input := agent.Input{Text: in.Text, STTConfidence: -1, Source: "whatsapp"}
+	input := agent.Input{Text: in.Text, STTConfidence: -1, Source: "whatsapp", Member: member}
 	if len(in.Audio) > 0 {
 		audioID, err := st.SaveAudio(ctx, shop.ID, in.AudioMime, in.Audio)
 		if err != nil {
@@ -264,6 +285,9 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		input.Text, input.Lang, input.STTConfidence = t.Text, t.Lang, t.Confidence
 	}
 	reply, err := ag.Handle(ctx, shop.ID, input)
+	if errors.Is(err, agent.ErrNotMember) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +306,7 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 }
 
 // dailySummaries speaks each shop's day at SUMMARY_TIME (IST): on the dashboard, and on WhatsApp
-// for shops linked to a phone.
+// to the owner's phone. Helpers never get it.
 func dailySummaries(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, log *slog.Logger, at string) {
 	ist := time.FixedZone("IST", 19800)
 	done := map[int64]string{}

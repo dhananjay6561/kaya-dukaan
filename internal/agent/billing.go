@@ -26,6 +26,11 @@ func (a *Agent) SuspendedReply(ctx context.Context, shop *store.Shop, in Input) 
 		return nil, false, nil
 	}
 	defer a.lockShop(shop.ID)()
+	m, err := a.member(ctx, shop.ID, in.Member)
+	if err != nil {
+		return nil, true, err
+	}
+	in.Member = m
 	lang := in.Lang
 	if lang == "" || lang == "auto" {
 		lang = shop.Lang
@@ -35,10 +40,10 @@ func (a *Agent) SuspendedReply(ctx context.Context, shop *store.Shop, in Input) 
 		if !a.allow(shop.ID, now) {
 			return nil, true, nil
 		}
-		if _, err := a.Store.AddMessage(ctx, shop.ID, store.Message{Role: "owner", Text: in.Text, Lang: lang, Source: in.Source}); err != nil {
+		if _, err := a.Store.AddMessage(ctx, shop.ID, store.Message{Role: "owner", Text: in.Text, Lang: lang, Source: in.Source, MemberID: memberID(in.Member)}); err != nil {
 			return nil, true, err
 		}
-		if !a.offLineDue(shop.ID, now) {
+		if !a.offLineDue(shop.ID, in.Member, now) {
 			a.changed(shop.ID)
 			return nil, true, nil
 		}
@@ -46,23 +51,28 @@ func (a *Agent) SuspendedReply(ctx context.Context, shop *store.Shop, in Input) 
 	r := suspendedLine(lang)
 	a.finish(ctx, r)
 	meta, _ := json.Marshal(map[string]any{"card": r.Card})
-	if _, err := a.Store.AddMessage(ctx, shop.ID, store.Message{Role: "kaya", Text: r.Text, Lang: r.Lang, Source: in.Source, Meta: meta}); err != nil {
+	if _, err := a.Store.AddMessage(ctx, shop.ID, store.Message{Role: "kaya", Text: r.Text, Lang: r.Lang, Source: in.Source, Meta: meta, MemberID: memberID(in.Member)}); err != nil {
 		return nil, true, err
 	}
 	a.changed(shop.ID)
 	return r, true, nil
 }
 
-func (a *Agent) offLineDue(shopID int64, now time.Time) bool {
+// offLineDue is per member, so a helper's messages never use up the off line the owner should see.
+func (a *Agent) offLineDue(shopID int64, m *store.Member, now time.Time) bool {
+	key := [2]int64{shopID}
+	if m.IsHelper() {
+		key[1] = m.ID
+	}
 	a.rmu.Lock()
 	defer a.rmu.Unlock()
 	if a.offAt == nil {
-		a.offAt = map[int64]time.Time{}
+		a.offAt = map[[2]int64]time.Time{}
 	}
-	if last, ok := a.offAt[shopID]; ok && now.Sub(last) < offLineEvery {
+	if last, ok := a.offAt[key]; ok && now.Sub(last) < offLineEvery {
 		return false
 	}
-	a.offAt[shopID] = now
+	a.offAt[key] = now
 	return true
 }
 

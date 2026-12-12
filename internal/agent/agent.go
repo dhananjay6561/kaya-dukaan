@@ -36,9 +36,11 @@ type Agent struct {
 	RateLimit  int
 	RateWindow time.Duration
 
-	rmu   sync.Mutex
-	hits  map[int64][]time.Time
-	offAt map[int64]time.Time
+	rmu       sync.Mutex
+	hits      map[int64][]time.Time
+	offAt     map[[2]int64]time.Time
+	tries     map[string][]time.Time
+	shopTries map[int64][]time.Time
 
 	lmu   sync.Mutex
 	locks map[int64]*sync.Mutex
@@ -59,6 +61,8 @@ type Input struct {
 	STTConfidence float64 // -1 when unknown
 	AudioID       *int64
 	Source        string
+	// Member is who is talking. nil on the dashboard, which acts as the owner.
+	Member *store.Member
 }
 
 type Card struct {
@@ -76,6 +80,7 @@ type Reply struct {
 	Saved   bool        `json:"saved"`
 	Free    bool        `json:"-"`
 	Ledger  string      `json:"-"` // a small khata card for chat apps, kept out of the dashboard text
+	secret  string      // shown once, never kept in the chat: a helper's join code
 	cardAt  int         // the line of Text the card goes under
 }
 
@@ -151,12 +156,16 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 	if shop == nil {
 		return nil, errors.New("shop not found")
 	}
+	if in.Member, err = a.member(ctx, shopID, in.Member); err != nil {
+		return nil, err
+	}
+	who := memberID(in.Member)
 	if strings.TrimSpace(in.Text) != "" || in.AudioID != nil {
 		text := strings.TrimSpace(in.Text)
 		if text == "" {
 			text = "…"
 		}
-		if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "owner", Text: text, Lang: in.Lang, AudioID: in.AudioID, Source: in.Source}); err != nil {
+		if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "owner", Text: text, Lang: in.Lang, AudioID: in.AudioID, Source: in.Source, MemberID: who}); err != nil {
 			return nil, err
 		}
 	}
@@ -167,10 +176,29 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 	if err != nil {
 		return nil, err
 	}
-	a.warnDue(ctx, shop, r)
+	if !in.Member.IsHelper() {
+		a.warnDue(ctx, shop, r)
+	}
+	const hidden = "••••••"
+	if r.secret != "" {
+		r.Text = strings.ReplaceAll(r.Text, r.secret, hidden)
+	}
 	a.finish(ctx, r)
-	meta, _ := json.Marshal(map[string]any{"card": r.Card, "options": r.Options, "intent": r.Intent, "saved": r.Saved})
-	if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "kaya", Text: r.Text, Speak: r.Speak, Lang: r.Lang, Source: in.Source, Meta: meta}); err != nil {
+	keep := store.Message{Role: "kaya", Text: r.Text, Speak: r.Speak, Lang: r.Lang, Source: in.Source, MemberID: who}
+	card, options := r.Card, r.Options
+	if r.secret != "" {
+		keep.Speak, card = "", &Card{Type: r.Card.Type}
+		if !strings.Contains(r.Text, hidden) {
+			r.Text += " " + hidden
+		}
+		r.Text = strings.ReplaceAll(r.Text, hidden, r.secret)
+		r.Speak = strings.ReplaceAll(r.Speak, hidden, strings.Join(strings.Split(r.secret, ""), " "))
+	}
+	if in.Member.IsHelper() {
+		options = nil
+	}
+	keep.Meta, _ = json.Marshal(map[string]any{"card": card, "options": options, "intent": r.Intent, "saved": r.Saved})
+	if _, err := a.Store.AddMessage(ctx, shopID, keep); err != nil {
 		return nil, err
 	}
 	a.changed(shopID)
@@ -289,7 +317,7 @@ func askingFor(p *store.Pending) string {
 		return ""
 	}
 	switch p.Kind {
-	case "choose_customer":
+	case "choose_customer", "choose_helper":
 		return "choose"
 	case "ask_amount":
 		return "amount"
@@ -328,6 +356,9 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 	if err != nil {
 		return nil, err
 	}
+	if pending != nil && !pending.For(in.Member) {
+		pending = nil
+	}
 
 	var setup setupState
 	if !shop.Onboarded {
@@ -350,7 +381,7 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 	for _, d := range data.distributors {
 		pc.Distributors = append(pc.Distributors, d.Name)
 	}
-	if last, err := a.Store.LastTurn(ctx, shop.ID, 10*time.Minute); err == nil && last != nil {
+	if last, err := a.Store.LastTurn(ctx, shop.ID, 10*time.Minute, memberID(in.Member)); err == nil && last != nil {
 		pc.PrevIntent, pc.PrevProduct, pc.PrevCustomer, pc.PrevReply = last.Intent, last.Product, last.Customer, last.Reply
 	}
 	hint := in.Lang
@@ -365,7 +396,7 @@ func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply
 		intent.Lang = hint
 	}
 	lang = intent.Lang
-	t := turn{a: a, shop: shop, data: data, in: in, intent: &intent, lang: lang, text: text}
+	t := turn{a: a, shop: shop, data: data, in: in, intent: &intent, lang: lang, text: text, member: in.Member}
 
 	if !shop.Onboarded {
 		r, err := t.onboard(ctx, setup)
@@ -400,6 +431,7 @@ type turn struct {
 	intent *nlu.Intent
 	lang   string
 	text   string
+	member *store.Member
 }
 
 func (t *turn) tag(r *Reply) *Reply {
@@ -416,7 +448,16 @@ func (t *turn) say(l line) *Reply { return say(l, t.lang) }
 
 func (t *turn) dispatch(ctx context.Context) (*Reply, error) {
 	in := t.intent
+	if t.member.IsHelper() && ownerOnly[in.Type] {
+		return t.say(lOwnerOnly).with("owner_only", nil), nil
+	}
 	switch in.Type {
+	case nlu.AddHelper:
+		return t.addHelper(ctx)
+	case nlu.ListHelpers:
+		return t.listHelpers(ctx)
+	case nlu.RemoveHelper:
+		return t.removeHelper(ctx)
 	case nlu.AddCredit, nlu.Payment:
 		return t.write(ctx, in.Type, in.Amount, in.Items)
 	case nlu.Balance:
@@ -463,7 +504,7 @@ func (t *turn) dispatch(ctx context.Context) (*Reply, error) {
 	if in.Customer != "" && in.Amount > 0 {
 		cust, call, _, _ := t.findCustomer(in.Customer)
 		if cust != nil {
-			if err := t.a.Store.SetPending(ctx, t.shop.ID, "choose_kind", pendingEntry{CustomerID: cust.ID, Call: call, Amount: in.Amount, Said: t.text, AudioID: t.in.AudioID}); err != nil {
+			if err := t.setPending(ctx, "choose_kind", pendingEntry{CustomerID: cust.ID, Call: call, Amount: in.Amount, Said: t.text, AudioID: t.in.AudioID}); err != nil {
 				return nil, err
 			}
 			return t.say(lChooseKind.f(call, rupees(in.Amount))).with("ask", nil, "Udhaar", "Jama"), nil
@@ -611,7 +652,7 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 	in := t.intent
 	if in.Customer == "" {
 		if amount > 0 {
-			if err := t.a.Store.SetPending(ctx, t.shop.ID, "ask_customer", pendingEntry{Kind: kind, Amount: amount, Items: items, Said: t.text, AudioID: t.in.AudioID}); err != nil {
+			if err := t.setPending(ctx, "ask_customer", pendingEntry{Kind: kind, Amount: amount, Items: items, Said: t.text, AudioID: t.in.AudioID}); err != nil {
 				return nil, err
 			}
 			return t.say(lAskCustomer.f(rupees(amount))).with("ask", nil), nil
@@ -633,7 +674,7 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 		return t.newCustomer(ctx, pe, t.text, t.in.AudioID)
 	case amount <= 0:
 		pe.CustomerID, pe.Call = cust.ID, call
-		if err := t.a.Store.SetPending(ctx, t.shop.ID, "ask_amount", pe); err != nil {
+		if err := t.setPending(ctx, "ask_amount", pe); err != nil {
 			return nil, err
 		}
 		return t.say(lAskAmount.f(call)).with("ask", nil), nil
@@ -645,7 +686,7 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 // khata straight away, since there is nobody to mix them up with; any later one is asked about first.
 func (t *turn) newCustomer(ctx context.Context, pe pendingEntry, said string, audio *int64) (*Reply, error) {
 	if len(t.data.customers) > 0 {
-		if err := t.a.Store.SetPending(ctx, t.shop.ID, "create_customer", pe); err != nil {
+		if err := t.setPending(ctx, "create_customer", pe); err != nil {
 			return nil, err
 		}
 		return t.say(lNewCustomer.f(pe.Name)).with("confirm", map[string]any{"name": pe.Name}, "Haan", "Nahi"), nil
@@ -663,7 +704,7 @@ func (t *turn) openKhata(ctx context.Context, name string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := t.a.Store.RecordAction(ctx, t.shop.ID, "customer", "Naya khata: "+name, "customers", id); err != nil {
+	if err := t.record(ctx, "customer", "Naya khata: "+name, "customers", id); err != nil {
 		return 0, err
 	}
 	t.data.customers = append(t.data.customers, store.Customer{ID: id, Name: name, Aliases: aliases})
@@ -677,7 +718,7 @@ func (t *turn) askChoose(ctx context.Context, pe pendingEntry, ties []nlu.Match)
 	for _, m := range ties {
 		pe.Options = append(pe.Options, pendingOpt{ID: m.ID, Call: m.Name})
 	}
-	if err := t.a.Store.SetPending(ctx, t.shop.ID, "choose_customer", pe); err != nil {
+	if err := t.setPending(ctx, "choose_customer", pe); err != nil {
 		return nil, err
 	}
 	return t.say(lChoose.f(ties[0].Name, ties[1].Name)).with("choose", nil, ties[0].Name, ties[1].Name), nil
@@ -690,7 +731,7 @@ func (t *turn) saveEntry(ctx context.Context, customerID int64, call, kind strin
 	if kind == nlu.Payment {
 		kind = "payment"
 	}
-	id, err := t.a.Store.AddEntry(ctx, t.shop.ID, customerID, kind, amount, items, said, audioID, t.in.Source)
+	id, err := t.a.Store.AddEntry(ctx, t.shop.ID, customerID, kind, amount, items, said, audioID, t.in.Source, t.memberID())
 	if err != nil {
 		return nil, err
 	}
@@ -700,7 +741,7 @@ func (t *turn) saveEntry(ctx context.Context, customerID int64, call, kind strin
 	}
 	kw := kindWord(kind)
 	summary := fmt.Sprintf("%s %s · %s", rupees(amount), kw.hi, cust.Name)
-	if err := t.a.Store.RecordAction(ctx, t.shop.ID, "entry", summary, "entries", id); err != nil {
+	if err := t.record(ctx, "entry", summary, "entries", id); err != nil {
 		return nil, err
 	}
 	var r *Reply
@@ -841,7 +882,7 @@ func (t *turn) reorder(ctx context.Context) (*Reply, error) {
 	if len(valid) == 0 {
 		return t.say(lWhichProduct).with("ask", nil), nil
 	}
-	if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_order", pendingEntry{Orders: valid, Said: t.text}); err != nil {
+	if err := t.setPending(ctx, "send_order", pendingEntry{Orders: valid, Said: t.text}); err != nil {
 		return nil, err
 	}
 	if len(valid) == 1 {
@@ -894,13 +935,13 @@ func (t *turn) stock(ctx context.Context) (*Reply, error) {
 		return t.say(lStockLeft.f(prod.Name, prod.Stock, prod.Unit)).with("stock", data), nil
 	}
 	o := t.orderFor(prod, 0, "")
-	if o.DistributorID == 0 {
+	if o.DistributorID == 0 || t.member.IsHelper() {
 		if prod.Stock == 0 {
 			return t.say(lStockOut.f(prod.Name)).with("stock", data), nil
 		}
 		return t.say(lStockStatusLo.f(prod.Name, prod.Stock, prod.Unit)).with("stock", data), nil
 	}
-	if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_order", pendingEntry{Orders: []pendingOrder{o}, Said: t.text}); err != nil {
+	if err := t.setPending(ctx, "send_order", pendingEntry{Orders: []pendingOrder{o}, Said: t.text}); err != nil {
 		return nil, err
 	}
 	if prod.Stock == 0 {
@@ -936,7 +977,7 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 		verb = "gaya"
 	}
 	summary := fmt.Sprintf("Stock: %+d %s %s (%s)", delta, prod.Unit, prod.Name, verb)
-	if err := t.a.Store.RecordAction(ctx, t.shop.ID, "stock", summary, "stock_moves", moveID); err != nil {
+	if err := t.record(ctx, "stock", summary, "stock_moves", moveID); err != nil {
 		return nil, err
 	}
 	data := map[string]any{"product": prod.Name, "stock": now, "unit": prod.Unit, "reorder_level": prod.ReorderLevel, "delta": delta}
@@ -949,9 +990,9 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 		l = lStockRemoved.f(prod.Name, in.Qty, prod.Unit, now, prod.Unit)
 	}
 	opts := []string{"Galat hai, hata do"}
-	if delta < 0 && now <= prod.ReorderLevel {
+	if delta < 0 && now <= prod.ReorderLevel && !t.member.IsHelper() {
 		if o := t.orderFor(prod, 0, ""); o.DistributorID != 0 {
-			if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_order", pendingEntry{Orders: []pendingOrder{o}, Said: t.text}); err != nil {
+			if err := t.setPending(ctx, "send_order", pendingEntry{Orders: []pendingOrder{o}, Said: t.text}); err != nil {
 				return nil, err
 			}
 			if now == 0 {
@@ -1061,7 +1102,7 @@ func (t *turn) placeOrders(ctx context.Context, orders []pendingOrder) (*Reply, 
 				_ = t.a.Store.SetOrderStatus(ctx, t.shop.ID, id, "sent")
 			}
 			summary := fmt.Sprintf("Order: %d %s %s → %s", o.Qty, o.Unit, o.Product, dist.Name)
-			if err := t.a.Store.RecordAction(ctx, t.shop.ID, "order", summary, "orders", id); err != nil {
+			if err := t.record(ctx, "order", summary, "orders", id); err != nil {
 				return nil, err
 			}
 			placed = append(placed, map[string]any{"id": id, "product": o.Product, "qty": o.Qty, "unit": o.Unit, "distributor": dist.Name, "sent": sent})
@@ -1104,7 +1145,7 @@ func (t *turn) summary(ctx context.Context) (*Reply, error) {
 			ids = append(ids, c.ID)
 		}
 		l = l.join(lOverdue.f(len(s.Overdue), strings.Join(names, ", ")))
-		if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_reminders", pendingEntry{Customers: ids, Said: t.text}); err != nil {
+		if err := t.setPending(ctx, "send_reminders", pendingEntry{Customers: ids, Said: t.text}); err != nil {
 			return nil, err
 		}
 		opts = []string{"Haan, yaad dilao", "Nahi"}
@@ -1157,7 +1198,7 @@ func (t *turn) askRemind(ctx context.Context, cust *store.Customer, call string)
 	if cust.Balance <= 0 {
 		return t.say(lBalanceClear.f(call)).with("balance", nil), nil
 	}
-	if err := t.a.Store.SetPending(ctx, t.shop.ID, "send_reminders", pendingEntry{Customers: []int64{cust.ID}, Said: t.text}); err != nil {
+	if err := t.setPending(ctx, "send_reminders", pendingEntry{Customers: []int64{cust.ID}, Said: t.text}); err != nil {
 		return nil, err
 	}
 	return t.say(lRemindAsk.f(call, rupees(cust.Balance))).with("confirm", nil, "Haan", "Nahi"), nil
@@ -1185,7 +1226,7 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 		if _, err := t.a.Store.CreateReminder(ctx, t.shop.ID, c.ID, c.Balance, msg, status); err != nil {
 			return nil, err
 		}
-		_ = t.a.Store.RecordAction(ctx, t.shop.ID, "reminder", fmt.Sprintf("Reminder: %s (%s)", c.Name, rupees(c.Balance)), "reminders", 0)
+		_ = t.record(ctx, "reminder", fmt.Sprintf("Reminder: %s (%s)", c.Name, rupees(c.Balance)), "reminders", 0)
 		switch status {
 		case "sent":
 			sent++
@@ -1212,9 +1253,16 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 }
 
 func (t *turn) undo(ctx context.Context) (*Reply, error) {
-	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow)
+	var onlyBy *int64
+	if t.member.IsHelper() {
+		onlyBy = &t.member.ID
+	}
+	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, onlyBy)
 	if errors.Is(err, store.ErrNothingToUndo) {
 		return t.say(lNothingUndo).with("undo", nil), nil
+	}
+	if errors.Is(err, store.ErrNotYours) {
+		return t.say(lUndoNotYours).with("owner_only", nil), nil
 	}
 	if err != nil {
 		return nil, err
@@ -1283,6 +1331,9 @@ func (t *turn) status(ctx context.Context) (*Reply, error) {
 	var parts []string
 	for _, a := range acts {
 		s := a.Summary
+		if w := a.WrittenBy; w != nil && w.Role == store.RoleHelper {
+			s += " (" + w.Phone + ")"
+		}
 		if a.UndoneAt != nil {
 			s += " (hataya)"
 		}
@@ -1391,7 +1442,7 @@ func (t *turn) onboard(ctx context.Context, s setupState) (*Reply, error) {
 	}
 	var err error
 	if len(s.Held) > 0 {
-		err = t.a.Store.SetPending(ctx, t.shop.ID, "onboard", s)
+		err = t.setPending(ctx, "onboard", s)
 	} else {
 		err = t.a.Store.ClearPending(ctx, t.shop.ID)
 	}
@@ -1426,7 +1477,7 @@ func (t *turn) hold(ctx context.Context, s setupState, q string) (*Reply, error)
 	in := t.intent
 	if h := t.heldNow(); !s.holds(h) {
 		s.Held = append(s.Held, h)
-		if err := t.a.Store.SetPending(ctx, t.shop.ID, "onboard", s); err != nil {
+		if err := t.setPending(ctx, "onboard", s); err != nil {
 			return nil, err
 		}
 	}
@@ -1734,7 +1785,7 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 		}
 		if pe.Amount <= 0 {
 			pe.CustomerID, pe.Call, pe.Said = chosen.ID, chosen.Call, said
-			if err := t.a.Store.SetPending(ctx, t.shop.ID, "ask_amount", pe); err != nil {
+			if err := t.setPending(ctx, "ask_amount", pe); err != nil {
 				return nil, err
 			}
 			return t.say(lAskAmount.f(chosen.Call)).with("ask", nil), nil
@@ -1751,7 +1802,7 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 			}
 			if pe.Amount <= 0 {
 				pe.CustomerID, pe.Call, pe.Said = id, pe.Name, said
-				if err := t.a.Store.SetPending(ctx, t.shop.ID, "ask_amount", pe); err != nil {
+				if err := t.setPending(ctx, "ask_amount", pe); err != nil {
 					return nil, err
 				}
 				return t.say(lAskAmount.f(pe.Name)).with("ask", nil), nil
@@ -1773,7 +1824,18 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 			}
 			return t.saveEntry(ctx, pe.CustomerID, pe.Call, kind, pe.Amount, pe.Items, said, audio)
 		}
+	case "choose_helper":
+		if r, err := t.chooseHelper(ctx, pe); r != nil || err != nil {
+			return r, err
+		}
+	case "confirm_helper":
+		if r, err := t.confirmHelper(ctx, pe); r != nil || err != nil {
+			return r, err
+		}
 	case "send_order":
+		if t.member.IsHelper() {
+			break
+		}
 		if in.Type == nlu.Yes {
 			if err := clear(); err != nil {
 				return nil, err
@@ -1781,6 +1843,9 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 			return t.placeOrders(ctx, pe.Orders)
 		}
 	case "send_reminders":
+		if t.member.IsHelper() {
+			break
+		}
 		if in.Type == nlu.Yes {
 			if err := clear(); err != nil {
 				return nil, err
@@ -1864,7 +1929,11 @@ func (a *Agent) DailySummary(ctx context.Context, shopID int64, source string) (
 	if err != nil {
 		return nil, err
 	}
-	t := turn{a: a, shop: shop, data: data, in: Input{Source: source}, intent: &nlu.Intent{Type: nlu.Summary}, lang: shop.Lang}
+	owner, err := a.Store.Owner(ctx, shopID)
+	if err != nil {
+		return nil, err
+	}
+	t := turn{a: a, shop: shop, data: data, in: Input{Source: source, Member: owner}, intent: &nlu.Intent{Type: nlu.Summary}, lang: shop.Lang, member: owner}
 	r, err := t.summary(ctx)
 	if err != nil {
 		return nil, err
@@ -1875,7 +1944,7 @@ func (a *Agent) DailySummary(ctx context.Context, shopID int64, source string) (
 	a.warnDue(ctx, shop, r)
 	a.finish(ctx, r)
 	meta, _ := json.Marshal(map[string]any{"card": r.Card, "options": r.Options, "scheduled": true})
-	if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "kaya", Text: r.Text, Speak: r.Speak, Lang: r.Lang, Source: source, Meta: meta}); err != nil {
+	if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "kaya", Text: r.Text, Speak: r.Speak, Lang: r.Lang, Source: source, Meta: meta, MemberID: memberID(owner)}); err != nil {
 		return nil, err
 	}
 	a.changed(shopID)

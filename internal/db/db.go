@@ -88,8 +88,26 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := checkRoles(ctx, pool, app, system, user); err != nil {
 		return err
 	}
-	_, err := pool.Exec(ctx, names.Replace(rls))
-	return err
+	if _, err := pool.Exec(ctx, names.Replace(rls)); err != nil {
+		return err
+	}
+	return addOwners(ctx, pool, system)
+}
+
+// addOwners gives every shop with a phone and no owner an owner member with that phone, so shops
+// from before members keep their number. It runs as the system role, because row-level security
+// hides every shop from a login user that is not a superuser.
+func addOwners(ctx context.Context, pool *pgxpool.Pool, system string) error {
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{BeginQuery: "BEGIN; SET LOCAL ROLE " + pgx.Identifier{system}.Sanitize()}, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO shop_members (shop_id, phone, role)
+SELECT s.id, s.phone, 'owner' FROM shops s
+WHERE s.phone IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM shop_members m WHERE m.shop_id = s.id AND m.role = 'owner' AND m.removed_at IS NULL)
+ORDER BY s.id
+ON CONFLICT DO NOTHING`)
+		return err
+	})
 }
 
 func checkVersion(num int, shown string) error {
