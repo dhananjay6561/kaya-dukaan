@@ -152,11 +152,17 @@ function scheduleLoad() {
   loadTimer = setTimeout(() => loadState(false), 120);
 }
 
+// Only the newest request may render: an older one for this or another shop can answer last.
+let loadSeq = 0;
 async function loadState(first) {
   if (!S.shopId) return;
+  const seq = ++loadSeq;
+  const shopId = S.shopId;
+  let data;
   try {
-    S.data = await api(`/api/shops/${S.shopId}/state`);
+    data = await api(`/api/shops/${shopId}/state`);
   } catch (e) {
+    if (seq !== loadSeq) return;
     if (e.status === 404 && !loadState.retried) {
       loadState.retried = true;
       await resync();
@@ -166,7 +172,10 @@ async function loadState(first) {
     toast("Couldn't load the khata: " + e.message);
     return;
   }
-  render(first);
+  if (seq !== loadSeq || shopId !== S.shopId) return;
+  const otherShop = !S.data || S.data.shop.id !== data.shop.id;
+  S.data = data;
+  render(first || otherShop);
 }
 
 let es = null;
