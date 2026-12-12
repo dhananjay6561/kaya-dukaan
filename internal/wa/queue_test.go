@@ -115,6 +115,21 @@ func TestNoJobLostWhileWorkersComeAndGo(t *testing.T) {
 	}
 }
 
+func TestAWaitingWorkerWakesForTheNextMessage(t *testing.T) {
+	q := newChatQueue(time.Minute)
+	first := make(chan struct{})
+	q.Push("chat-a", func() { close(first) })
+	<-first
+	time.Sleep(20 * time.Millisecond)
+	second := make(chan struct{})
+	q.Push("chat-a", func() { close(second) })
+	select {
+	case <-second:
+	case <-time.After(time.Second):
+		t.Fatal("the next message waited for the idle timer instead of running at once")
+	}
+}
+
 func TestABusyChatNeverMakesPushWait(t *testing.T) {
 	q := newChatQueue(time.Minute)
 	release := make(chan struct{})
