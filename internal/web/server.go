@@ -575,7 +575,8 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "agent", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"transcript": text, "engine": "browser", "reply": reply})
+	transcript, _ := nlu.CleanInput(text)
+	writeJSON(w, http.StatusOK, map[string]any{"transcript": transcript, "engine": "browser", "reply": reply})
 }
 
 func (s *Server) summary(w http.ResponseWriter, r *http.Request) {

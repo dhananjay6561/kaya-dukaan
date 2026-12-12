@@ -37,7 +37,7 @@ func (a *Agent) SuspendedReply(ctx context.Context, shop *store.Shop, in Input) 
 		if !a.allow(shop.ID, now) {
 			return nil, true, nil
 		}
-		if _, err := a.Store.AddMessage(ctx, shop.ID, store.Message{Role: "owner", Text: in.Text, Lang: lang, Source: in.Source, MemberID: memberID(in.Member)}); err != nil {
+		if _, err := a.Store.AddMessage(ctx, shop.ID, store.Message{Role: "owner", Text: kept(in.Text), Lang: lang, Source: in.Source, MemberID: memberID(in.Member)}); err != nil {
 			return nil, true, err
 		}
 		if !a.offLineDue(shop.ID, in.Member, now) {

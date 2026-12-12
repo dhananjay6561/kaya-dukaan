@@ -154,6 +154,15 @@ func (a *Agent) lockShop(shopID int64) func() {
 	return m.Unlock
 }
 
+// kept is what is saved of a message: at most nlu.MaxInputRunes characters, so one flood never
+// fills the chat or every later page load.
+func kept(text string) string {
+	if r := []rune(text); len(r) > nlu.MaxInputRunes {
+		return string(r[:nlu.MaxInputRunes]) + "…"
+	}
+	return text
+}
+
 // Handle takes one thing the owner said and returns Kaya's reply. Both sides are kept as messages.
 func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, error) {
 	defer a.lockShop(shopID)()
@@ -169,7 +178,7 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 	}
 	who := memberID(in.Member)
 	if strings.TrimSpace(in.Text) != "" || in.AudioID != nil {
-		text := strings.TrimSpace(in.Text)
+		text := kept(strings.TrimSpace(in.Text))
 		if text == "" {
 			text = "…"
 		}
