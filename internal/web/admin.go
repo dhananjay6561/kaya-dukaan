@@ -53,14 +53,6 @@ var adminActions = map[string]adminAction{
 }
 
 func (s *Server) adminRoutes(mux *http.ServeMux) {
-	if s.AdminPassword != "" && len(s.AdminKey) == 0 {
-		s.AdminKey = make([]byte, 32)
-		_, _ = rand.Read(s.AdminKey)
-	}
-	s.adminSubs = map[chan string]bool{}
-	s.adminDirty = map[int64]bool{}
-	s.adminKick = make(chan struct{})
-
 	mux.HandleFunc("GET /admin", s.adminPage)
 	mux.HandleFunc("GET /admin/", s.adminPage)
 	mux.HandleFunc("POST /api/admin/login", s.adminLogin)

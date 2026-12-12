@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,7 @@ type Server struct {
 	watchEvery time.Duration
 	pingEvery  time.Duration
 
+	once       sync.Once
 	mu         sync.Mutex
 	subs       map[chan string]bool
 	adminSubs  map[chan string]bool
@@ -71,12 +73,25 @@ type WhatsApp interface {
 	SendVoice(ctx context.Context, phone string, out *wa.Outgoing) error
 }
 
-func (s *Server) Routes() http.Handler {
-	s.mu.Lock()
-	if s.subs == nil {
+// init sets up the live-update state once. WhatsApp may call Notify before Routes, so the maps are
+// made under the lock and never replaced.
+func (s *Server) init() {
+	s.once.Do(func() {
+		if s.AdminPassword != "" && len(s.AdminKey) == 0 {
+			s.AdminKey = make([]byte, 32)
+			_, _ = rand.Read(s.AdminKey)
+		}
+		s.mu.Lock()
 		s.subs = map[chan string]bool{}
-	}
-	s.mu.Unlock()
+		s.adminSubs = map[chan string]bool{}
+		s.adminDirty = map[int64]bool{}
+		s.adminKick = make(chan struct{})
+		s.mu.Unlock()
+	})
+}
+
+func (s *Server) Routes() http.Handler {
+	s.init()
 	mux := http.NewServeMux()
 	sub, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(sub))
