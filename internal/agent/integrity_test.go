@@ -58,3 +58,29 @@ CREATE TRIGGER zz_slow BEFORE INSERT ON actions FOR EACH ROW EXECUTE FUNCTION zz
 		t.Fatalf("%d entries of 777 are still live after undo", n)
 	}
 }
+
+func TestAnOrderThatCannotBeSavedIsNeverSent(t *testing.T) {
+	r := newRig(t)
+	r.sender.setConnected(true)
+	if err := r.st.SetDistributorPhone(context.Background(), r.shop, "Gupta Traders", "919800000001"); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`CREATE FUNCTION zz_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'orders down'; END $$;
+CREATE TRIGGER zz_fail BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION zz_fail()`)
+	r.expect("aata ka order bhej do", "ऑर्डर भेजूँ")
+	if _, err := r.a.Handle(context.Background(), r.shop, Input{Text: "haan, bhej do", STTConfidence: -1, Source: "test"}); err == nil {
+		t.Fatal("an order that was not saved was answered as placed")
+	}
+	if sent := r.sender.messages(); len(sent) != 0 {
+		t.Fatalf("the distributor got an order the shop has no record of: %q", sent)
+	}
+	r.exec(`DROP TRIGGER zz_fail ON orders`)
+	r.expect("aata ka order bhej do", "ऑर्डर भेजूँ")
+	r.expect("haan, bhej do", "ऑर्डर भेज दिया")
+	if o := r.orders(); len(o) != 1 || o[0].Status != "sent" {
+		t.Fatalf("orders after the retry: %+v", o)
+	}
+	if n := len(r.sender.messages()); n != 1 {
+		t.Fatalf("%d order messages went out, want 1", n)
+	}
+}
