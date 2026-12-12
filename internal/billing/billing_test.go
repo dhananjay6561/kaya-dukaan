@@ -108,3 +108,17 @@ func TestParsePeriod(t *testing.T) {
 		}
 	}
 }
+
+func TestPeriodsUnderASecondFallBack(t *testing.T) {
+	def := 7 * 24 * time.Hour
+	for _, in := range []string{"1e-300d", "1e-15d", "0x1p-80d", "0.00001d", "1ns", "999ms", "NaNd", "Infd"} {
+		if got := ParsePeriod(in, def); got != def {
+			t.Errorf("ParsePeriod(%q) = %s, want the default %s", in, got, def)
+		}
+	}
+	for in, want := range map[string]time.Duration{"1s": time.Second, "0.0001d": 8640 * time.Millisecond} {
+		if got := ParsePeriod(in, def); got != want {
+			t.Errorf("ParsePeriod(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
