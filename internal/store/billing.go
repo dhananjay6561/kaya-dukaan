@@ -49,14 +49,24 @@ func (s *Store) MarkPaid(ctx context.Context, shopID int64, d time.Duration) err
 		}
 		if _, err := tx.Exec(ctx, `
 UPDATE reminders SET status = 'expired' WHERE shop_id = $1 AND status = 'approved'
-  AND EXISTS (SELECT 1 FROM shops WHERE id = $1 AND paid_until + make_interval(secs => $2) <= now())`, shopID, grace); err != nil {
+  AND EXISTS (SELECT 1 FROM shops WHERE id = $1 AND `+suspendedSQL("now()", "$2")+`)`, shopID, grace); err != nil {
 			return err
 		}
 		return changed(tx.Exec(ctx, `
 UPDATE shops SET plan = 'paid', paid_until = make_interval(secs => $2) +
-  CASE WHEN paid_until + make_interval(secs => $3) > now() AND (plan = 'paid' OR paid_until <= now()) THEN paid_until ELSE now() END
+  CASE WHEN `+fromPaidUntilSQL("now()", "$3")+` THEN paid_until ELSE now() END
 WHERE id = $1`, shopID, d.Seconds(), grace))
 	})
+}
+
+// suspendedSQL and fromPaidUntilSQL are MarkPaid's rules at a moment, on the same side of each
+// boundary as billing.Derive: suspended only once past paid_until + grace, due once past paid_until.
+func suspendedSQL(now, graceSecs string) string {
+	return fmt.Sprintf("paid_until + make_interval(secs => %s) < %s", graceSecs, now)
+}
+
+func fromPaidUntilSQL(now, graceSecs string) string {
+	return fmt.Sprintf("NOT (%s) AND (plan = 'paid' OR paid_until < %s)", suspendedSQL(now, graceSecs), now)
 }
 
 // SetAdminPaused is the super admin's switch. No owner message can change it. Lifting it expires the
