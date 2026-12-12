@@ -280,6 +280,18 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		in.Audio, in.TooBig = nil, true
 	}
 	voiceNote := len(in.Audio) > 0 || in.TooBig
+	if shop != nil && !voiceNote {
+		reply, handled, err := ag.ReminderReply(ctx, in.Phone, in.Text, shop.ID)
+		if err != nil {
+			return nil, err
+		}
+		if handled {
+			if reply == "" {
+				return nil, nil
+			}
+			return &wa.Outgoing{Text: reply}, nil
+		}
+	}
 	if !voiceNote {
 		r, handled, err := ag.VerifySignup(ctx, in.Phone, in.Text, shop, member)
 		if err != nil {
