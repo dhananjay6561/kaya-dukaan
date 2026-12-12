@@ -181,6 +181,27 @@ func TestABadRequestIsNotAnOutage(t *testing.T) {
 	}
 }
 
+func TestRateLimitsPassButServerErrorsRest(t *testing.T) {
+	calls, done := fakeGroq(t, map[string]int{"limited": http.StatusTooManyRequests, "broken": http.StatusServiceUnavailable})
+	defer done()
+	limited := New("k", "w", "limited")
+	for i := 0; i < restAfter+2; i++ {
+		if _, err := limited.ChatJSON(context.Background(), "s", "u"); errors.Is(err, ErrResting) {
+			t.Fatalf("call %d: a busy minute of rate limits turned the models off for every shop", i+1)
+		}
+	}
+	broken := New("k", "w", "broken")
+	for i := 0; i < restAfter; i++ {
+		_, _ = broken.ChatJSON(context.Background(), "s", "u")
+	}
+	if _, err := broken.ChatJSON(context.Background(), "s", "u"); !errors.Is(err, ErrResting) {
+		t.Fatalf("after %d server errors in a row: %v, want chat skipped", restAfter, err)
+	}
+	if len(*calls) != restAfter+2+restAfter {
+		t.Fatalf("%d calls reached Groq", len(*calls))
+	}
+}
+
 func TestACallerThatGivesUpIsNotAnOutage(t *testing.T) {
 	var hang atomic.Bool
 	hang.Store(true)

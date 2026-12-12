@@ -55,6 +55,28 @@ func TestAHungElevenLabsIsSkippedAfterAFewTries(t *testing.T) {
 	}
 }
 
+type statusEleven int
+
+func (s statusEleven) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: int(s), Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
+}
+
+func TestRateLimitsPassButServerErrorsRestTheVoice(t *testing.T) {
+	o := DefaultOptions()
+	o.Warm = false
+	for code, rests := range map[int]bool{http.StatusTooManyRequests: false, http.StatusBadGateway: true} {
+		tts := NewElevenLabs("k", "v", o)
+		tts.http = &http.Client{Transport: statusEleven(code)}
+		for i := 0; i < restAfter; i++ {
+			_, _ = tts.Speak(context.Background(), "namaste")
+		}
+		_, err := tts.Speak(context.Background(), "namaste")
+		if errors.Is(err, ErrResting) != rests {
+			t.Fatalf("after %d answers of %d: %v; want resting %v", restAfter, code, err, rests)
+		}
+	}
+}
+
 func TestACancelledReplyIsNotAnOutage(t *testing.T) {
 	o := DefaultOptions()
 	o.Warm = false
