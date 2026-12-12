@@ -255,20 +255,18 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 		a.tellOwner(ctx, shop, append([]line{lContactSaid.fl(same(c.Name), contactKind(c.Kind), same(quoted(said)), same(showPhone(in.Phone)))}, notes...)...)
 		a.changed(shop.ID)
 	}
-	due := a.ackDue(in.Phone, shop.ID, now)
 	switch {
+	case picked && !suspended:
+		a.ackDue(in.Phone, shop.ID, now)
+		return strings.TrimSpace(fmt.Sprintf(cPicked, shop.Name) + "\n" + reply), nil
 	case reply != "":
 		return reply, nil
-	case suspended && due:
-		return fmt.Sprintf(cShopOff, shop.Name), nil
-	case suspended:
+	case !a.ackDue(in.Phone, shop.ID, now):
 		return "", nil
-	case picked:
-		return fmt.Sprintf(cPicked, shop.Name), nil
-	case due:
-		return fmt.Sprintf(cAck, shop.Name), nil
+	case suspended:
+		return fmt.Sprintf(cShopOff, shop.Name), nil
 	}
-	return "", nil
+	return fmt.Sprintf(cAck, shop.Name), nil
 }
 
 // quoted marks every line of a contact's message as a WhatsApp quote, so nothing they write can
