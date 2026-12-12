@@ -353,10 +353,12 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 	input := agent.Input{Text: in.Text, STTConfidence: -1, Source: "whatsapp", Member: member}
 	if len(in.Audio) > 0 {
 		audioID, err := st.SaveAudio(ctx, shop.ID, in.AudioMime, in.Audio)
-		if err != nil {
+		switch {
+		case err == nil:
+			input.AudioID = &audioID
+		case !errors.Is(err, store.ErrAudioQuota):
 			return nil, err
 		}
-		input.AudioID = &audioID
 		if srv.Groq == nil {
 			return &wa.Outgoing{Text: "Voice note sunne ke liye GROQ_API_KEY set nahi hai. Abhi text mein likh kar bhejiye, jaise: Ramesh ne 200 udhaar liya."}, nil
 		}

@@ -320,10 +320,12 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 				mime = "audio/ogg"
 			}
 			id, err := a.Store.SaveAudio(ctx, shop.ID, mime, m.audio)
-			if err != nil {
+			switch {
+			case err == nil:
+				audioID = &id
+			case !errors.Is(err, store.ErrAudioQuota):
 				return "", err
 			}
-			audioID = &id
 		}
 		if err := a.keepContact(ctx, shop, c, said, audioID, state); err != nil {
 			return "", err
