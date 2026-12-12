@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/dhananjay6561/kaya-dukaan/internal/db"
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
 )
 
@@ -90,6 +91,24 @@ func TestOnlyValidBillingIsStored(t *testing.T) {
 		if _, err := st.system().exec(ctx, set, shop.ID); !checkFailed(err) {
 			t.Errorf("%s: %v", set, err)
 		}
+	}
+}
+
+func TestAnOldShopWithAnUnknownPlanDoesNotStopTrials(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	st := New(pool)
+	if _, err := pool.Exec(ctx, `
+ALTER TABLE shops DROP CONSTRAINT shops_plan_check;
+INSERT INTO shops (name, onboarded, plan) VALUES ('Gold', TRUE, 'gold'), ('Old', TRUE, 'trial')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.StartTrials(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("started %d trials (err %v), want the one shop with a known plan", n, err)
 	}
 }
 
