@@ -247,6 +247,306 @@ for (const [w, h] of [[360, 740], [390, 844], [430, 932], [768, 1024], [1024, 76
   });
 }
 
+for (const lang of ["ta-IN", "kn-IN"]) {
+  for (const w of [360, 390, 1081, 1280, 1359, 1360, 1440]) {
+    test(`panels and totals fit in ${lang} at ${w}px`, async () => {
+      const id = await freshDemo();
+      await say(id, "रमेश भैया ने 13750000 उधार लिया", "typed");
+      await say(id, "शर्मा जी ने 13750000 जमा किए", "typed");
+      const page = await browser.newPage();
+      await page.setViewport({ width: w, height: 900 });
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.evaluateOnNewDocument((l) => localStorage.setItem("kd.lang", l), lang);
+      await page.goto(BASE, { waitUntil: "domcontentloaded" });
+      await ready(page);
+      try {
+        for (const tab of ["khata", "ledger", "stock", "whatsapp"]) {
+          await page.click(`#tabs [data-tab="${tab}"]`);
+          const over = await page.$eval(`#panel-${tab}`, (p) => p.scrollWidth - p.clientWidth);
+          assert.ok(over <= 0, `the ${tab} panel scrolls sideways by ${over}px`);
+        }
+        const spill = await page.evaluate(() =>
+          [...document.querySelectorAll(".stat > *")]
+            .filter((el) => {
+              const cell = el.parentElement.getBoundingClientRect().right - parseFloat(getComputedStyle(el.parentElement).paddingRight);
+              const r = document.createRange();
+              r.selectNodeContents(el);
+              return [...r.getClientRects()].some((b) => b.right > cell + 0.5);
+            })
+            .map((el) => el.textContent),
+        );
+        assert.deepEqual(spill, [], "totals spill out of their cells");
+      } finally {
+        await page.evaluate(() => localStorage.setItem("kd.lang", "hi-IN"));
+        await page.close();
+      }
+    });
+  }
+}
+
+test("the selected language keeps a focus ring", async () => {
+  await freshDemo();
+  const page = await openPage();
+  await page.focus("#shopSelect");
+  let ring = null;
+  for (let i = 0; i < 40 && !ring; i++) {
+    await page.keyboard.press("Tab");
+    ring = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el.matches('#langs [aria-checked="true"]')) return null;
+      const s = getComputedStyle(el);
+      return { visible: el.matches(":focus-visible"), style: s.outlineStyle, width: s.outlineWidth };
+    });
+  }
+  assert.ok(ring, "the selected language button is reachable with Tab");
+  assert.deepEqual(ring, { visible: true, style: "solid", width: "2px" });
+  await page.close();
+});
+
+test("the ideas button is named in the chosen language", async () => {
+  await freshDemo();
+  const page = await openPage();
+  assert.equal(await page.$eval("#ideasBtn", (b) => b.getAttribute("aria-label")), "क्या बोल सकते हैं?");
+  await page.click('#langs [data-lang="en-IN"]');
+  await page.waitForFunction(() => document.querySelector("#ideasBtn").getAttribute("aria-label") === "What can I say?", { timeout: WAIT });
+  await page.click('#langs [data-lang="hi-IN"]');
+  await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
+  await page.close();
+});
+
+test("on a wide screen the menu stays in the window and the tabs are a vertical list", async () => {
+  await freshDemo();
+  const page = await openPage();
+  await page.click("#menuBtn");
+  const menu = await page.$eval("#menuPop", (m) => {
+    const b = m.getBoundingClientRect();
+    return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, vw: innerWidth, vh: innerHeight };
+  });
+  assert.ok(menu.left >= 0 && menu.right <= menu.vw && menu.top >= 0 && menu.bottom <= menu.vh, `menu out of the window: ${JSON.stringify(menu)}`);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.$eval("#tabs", (t) => t.getAttribute("aria-orientation")), "vertical");
+  await page.focus('#tabs [data-tab="khata"]');
+  const selected = () => page.evaluate(() => [document.querySelector('#tabs [aria-selected="true"]').dataset.tab, document.activeElement.dataset.tab]);
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual(await selected(), ["ledger", "ledger"]);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  assert.deepEqual(await selected(), ["whatsapp", "whatsapp"]);
+  await page.setViewport({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector("#tabs").getAttribute("aria-orientation") === "horizontal", { timeout: WAIT });
+  await page.close();
+});
+
+test("the kannada font loads only after kannada is picked", async () => {
+  await freshDemo();
+  const page = await openPage();
+  const fonts = () => page.$$eval('link[rel="stylesheet"][href*="fonts.googleapis"]', (ls) => ls.map((l) => decodeURIComponent(l.href)));
+  const before = await fonts();
+  assert.ok(before.every((h) => !/Anek\+Kannada/.test(h) || /&text=/.test(h)), `full kannada font loaded up front: ${before}`);
+  await page.click('#langs [data-lang="kn-IN"]');
+  await page.waitForFunction(() => document.querySelector('link[data-font="kn-IN"]'), { timeout: WAIT });
+  assert.ok((await fonts()).every((h) => !/Anek\+Tamil:wght@400;500;600/.test(h)), "tamil loaded with kannada");
+  await page.click('#langs [data-lang="hi-IN"]');
+  await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
+  await page.close();
+});
+
+test("no kannada or tamil face is registered before that language is picked", async () => {
+  await freshDemo();
+  const page = await openPage();
+  await page.evaluate(() => document.fonts.ready);
+  const families = () => page.evaluate(() => [...new Set([...document.fonts].map((f) => f.family.replace(/"/g, "")))]);
+  const before = await families();
+  assert.ok(!before.some((f) => /^Anek (Kannada|Tamil)$/.test(f)), `registered up front: ${before}`);
+  await page.click('#langs [data-lang="ta-IN"]');
+  await page.waitForFunction(() => [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Anek Tamil"), { timeout: WAIT });
+  assert.ok(!(await families()).includes("Anek Kannada"), "kannada registered with tamil");
+  await page.click('#langs [data-lang="hi-IN"]');
+  await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
+  await page.close();
+});
+
+for (const lang of ["ta-IN", "kn-IN"]) {
+  for (const blocked of [false, true]) {
+    test(`${lang} words use one typeface${blocked ? " even when the full font fails" : ""}`, async () => {
+      await freshDemo();
+      const ctx = await browser.createBrowserContext();
+      const page = await ctx.newPage();
+      await page.setViewport({ width: 1440, height: 900 });
+      if (blocked) {
+        await page.setRequestInterception(true);
+        page.on("request", (r) => (/Anek\+(Tamil|Kannada):wght@400;500;600/.test(decodeURIComponent(r.url())) ? r.abort() : r.continue()));
+      }
+      await page.evaluateOnNewDocument((l) => localStorage.setItem("kd.lang", l), lang);
+      await page.goto(BASE, { waitUntil: "load" });
+      await ready(page);
+      await page.evaluate(() => document.fonts.ready);
+      await new Promise((r) => setTimeout(r, 500));
+      const cdp = await page.createCDPSession();
+      await cdp.send("DOM.enable");
+      await cdp.send("CSS.enable");
+      const { root } = await cdp.send("DOM.getDocument");
+      const faces = async (sel) => {
+        const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: sel });
+        const { fonts } = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
+        return [...new Set(fonts.map((f) => f.familyName.replace(/ (Regular|Medium|SemiBold)$/, "")))].filter((f) => f !== "Anek Latin");
+      };
+      const label = await faces("#micLabel");
+      assert.equal(label.length, 1, `the mic label uses ${label.length} typefaces: ${label}`);
+      if (!blocked) assert.match(label[0], /^Anek (Tamil|Kannada)$/);
+      for (const b of ["kn-IN", "ta-IN"]) {
+        const f = await faces(`#langs [data-lang="${b}"]`);
+        assert.equal(f.length, 1, `the ${b} button uses ${f.length} typefaces: ${f}`);
+      }
+      await ctx.close();
+    });
+  }
+}
+
+test("the tabs are linked to their panels and only the selected one is in the tab order", async () => {
+  await freshDemo();
+  const page = await openPage();
+  const state = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#tabs [role=tab]")].map((t) => {
+        const p = document.getElementById(t.getAttribute("aria-controls"));
+        return { tab: t.dataset.tab, selected: t.getAttribute("aria-selected") === "true", tabbable: t.tabIndex === 0, linked: !!p && p.getAttribute("aria-labelledby") === t.id, focused: document.activeElement === t };
+      }),
+    );
+  const only = (s, tab) => s.every((t) => t.linked && t.selected === (t.tab === tab) && t.tabbable === (t.tab === tab));
+  assert.ok(only(await state(), "khata"), JSON.stringify(await state()));
+  await page.evaluate(() => window.addEventListener("keydown", (e) => (window.lastKeyPrevented = e.defaultPrevented)));
+  await page.focus('#tabs [data-tab="khata"]');
+  await page.keyboard.press("End");
+  assert.ok(only(await state(), "whatsapp"));
+  await page.keyboard.press("Home");
+  assert.ok(only(await state(), "khata"));
+  await page.keyboard.press("ArrowDown");
+  assert.ok(only(await state(), "ledger"));
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.up("Alt");
+  assert.ok(only(await state(), "ledger"), "alt+arrow changed the tab");
+  assert.equal(await page.evaluate(() => window.lastKeyPrevented), false, "alt+arrow was swallowed");
+  await page.close();
+});
+
+for (const [w, h] of [[390, 844], [1440, 900]]) {
+  test(`the ideas sheet stays above the type box at ${w}px`, async () => {
+    await freshDemo();
+    const page = await openPage();
+    await page.setViewport({ width: w, height: h });
+    await page.click("#typeBtn");
+    await page.waitForFunction(() => !document.querySelector("#typeForm").hidden, { timeout: WAIT });
+    await page.click("#ideasBtn");
+    await page.waitForFunction(() => !document.querySelector("#sheet").hidden, { timeout: WAIT });
+    const gap = await page.evaluate(() => document.querySelector(".mic-zone").getBoundingClientRect().top - document.querySelector("#sheet").getBoundingClientRect().bottom);
+    assert.ok(gap >= 0, `the ideas sheet covers the mic bar by ${-gap}px`);
+    await page.close();
+  });
+}
+
+test("a long shop name without spaces wraps instead of spilling", async () => {
+  await freshDemo();
+  const page = await openPage();
+  const name = "Shreeganeshkiranaandgeneralstoresmainbazaarroadnearoldbusstand";
+  try {
+    for (const [w, h] of [[360, 740], [768, 1024], [1440, 900]]) {
+      await page.setViewport({ width: w, height: h });
+      const r = await page.evaluate((name) => {
+        const h1 = document.querySelector("#shopName");
+        h1.textContent = name;
+        for (const who of ["owner", "kaya"]) {
+          const m = document.createElement("div");
+          m.className = `msg ${who} still`;
+          m.innerHTML = '<div class="bubble"></div>';
+          m.firstChild.textContent = name;
+          document.querySelector("#chat").append(m);
+        }
+        const box = document.querySelector(".talk").getBoundingClientRect();
+        const chat = document.querySelector("#chat").getBoundingClientRect();
+        const bubbles = [...document.querySelectorAll("#chat .bubble")].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.left < chat.left - 1 || r.right > chat.right + 1 || b.scrollWidth > b.clientWidth;
+        }).length;
+        return { right: h1.getBoundingClientRect().right, edge: box.right, over: h1.scrollWidth - h1.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, bubbles };
+      }, name);
+      assert.ok(r.right <= r.edge && r.over <= 0 && r.page <= 0, `the name spills at ${w}px: ${JSON.stringify(r)}`);
+      assert.equal(r.bubbles, 0, `chat bubbles spill at ${w}px`);
+    }
+    const customer = "Ramakrishnanvenkatasubramanianiyerkrishnamoorthyraja";
+    for (const w of [360, 390, 1081]) {
+      await page.setViewport({ width: w, height: 900 });
+      for (const tab of ["khata", "ledger"]) {
+        const r = await page.evaluate(
+          (customer, tab) => {
+            S.data.customers[0].name = customer;
+            S.data.entries.forEach((e) => (e.customer_name = customer));
+            render(false);
+            showTab(tab);
+            const panel = document.querySelector(`#panel-${tab}`);
+            const edge = panel.getBoundingClientRect().right - parseFloat(getComputedStyle(panel).paddingRight);
+            const rows = [...panel.querySelectorAll(".name, .nm, .bal, .amt")].filter((el) => el.getBoundingClientRect().right > edge + 1).length;
+            return { over: panel.scrollWidth - panel.clientWidth, rows };
+          },
+          customer,
+          tab,
+        );
+        assert.deepEqual(r, { over: 0, rows: 0 }, `a long customer name spills the ${tab} at ${w}px`);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("at 1920 the totals and the WhatsApp banner line up with the khata list", async () => {
+  await freshDemo();
+  const page = await openPage();
+  await page.setViewport({ width: 1920, height: 1080 });
+  await page.evaluate(() => (document.querySelector("#waBanner").hidden = false));
+  const r = await page.evaluate(() => {
+    const inner = (el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+    const stats = [...document.querySelectorAll(".stat")];
+    return { list: document.querySelector("#customers").getBoundingClientRect().right, stats: inner(stats[stats.length - 1]), banner: inner(document.querySelector("#waBanner")) };
+  });
+  assert.ok(Math.abs(r.stats - r.list) <= 1 && Math.abs(r.banner - r.list) <= 1, JSON.stringify(r));
+  await page.close();
+});
+
+test("the language button fonts swap in instead of hiding the labels", async () => {
+  await freshDemo();
+  const page = await openPage();
+  await page.waitForFunction(() => [...document.fonts].some((f) => f.family.includes("Label")), { timeout: WAIT });
+  const faces = await page.evaluate(() => [...document.fonts].filter((f) => f.family.includes("Label")).map((f) => `${f.family} ${f.weight} ${f.display}`));
+  assert.ok(faces.length >= 2 && faces.every((f) => f.endsWith(" swap")), faces.join(", "));
+  await page.close();
+});
+
+test("a start-up error is shown on a wide screen", async () => {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1440, height: 900 });
+  await page.setRequestInterception(true);
+  page.on("request", (r) =>
+    new URL(r.url()).pathname === "/api/shops"
+      ? r.respond({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "internal", message: "database is down" }) })
+      : r.continue(),
+  );
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !document.querySelector("#toast").hidden, { timeout: WAIT });
+  const seen = await page.evaluate(() => {
+    const t = document.querySelector("#toast");
+    const b = t.getBoundingClientRect();
+    let op = 1;
+    for (let el = t; el; el = el.parentElement) op *= Number(getComputedStyle(el).opacity);
+    return { text: t.textContent, op, top: t.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) };
+  });
+  assert.match(seen.text, /database is down/);
+  assert.equal(seen.op, 1, "the toast or a parent is transparent");
+  assert.ok(seen.top, "something covers the toast");
+  await page.close();
+});
+
 test("hindi replies and buttons are in Devanagari, and out of stock is said plainly", async () => {
   const id = await freshDemo();
   const page = await openPage();

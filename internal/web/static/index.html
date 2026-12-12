@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kaya Dukaan</title>
 <meta name="description" content="Khata aur reorder, bas bolke. A voice-first khata assistant for kirana shops.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2322211D'/%3E%3Ctext x='15' y='45' font-family='Georgia' font-size='38' fill='%23F0EFEA'%3Ek%3C/text%3E%3Ccircle cx='47' cy='42' r='6' fill='%23F5D90A'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317633d'/%3E%3Cpath d='M7 9h18v3.5a3 3 0 0 1-4.5 2.6 3 3 0 0 1-4.5 0 3 3 0 0 1-4.5 0A3 3 0 0 1 7 12.5Z' fill='%23fff'/%3E%3Cpath d='M9 17.5V24h14v-6.5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M14 24v-4h4v4' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600&family=Anek+Devanagari:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css">
 </head>
 <body class="booting">
 <header class="top">
   <div class="brand">
-    <span class="wordmark">kaya dukaan<span class="dot">.</span></span>
+    <span class="wordmark"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#17633d"/><path d="M7 9h18v3.5a3 3 0 0 1-4.5 2.6 3 3 0 0 1-4.5 0 3 3 0 0 1-4.5 0A3 3 0 0 1 7 12.5Z" fill="#fff"/><path d="M9 17.5V24h14v-6.5" fill="none" stroke="#fff" stroke-width="2"/><path d="M14 24v-4h4v4" fill="#fff"/></svg><span class="wm">Kaya Dukaan</span></span>
     <select id="shopSelect" aria-label="Shop"></select>
   </div>
   <div class="top-right">
@@ -45,10 +45,10 @@
       <div class="lang-wrap">
       <span class="lang-label" data-t="speakIn">Bolne ki bhasha</span>
       <div class="langs" role="radiogroup" aria-label="Language you speak" id="langs">
-        <button role="radio" data-lang="hi-IN" aria-checked="true">हिंदी</button>
-        <button role="radio" data-lang="en-IN" aria-checked="false">English</button>
-        <button role="radio" data-lang="kn-IN" aria-checked="false">ಕನ್ನಡ</button>
-        <button role="radio" data-lang="ta-IN" aria-checked="false">தமிழ்</button>
+        <button role="radio" data-lang="hi-IN" lang="hi" aria-checked="true">हिंदी</button>
+        <button role="radio" data-lang="en-IN" lang="en" aria-checked="false">English</button>
+        <button role="radio" data-lang="kn-IN" lang="kn" aria-checked="false">ಕನ್ನಡ</button>
+        <button role="radio" data-lang="ta-IN" lang="ta" aria-checked="false">தமிழ்</button>
       </div>
       </div>
     </div>
@@ -87,30 +87,33 @@
 
   <aside class="board" aria-label="Khata">
     <button class="wa-banner" id="waBanner" hidden>
-      <span class="wa-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5a9.5 9.5 0 0 0-8.2 14.3L2.5 21.5l4.8-1.3A9.5 9.5 0 1 0 12 2.5Z"/></svg></span>
+      <span class="wa-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.2a8.8 8.8 0 0 0-7.6 13.2L3.2 20.8l4.5-1.2A8.8 8.8 0 1 0 12 3.2Z" stroke-linejoin="round"/></svg></span>
       <span><b>Link WhatsApp</b><span class="muted"> so owners can just send voice notes</span></span>
       <span class="go">Show QR →</span>
     </button>
     <div class="stats" id="stats"></div>
     <div class="tabs" role="tablist" id="tabs">
-      <button role="tab" data-tab="khata" aria-selected="true"><span data-t="tabKhata">Khata</span> <span class="count" id="tabKhata"></span></button>
-      <button role="tab" data-tab="ledger" aria-selected="false"><span data-t="tabLedger">Ledger</span></button>
-      <button role="tab" data-tab="stock" aria-selected="false"><span data-t="tabStock">Stock</span> <span class="count warn" id="tabStock"></span></button>
-      <button role="tab" data-tab="whatsapp" aria-selected="false">WhatsApp <span class="led" id="tabWa"></span></button>
+      <button role="tab" id="tab-khata" data-tab="khata" aria-controls="panel-khata" aria-selected="true" tabindex="0"><span data-t="tabKhata">Khata</span> <span class="count" id="tabKhata"></span></button>
+      <button role="tab" id="tab-ledger" data-tab="ledger" aria-controls="panel-ledger" aria-selected="false" tabindex="-1"><span data-t="tabLedger">Ledger</span></button>
+      <button role="tab" id="tab-stock" data-tab="stock" aria-controls="panel-stock" aria-selected="false" tabindex="-1"><span data-t="tabStock">Stock</span> <span class="count warn" id="tabStock"></span></button>
+      <button role="tab" id="tab-whatsapp" data-tab="whatsapp" aria-controls="panel-whatsapp" aria-selected="false" tabindex="-1">WhatsApp <span class="led" id="tabWa"></span></button>
     </div>
-    <div class="panel" id="panel-khata" role="tabpanel">
-      <div class="panel-bar"><span id="overdueNote"></span><button class="small" data-say="आज का हिसाब सुनाओ" data-t="summaryBtn">▶ आज का हिसाब</button></div>
+    <div class="panel" id="panel-khata" role="tabpanel" aria-labelledby="tab-khata">
+      <h2 class="panel-title" data-t="tabKhata">Khata</h2>
+      <div class="panel-bar"><span id="overdueNote"></span><button class="small" data-say="आज का हिसाब सुनाओ"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z"/></svg><span data-t="summaryBtn">आज का हिसाब</span></button></div>
       <ul class="customers" id="customers"></ul>
       <div id="remindersWrap" hidden>
         <h3 data-t="reminders">Reminders</h3>
         <ul class="rows" id="reminders"></ul>
       </div>
     </div>
-    <div class="panel" id="panel-ledger" role="tabpanel" hidden>
+    <div class="panel" id="panel-ledger" role="tabpanel" aria-labelledby="tab-ledger" hidden>
+      <h2 class="panel-title" data-t="tabLedger">Ledger</h2>
       <div class="panel-note" data-t="ledgerNote">Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.</div>
       <ul class="ledger" id="ledger"></ul>
     </div>
-    <div class="panel" id="panel-stock" role="tabpanel" hidden>
+    <div class="panel" id="panel-stock" role="tabpanel" aria-labelledby="tab-stock" hidden>
+      <h2 class="panel-title" data-t="tabStock">Stock</h2>
       <div class="panel-note" data-t="stockNote">Say “aata khatam ho raha hai” and Kaya drafts the order. It goes out only after your “haan”.</div>
       <ul class="rows stock" id="stock"></ul>
       <div id="ordersWrap" hidden>
@@ -118,7 +121,8 @@
         <ul class="rows" id="orders"></ul>
       </div>
     </div>
-    <div class="panel" id="panel-whatsapp" role="tabpanel" hidden>
+    <div class="panel" id="panel-whatsapp" role="tabpanel" aria-labelledby="tab-whatsapp" hidden>
+      <h2 class="panel-title">WhatsApp</h2>
       <div id="waCard"></div>
     </div>
   </aside>

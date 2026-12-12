@@ -66,7 +66,7 @@ const clock = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric"
 
 const T = {
   "hi-IN": {
-    lblCredit: "उधार लिखा", lblPaid: "जमा हुआ", baaki: "बाकी", reorderAt: "दोबारा ऑर्डर: {n} या कम पर", chipCredit: "उधार", chipPaid: "जमा", low: "कम", out: "खत्म", overdue: "14+ दिन", stockNote: "“आटा खत्म हो रहा है” बोलिए, काया ऑर्डर तैयार करेगी। आपके “हाँ” के बाद ही जाएगा।", ledgerNote: "हर एंट्री के साथ उसकी आवाज़ और शब्द सेव हैं। सुनने के लिए ▶ दबाइए।", reminders: "रिमाइंडर", orders: "ऑर्डर", summaryBtn: "▶ आज का हिसाब", orderDraft: "ऑर्डर तैयार · आपके “हाँ” का इंतज़ार", tapCustomer: "ग्राहक पर टैप करें, उनकी एंट्री दिखेंगी", unpaid: "{n} लोगों ने 14+ दिन से नहीं चुकाया", clear: "साफ़", advance: "एडवांस",
+    lblCredit: "उधार लिखा", lblPaid: "जमा हुआ", baaki: "बाकी", reorderAt: "दोबारा ऑर्डर: {n} या कम पर", chipCredit: "उधार", chipPaid: "जमा", low: "कम", out: "खत्म", overdue: "14+ दिन", stockNote: "“आटा खत्म हो रहा है” बोलिए, काया ऑर्डर तैयार करेगी। आपके “हाँ” के बाद ही जाएगा।", ledgerNote: "हर एंट्री के साथ उसकी आवाज़ और शब्द सेव हैं। सुनने के लिए ▶ दबाइए।", reminders: "रिमाइंडर", orders: "ऑर्डर", summaryBtn: "आज का हिसाब", orderDraft: "ऑर्डर तैयार · आपके “हाँ” का इंतज़ार", tapCustomer: "ग्राहक पर टैप करें, उनकी एंट्री दिखेंगी", unpaid: "{n} लोगों ने 14+ दिन से नहीं चुकाया", clear: "साफ़", advance: "एडवांस",
     emptyBig: "माइक दबाइए और बोलिए।", emptySetup: "दुकान सेट करने के लिए “नमस्ते” बोलिए।", emptyText: "काया खाता लिखती है, हर रकम पढ़कर सुनाती है, और किसी और को कुछ भेजने से पहले पूछती है।",
     speakIn: "बोलने की भाषा", hold: "बोलने के लिए दबाए रखें", hint: "या स्पेस बार दबाए रखें", ideas: "क्या बोल सकते हैं?",
     writing: "काया लिख रही है…", moment: "एक पल", listening: "सुन रही हूँ…", sub: "वैसे ही बोलिए जैसे काउंटर पर हेल्पर से बोलते हैं।",
@@ -74,7 +74,7 @@ const T = {
     entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।",
   },
   "en-IN": {
-    lblCredit: "Credit written", lblPaid: "Payment", baaki: "due", reorderAt: "reorder at {n} or less", chipCredit: "credit", chipPaid: "paid", low: "low", out: "out", overdue: "14+ days", stockNote: "Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.", ledgerNote: "Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.", reminders: "Reminders", orders: "Orders", summaryBtn: "▶ Today’s summary", orderDraft: "Order draft · waiting for your “yes”", tapCustomer: "tap a customer for their entries", unpaid: "{n} unpaid for 14+ days", clear: "clear", advance: "advance",
+    lblCredit: "Credit written", lblPaid: "Payment", baaki: "due", reorderAt: "reorder at {n} or less", chipCredit: "credit", chipPaid: "paid", low: "low", out: "out", overdue: "14+ days", stockNote: "Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.", ledgerNote: "Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.", reminders: "Reminders", orders: "Orders", summaryBtn: "Today’s summary", orderDraft: "Order draft · waiting for your “yes”", tapCustomer: "tap a customer for their entries", unpaid: "{n} unpaid for 14+ days", clear: "clear", advance: "advance",
     emptyBig: "Hold the mic and speak.", emptySetup: "Say “namaste” to set up the shop.", emptyText: "Kaya writes the khata, reads every amount back, and asks before anything goes to another person.",
     speakIn: "You speak", hold: "Hold to speak", hint: "or hold the space bar", ideas: "What can I say?",
     writing: "Kaya is writing…", moment: "one moment", listening: "Listening…", sub: "Speak the way you'd tell a helper at the counter.",
@@ -82,7 +82,7 @@ const T = {
     entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.",
   },
   "kn-IN": {
-    lblCredit: "ಸಾಲ ಬರೆಯಲಾಗಿದೆ", lblPaid: "ಜಮಾ", baaki: "ಬಾಕಿ", reorderAt: "{n} ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್", chipCredit: "ಸಾಲ", chipPaid: "ಜಮಾ", low: "ಕಡಿಮೆ", out: "ಖಾಲಿ", overdue: "14+ ದಿನ", stockNote: "ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.", ledgerNote: "ಪ್ರತಿ ನಮೂದು ತನ್ನ ಧ್ವನಿಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತದೆ. ಕೇಳಲು ▶ ಒತ್ತಿ.", reminders: "ನೆನಪಿನ ಸಂದೇಶಗಳು", orders: "ಆರ್ಡರ್\u200cಗಳು", summaryBtn: "▶ ಇಂದಿನ ಲೆಕ್ಕ", orderDraft: "ಆರ್ಡರ್ ಸಿದ್ಧ · ನಿಮ್ಮ ಒಪ್ಪಿಗೆಗಾಗಿ", tapCustomer: "ನಮೂದುಗಳಿಗಾಗಿ ಗ್ರಾಹಕರ ಮೇಲೆ ಒತ್ತಿ", unpaid: "{n} ಜನ 14+ ದಿನಗಳಿಂದ ಪಾವತಿಸಿಲ್ಲ", clear: "ಚುಕ್ತಾ", advance: "ಮುಂಗಡ",
+    lblCredit: "ಸಾಲ ಬರೆಯಲಾಗಿದೆ", lblPaid: "ಜಮಾ", baaki: "ಬಾಕಿ", reorderAt: "{n} ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್", chipCredit: "ಸಾಲ", chipPaid: "ಜಮಾ", low: "ಕಡಿಮೆ", out: "ಖಾಲಿ", overdue: "14+ ದಿನ", stockNote: "ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.", ledgerNote: "ಪ್ರತಿ ನಮೂದು ತನ್ನ ಧ್ವನಿಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತದೆ. ಕೇಳಲು ▶ ಒತ್ತಿ.", reminders: "ನೆನಪಿನ ಸಂದೇಶಗಳು", orders: "ಆರ್ಡರ್\u200cಗಳು", summaryBtn: "ಇಂದಿನ ಲೆಕ್ಕ", orderDraft: "ಆರ್ಡರ್ ಸಿದ್ಧ · ನಿಮ್ಮ ಒಪ್ಪಿಗೆಗಾಗಿ", tapCustomer: "ನಮೂದುಗಳಿಗಾಗಿ ಗ್ರಾಹಕರ ಮೇಲೆ ಒತ್ತಿ", unpaid: "{n} ಜನ 14+ ದಿನಗಳಿಂದ ಪಾವತಿಸಿಲ್ಲ", clear: "ಚುಕ್ತಾ", advance: "ಮುಂಗಡ",
     emptyBig: "ಮೈಕ್ ಒತ್ತಿ ಮಾತನಾಡಿ.", emptySetup: "ಅಂಗಡಿ ಹೊಂದಿಸಲು “ನಮಸ್ತೆ” ಹೇಳಿ.", emptyText: "ಕಾಯಾ ಖಾತೆ ಬರೆಯುತ್ತಾಳೆ, ಪ್ರತಿ ಮೊತ್ತವನ್ನು ಓದಿ ಹೇಳುತ್ತಾಳೆ, ಮತ್ತು ಬೇರೆಯವರಿಗೆ ಏನನ್ನಾದರೂ ಕಳುಹಿಸುವ ಮೊದಲು ಕೇಳುತ್ತಾಳೆ.",
     speakIn: "ಮಾತನಾಡುವ ಭಾಷೆ", hold: "ಮಾತನಾಡಲು ಒತ್ತಿ ಹಿಡಿಯಿರಿ", hint: "ಅಥವಾ ಸ್ಪೇಸ್ ಬಾರ್ ಒತ್ತಿ ಹಿಡಿಯಿರಿ", ideas: "ಏನು ಹೇಳಬಹುದು?",
     writing: "ಕಾಯಾ ಬರೆಯುತ್ತಿದ್ದಾಳೆ…", moment: "ಒಂದು ಕ್ಷಣ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ…", sub: "ಅಂಗಡಿ ಸಹಾಯಕನಿಗೆ ಹೇಳುವಂತೆ ಮಾತನಾಡಿ.",
@@ -90,7 +90,7 @@ const T = {
     entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.",
   },
   "ta-IN": {
-    lblCredit: "கடன் எழுதப்பட்டது", lblPaid: "வரவு", baaki: "பாக்கி", reorderAt: "{n} அல்லது குறைவானால் மீண்டும் ஆர்டர்", chipCredit: "கடன்", chipPaid: "வரவு", low: "குறைவு", out: "காலி", overdue: "14+ நாள்", stockNote: "சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.", ledgerNote: "ஒவ்வொரு பதிவும் அதன் குரலைச் சேமிக்கிறது. கேட்க ▶ அழுத்தவும்.", reminders: "நினைவூட்டல்கள்", orders: "ஆர்டர்கள்", summaryBtn: "▶ இன்றைய கணக்கு", orderDraft: "ஆர்டர் தயார் · உங்கள் சம்மதத்திற்காக", tapCustomer: "பதிவுகளுக்கு வாடிக்கையாளரை அழுத்தவும்", unpaid: "{n} பேர் 14+ நாட்களாக செலுத்தவில்லை", clear: "தீர்ந்தது", advance: "முன்பணம்",
+    lblCredit: "கடன் எழுதப்பட்டது", lblPaid: "வரவு", baaki: "பாக்கி", reorderAt: "{n} அல்லது குறைவானால் மீண்டும் ஆர்டர்", chipCredit: "கடன்", chipPaid: "வரவு", low: "குறைவு", out: "காலி", overdue: "14+ நாள்", stockNote: "சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.", ledgerNote: "ஒவ்வொரு பதிவும் அதன் குரலைச் சேமிக்கிறது. கேட்க ▶ அழுத்தவும்.", reminders: "நினைவூட்டல்கள்", orders: "ஆர்டர்கள்", summaryBtn: "இன்றைய கணக்கு", orderDraft: "ஆர்டர் தயார் · உங்கள் சம்மதத்திற்காக", tapCustomer: "பதிவுகளுக்கு வாடிக்கையாளரை அழுத்தவும்", unpaid: "{n} பேர் 14+ நாட்களாக செலுத்தவில்லை", clear: "தீர்ந்தது", advance: "முன்பணம்",
     emptyBig: "மைக்கை அழுத்திப் பேசுங்கள்.", emptySetup: "கடையை அமைக்க “நமஸ்தே” என்று சொல்லுங்கள்.", emptyText: "காயா கணக்கு எழுதுவாள், ஒவ்வொரு தொகையையும் படித்துச் சொல்வாள், வேறொருவருக்கு அனுப்பும் முன் கேட்பாள்.",
     speakIn: "பேசும் மொழி", hold: "பேச அழுத்திப் பிடிக்கவும்", hint: "அல்லது ஸ்பேஸ் பாரை அழுத்திப் பிடிக்கவும்", ideas: "என்ன சொல்லலாம்?",
     writing: "காயா எழுதுகிறாள்…", moment: "ஒரு நொடி", listening: "கேட்கிறேன்…", sub: "கடை உதவியாளரிடம் சொல்வது போல் பேசுங்கள்.",
@@ -104,11 +104,13 @@ const kindChip = (kind) => `<span class="chip ${kind}">${esc(kind === "credit" ?
 function applyLang() {
   document.documentElement.lang = S.lang.slice(0, 2);
   document.querySelectorAll("[data-t]").forEach((el) => (el.textContent = t(el.dataset.t)));
+  $("#ideasBtn").setAttribute("aria-label", t("ideas"));
 }
 
 /* ---------- boot ---------- */
 
 async function boot() {
+  loadLabelFonts();
   S.cfg = await api("/api/config");
   renderStatus();
   setLang(S.lang);
@@ -124,8 +126,7 @@ async function boot() {
   bindUI();
   await Promise.race([document.fonts ? document.fonts.ready : null, new Promise((r) => setTimeout(r, 1500))]);
   document.body.classList.remove("booting");
-  measureMic();
-  window.addEventListener("resize", measureMic);
+  new ResizeObserver(measureMic).observe(document.querySelector(".mic-zone"));
 }
 
 function measureMic() {
@@ -289,8 +290,8 @@ function render(first) {
 function renderStats(d) {
   $("#stats").innerHTML = `
     <div class="stat"><div class="k">${t("total")}</div><div class="v">${rs(d.outstanding)}</div><div class="n">${d.customers_owing} ${t("owe")}</div></div>
-    <div class="stat"><div class="k">${t("today")}</div><div class="v credit">${rs(d.credit_given)}</div><div class="n">${d.credit_count} ${t("entries")}</div></div>
-    <div class="stat"><div class="k">${t("paid")}</div><div class="v payment">${rs(d.payments_received)}</div><div class="n">${d.payment_count} ${t("payments")}</div></div>`;
+    <div class="stat"><div class="k">${t("today")}</div><div class="v ${d.credit_given > 0 ? "credit" : "zero"}">${rs(d.credit_given)}</div><div class="n">${d.credit_count} ${t("entries")}</div></div>
+    <div class="stat"><div class="k">${t("paid")}</div><div class="v ${d.payments_received > 0 ? "payment" : "zero"}">${rs(d.payments_received)}</div><div class="n">${d.payment_count} ${t("payments")}</div></div>`;
 }
 
 function renderCustomers(list, today) {
@@ -413,7 +414,7 @@ function renderChat(messages, first) {
   if (!messages.length) {
     const groups = ideaGroups();
     chat.innerHTML = `<div class="empty"><div class="big">${esc(S.data.shop.onboarded ? t("emptyBig") : t("emptySetup"))}</div>
-      <p>${esc(t("emptyText"))}</p>${ideasHTML([groups[0]], false)}</div>`;
+      <p>${esc(t("emptyText"))}</p>${ideasHTML(groups, true)}</div>`;
     S.lastMsgId = 0;
     return;
   }
@@ -563,7 +564,10 @@ if ("speechSynthesis" in window) speechSynthesis.getVoices();
 
 function showTab(tab) {
   S.tab = tab;
-  document.querySelectorAll("#tabs [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  document.querySelectorAll("#tabs [role=tab]").forEach((b) => {
+    b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    b.tabIndex = b.dataset.tab === tab ? 0 : -1;
+  });
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== "panel-" + tab));
 }
 
@@ -627,7 +631,7 @@ async function sendText(text, source = "typed") {
 
 async function sendVoice(blob, text, confidence) {
   setBusy(true);
-  pending(text || "🎙️ …");
+  pending(text || "…");
   try {
     const fd = new FormData();
     fd.append("audio", blob, "note" + (blob.type.includes("mp4") ? ".m4a" : blob.type.includes("ogg") ? ".ogg" : ".webm"));
@@ -777,6 +781,8 @@ function wave(stream) {
   src.connect(an);
   const buf = new Uint8Array(an.frequencyBinCount);
   const bars = 48;
+  const css = getComputedStyle(document.documentElement);
+  const tone = [css.getPropertyValue("--brand").trim(), css.getPropertyValue("--text").trim()];
   const draw = () => {
     an.getByteTimeDomainData(buf);
     g.clearRect(0, 0, canvas.width, canvas.height);
@@ -786,7 +792,7 @@ function wave(stream) {
       let peak = 0;
       for (let j = 0; j < step; j++) peak = Math.max(peak, Math.abs(buf[i * step + j] - 128));
       const h = Math.max(4, (peak / 128) * canvas.height * 1.6);
-      g.fillStyle = i % 2 ? "#22211d" : "#a8462c";
+      g.fillStyle = tone[i % 2];
       g.beginPath();
       g.roundRect(i * w + w * 0.25, (canvas.height - Math.min(h, canvas.height)) / 2, w * 0.5, Math.min(h, canvas.height), 3);
       g.fill();
@@ -832,10 +838,31 @@ function bindMic() {
 
 /* ---------- UI ---------- */
 
+const FONT = { "kn-IN": "Anek+Kannada", "ta-IN": "Anek+Tamil" };
+
+async function loadLabelFonts() {
+  try {
+    const url = "https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;500&family=Anek+Tamil:wght@400;500&text=" + encodeURIComponent("ಕನ್ನಡதமிழ்");
+    const css = await (await fetch(url)).text();
+    for (const [, family, weight, src] of css.matchAll(/font-family: '([^']+)';[^}]*?font-weight: (\d+);[^}]*?src: (url\([^)]+\))/g))
+      document.fonts.add(new FontFace(family + " Label", src, { weight, display: "swap" }));
+  } catch {}
+}
+
+function loadFont(lang) {
+  if (!FONT[lang] || document.querySelector(`link[data-font="${lang}"]`)) return;
+  const l = document.createElement("link");
+  l.rel = "stylesheet";
+  l.dataset.font = lang;
+  l.href = `https://fonts.googleapis.com/css2?family=${FONT[lang]}:wght@400;500;600&display=swap`;
+  document.head.append(l);
+}
+
 function setLang(lang, save) {
   if (!T[lang]) lang = "hi-IN";
   S.lang = lang;
   store.set("kd.lang", lang);
+  loadFont(lang);
   document.querySelectorAll("#langs button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.lang === lang)));
   applyLang();
   if (S.data) {
@@ -888,6 +915,20 @@ function bindUI() {
   $("#tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");
     if (b) showTab(b.dataset.tab);
+  });
+  const wide = matchMedia("(min-width: 1081px)");
+  const orient = () => $("#tabs").setAttribute("aria-orientation", wide.matches ? "vertical" : "horizontal");
+  orient();
+  wide.addEventListener("change", orient);
+  $("#tabs").addEventListener("keydown", (e) => {
+    const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
+    const i = tabs.indexOf(document.activeElement);
+    const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined || i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    next.focus();
+    showTab(next.dataset.tab);
   });
   $("#shopSelect").addEventListener("change", (e) => switchShop(Number(e.target.value)));
   $("#statusBtn").addEventListener("click", (e) => { e.stopPropagation(); togglePop("#statusPop", "#statusBtn"); });

@@ -26,7 +26,7 @@
 
 It works on a web page with a mic button, and as a WhatsApp bot that takes plain voice notes. Speech to text runs on Groq Whisper, or on the browser's own recognizer when there is no key, so the whole app starts with one `docker compose up --build` and no API keys.
 
-![Kaya Dukaan dashboard: a Hinglish voice conversation recording a payment and a balance check on the left, and the shop's khata on the right with total baaki, today's udhaar and jama, and each customer's balance](docs/dashboard.png)
+![Kaya Dukaan dashboard: the shop picker and khata, ledger, stock and WhatsApp sections on the left, total baaki, today's udhaar and jama over each customer's balance in the middle, and a Hindi voice conversation recording credit, a payment and a stock sale on the right](docs/dashboard.png)
 
 **Contents:** [Who it's for](#-who-its-for) · [Quick start](#-quick-start) · [Try saying](#️-try-saying) · [Built for noisy shops](#-built-for-noisy-shops-and-real-speech) · [How it works](#-how-it-works) · [Database schema](#-database-schema) · [Keys](#-works-with-no-keys-gets-better-with-keys) · [WhatsApp](#-whatsapp) · [Owner and helpers](#-owner-and-helpers) · [Super admin](#️-super-admin) · [Settings](#️-settings) · [Project layout](#️-project-layout) · [License](#-license)
 
@@ -529,7 +529,7 @@ Known follow-ups:
 
 ## 🔑 Works with no keys, gets better with keys
 
-Each layer has a working default and an upgrade. The strip at the top of the dashboard shows which one is in use.
+Each layer has a working default and an upgrade. The status button in the dashboard (bottom of the sidebar on a wide screen, top bar on a phone) shows which one is in use.
 
 | Layer | Without keys | With keys (`.env`) |
 | --- | --- | --- |

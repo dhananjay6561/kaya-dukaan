@@ -138,6 +138,7 @@ h1, h2 { margin: 0; font-weight: 600; }
 @keyframes fresh { from { background: var(--accent-soft); } to { background: transparent; } }
 
 .shop-name { font-weight: 500; }
+.shop-name, .audit .shop { overflow-wrap: anywhere; }
 .shop-name.unnamed { color: var(--muted); font-weight: 400; font-style: italic; }
 .owner { color: var(--muted); font-size: 13px; }
 .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
