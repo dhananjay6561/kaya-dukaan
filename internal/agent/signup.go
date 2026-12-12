@@ -60,12 +60,14 @@ const (
 )
 
 // signup waits with doneAt zero, is claimed by the one message that verifies it while its shop is
-// made, and is verified once doneAt is set. A claim that fails is let go.
+// made, and is verified once doneAt is set. A claim that fails is let go, keeping in made the shop
+// it got as far as making, so the code sent again finishes that shop as a new one.
 type signup struct {
 	phone    string
 	codeHash string
 	lang     string
 	expires  time.Time
+	made     int64
 	shopID   int64
 	memberID int64
 	role     string
@@ -284,16 +286,19 @@ func (a *Agent) VerifySignup(ctx context.Context, phone, text string, shop *stor
 	if claimed {
 		su.claimed = true
 	}
+	made := su.made
 	s.mu.Unlock()
 	if !claimed {
 		return nil, true, nil
 	}
-	isNew := shop == nil
+	isNew := shop == nil || shop.ID == made
 	if isNew {
-		// A failure lets the code be sent again, which then signs in to whatever shop was made.
-		if shop, member, err = a.signupShop(ctx, phone, su.lang); err != nil {
+		if shop, member, err = a.signupShop(ctx, phone, su.lang, shop); err != nil {
 			s.mu.Lock()
 			su.claimed = false
+			if shop != nil {
+				su.made = shop.ID
+			}
 			s.mu.Unlock()
 			return nil, false, err
 		}
@@ -328,19 +333,22 @@ func (a *Agent) VerifySignup(ctx context.Context, phone, text string, shop *stor
 	return r, true, nil
 }
 
-// signupShop makes a signed-up number's shop and its owner, in lang ("" leaves it to setup).
-func (a *Agent) signupShop(ctx context.Context, phone, lang string) (*store.Shop, *store.Member, error) {
-	shop, err := a.Store.CreateShop(ctx, phone)
-	if err != nil {
-		return nil, nil, err
+// signupShop makes a signed-up number's shop and its owner, in lang ("" leaves it to setup), or
+// finishes shop, made by an earlier try. The shop is returned once it exists, even with an error.
+func (a *Agent) signupShop(ctx context.Context, phone, lang string, shop *store.Shop) (*store.Shop, *store.Member, error) {
+	if shop == nil {
+		var err error
+		if shop, err = a.Store.CreateShop(ctx, phone); err != nil {
+			return nil, nil, err
+		}
 	}
 	owner, err := a.Store.Owner(ctx, shop.ID)
 	if err != nil {
-		return nil, nil, err
+		return shop, nil, err
 	}
 	if lang != "" {
 		if err := a.Store.SetLang(ctx, shop.ID, lang); err != nil {
-			return nil, nil, err
+			return shop, nil, err
 		}
 	}
 	return shop, owner, nil
