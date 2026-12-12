@@ -306,7 +306,22 @@ func (s *Server) shops(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	out := make([]*store.Shop, 0, len(list))
+	for i := range list {
+		out = append(out, s.shopView(&list[i]))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// shopView is a shop as a page sees it. Open, any page sees any shop, so the owner's number is
+// masked like a helper's; the dashboard only needs to know there is one.
+func (s *Server) shopView(shop *store.Shop) *store.Shop {
+	if s.LoginRequired || shop == nil {
+		return shop
+	}
+	v := *shop
+	v.Phone = store.MaskPhone(v.Phone)
+	return &v
 }
 
 // myShops is the shop list a signed-in page gets: its own shop.
@@ -334,7 +349,7 @@ func (s *Server) newShop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Notify(shop.ID)
-	writeJSON(w, http.StatusCreated, shop)
+	writeJSON(w, http.StatusCreated, s.shopView(shop))
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
@@ -348,7 +363,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 		return
 	}
-	out := map[string]any{"shop": shop}
+	out := map[string]any{"shop": s.shopView(shop)}
 	var errs []error
 	get := func(key string, f func() (any, error)) {
 		v, err := f()
@@ -717,7 +732,7 @@ func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
 	}
 	demo, _ := s.Store.DemoShop(r.Context())
 	s.Notify(demo.ID)
-	writeJSON(w, http.StatusOK, demo)
+	writeJSON(w, http.StatusOK, s.shopView(demo))
 }
 
 func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
