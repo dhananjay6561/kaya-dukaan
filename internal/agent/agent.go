@@ -42,6 +42,11 @@ type Agent struct {
 	tries     map[string][]time.Time
 	shopTries map[int64][]time.Time
 
+	contactHits map[string][]time.Time
+	acked       map[ackKey]time.Time
+	asks        map[string]contactAsk
+	picks       map[string]contactPick
+
 	lmu   sync.Mutex
 	locks map[int64]*sync.Mutex
 

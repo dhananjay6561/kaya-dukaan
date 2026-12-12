@@ -83,6 +83,9 @@ var (
 	lRemindQueued  = line{"%d reminder taiyaar hain, WhatsApp judte hi chale jayenge.", "%d रिमाइंडर तैयार हैं, व्हाट्सऐप जुड़ते ही चले जाएँगे।", "%d reminders are ready and go out once WhatsApp is connected."}
 	lRemindNoPhone = line{"%s ka number khata mein nahi hai, isliye unhe reminder nahi gaya.", "%s का नंबर खाते में नहीं है, इसलिए उन्हें रिमाइंडर नहीं गया।", "No phone number saved for %s, so no reminder went to them."}
 	lRemindOff     = line{"%s ne reminders band kar diye hain, isliye unhe reminder nahi bheja.", "%s ने रिमाइंडर बंद कर दिए हैं, इसलिए उन्हें रिमाइंडर नहीं भेजा।", "%s turned reminders off, so no reminder went to them."}
+	lContactSaid   = line{"%s (%s) ne Kaya ke number par jawab diya:\n%s\nKhata mein kuch nahi badla. Unhe jawab dena ho to seedha %s par likhiye.", "%s (%s) ने काया के नंबर पर जवाब दिया:\n%s\nखाते में कुछ नहीं बदला। उन्हें जवाब देना हो तो सीधे %s पर लिखिए।", "%s (%s) replied on Kaya's number:\n%s\nNothing in the khata changed. To answer them, write to %s directly."}
+	lContactOff    = line{"%s ne reminders band karwa diye. Ab unhe reminder nahi jayega.", "%s ने रिमाइंडर बंद करवा दिए। अब उन्हें रिमाइंडर नहीं जाएगा।", "%s turned reminders off. No more reminders will go to them."}
+	lContactOn     = line{"%s ne reminders phir se chalu karwa diye.", "%s ने रिमाइंडर फिर से चालू करवा दिए।", "%s turned reminders back on."}
 	lCancelSent    = line{"%s ko order cancel ka message bhej diya.", "%s को ऑर्डर कैंसल का मैसेज भेज दिया।", "Sent %s a message cancelling the order."}
 	lCancelNotSent = line{"Par %s ko order mil chuka tha aur cancel ka message nahi ja paya. Unhe bata dijiye.", "पर %s को ऑर्डर मिल चुका था और कैंसल का मैसेज नहीं जा पाया। उन्हें बता दीजिए।", "But %s already got the order and the cancel message could not be sent. Please tell them."}
 	lUndone        = line{"Hata diya: %s.", "हटा दिया: %s।", "Removed: %s."}
