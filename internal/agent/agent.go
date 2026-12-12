@@ -47,7 +47,7 @@ type Agent struct {
 	contactHits map[string][]time.Time
 
 	lmu   sync.Mutex
-	locks map[int64]*sync.Mutex
+	locks map[int64]*shopLock
 
 	Store     *store.Store
 	Parser    nlu.Parser
@@ -138,20 +138,35 @@ func (d shopData) distributor(id *int64) *store.Distributor {
 	return nil
 }
 
-// lockShop serialises a shop's messages: a quick "haan" must not race the message it answers.
+// shopLock is one shop's lock and how many messages hold it or wait for it.
+type shopLock struct {
+	sync.Mutex
+	users int
+}
+
+// lockShop serialises a shop's messages: a quick "haan" must not race the message it answers. A
+// lock is dropped once nobody holds or waits for it, so ids that are no shop leave nothing behind.
 func (a *Agent) lockShop(shopID int64) func() {
 	a.lmu.Lock()
 	if a.locks == nil {
-		a.locks = map[int64]*sync.Mutex{}
+		a.locks = map[int64]*shopLock{}
 	}
-	m := a.locks[shopID]
-	if m == nil {
-		m = &sync.Mutex{}
-		a.locks[shopID] = m
+	l := a.locks[shopID]
+	if l == nil {
+		l = &shopLock{}
+		a.locks[shopID] = l
 	}
+	l.users++
 	a.lmu.Unlock()
-	m.Lock()
-	return m.Unlock
+	l.Lock()
+	return func() {
+		l.Unlock()
+		a.lmu.Lock()
+		if l.users--; l.users == 0 {
+			delete(a.locks, shopID)
+		}
+		a.lmu.Unlock()
+	}
 }
 
 // kept is what is saved of a message: at most nlu.MaxInputRunes characters, so one flood never
