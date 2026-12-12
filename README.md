@@ -215,12 +215,13 @@ sequenceDiagram
 
 ## 🧾 Database schema
 
-Every shop lives in one shared Postgres database, and every row belongs to a shop through `shop_id`, except the super admin's `admin_audit` log and `contact_state`, what Kaya keeps about a customer's or distributor's number across shops. The whole schema is [`internal/db/schema.sql`](internal/db/schema.sql). It runs on every start, so new columns are added with `ALTER TABLE … ADD COLUMN IF NOT EXISTS`.
+Every shop lives in one shared Postgres database, and every row belongs to a shop through `shop_id`, except the super admin's `admin_audit` log and `contact_state`, what Kaya keeps about a customer's or distributor's number across shops. The whole schema is [`internal/db/schema.sql`](internal/db/schema.sql). It runs on every start, so new columns are added with `ALTER TABLE … ADD COLUMN IF NOT EXISTS`, and two app instances starting at once take turns under a Postgres advisory lock. A check on an existing table is added `NOT VALID` and validated once every old row passes it, so an old row never stops a start. Until then Postgres refuses every new row that breaks it and every change that leaves an old row breaking it, even a change to another column, and the app logs a warning on each start. Rows from before a column existed are filled in by the system role after the schema runs, because row-level security hides them from a login that is not a superuser.
 
 ```mermaid
 erDiagram
     shops ||--o{ shop_members : "owner and helpers"
     shops ||--o| join_codes : "invites with"
+    shop_members ||--o{ sessions : "signed in on"
     shop_members |o--o{ shop_members : "added"
     shop_members |o--o{ entries : wrote
     shop_members |o--o{ actions : did
@@ -260,14 +261,14 @@ Amounts are whole rupees (`BIGINT`, no paise). Every `shop_id` is `NOT NULL` wit
 | `lang` | `TEXT` | not null, default `'hi'` | Reply language code, like `hi` (Hindi and Hinglish), `en`, `kn` or `ta`. |
 | `onboarded` | `BOOLEAN` | not null, default `false` | Set once setup is done. |
 | `paused` | `BOOLEAN` | not null, default `false` | "Ruk jao" sets it, "Chalu karo" clears it. |
-| `is_demo` | `BOOLEAN` | not null, default `false` | The seeded demo shop. A demo reset deletes and reseeds it. It is never billed. |
+| `is_demo` | `BOOLEAN` | not null, default `false`, at most one `true` | The seeded demo shop. A demo reset deletes and reseeds it, and two resets at once still leave one. It is never billed. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `paid_until` | `TIMESTAMPTZ` | nullable | End of the trial or the paid time. Set when setup is done (`TRIAL_PERIOD` from then); null for a shop that never finished setup and for the demo shop. |
-| `plan` | `TEXT` | not null, default `'trial'` | `trial`, or `paid` once a super admin marks the shop paid. |
+| `plan` | `TEXT` | not null, default `'trial'`, `CHECK` in (`trial`, `paid`) | `trial`, or `paid` once a super admin marks the shop paid. A `paid` shop always has a `paid_until` (`CHECK`). |
 | `admin_paused` | `BOOLEAN` | not null, default `false` | The super admin's pause. It suspends the shop, and no owner message can change it (unlike `paused`). |
 | `due_warned_at` | `TIMESTAMPTZ` | nullable | When the last "plan is over" line went out, so it goes out at most once a day (IST). |
 
-The billing status (`trial`, `active`, `due`, `suspended`) is not stored. It is worked out on every read from `paid_until`, `plan`, `admin_paused` and `GRACE_PERIOD`; see [Trial, due and paused shops](#-trial-due-and-paused-shops).
+Unique index `shops_one_demo` on `(is_demo) WHERE is_demo`. The billing status (`trial`, `active`, `due`, `suspended`) is not stored. It is worked out on every read from `paid_until`, `plan`, `admin_paused` and `GRACE_PERIOD`; see [Trial, due and paused shops](#-trial-due-and-paused-shops).
 
 </details>
 
@@ -373,9 +374,9 @@ Index `products_shop` on `(shop_id)`.
 | `qty` | `INT` | not null | How many. |
 | `unit` | `TEXT` | not null, default `''` | In what unit. |
 | `message` | `TEXT` | not null | The order text for the distributor. |
-| `status` | `TEXT` | not null, default `'confirmed'` | `confirmed` after the owner's "haan", `sent` once it went out on WhatsApp. |
+| `status` | `TEXT` | not null, default `'confirmed'`, `CHECK` in (`confirmed`, `sent`) | `confirmed` after the owner's "haan", `sent` once it went out on WhatsApp. An undone order is shown as `cancelled` but keeps its status. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
-| `sent_at` | `TIMESTAMPTZ` | nullable | When it went out on WhatsApp. A distributor's replies reach the shop for 30 days from here. |
+| `sent_at` | `TIMESTAMPTZ` | nullable | When it went out on WhatsApp. A distributor's replies reach the shop for 30 days from here. Sent orders from before it was kept get their `created_at` on start. |
 | `undone_at` | `TIMESTAMPTZ` | nullable | Set by undo. The dashboard then shows the order as cancelled. |
 
 Index `orders_shop_created` on `(shop_id, created_at DESC)`.
@@ -409,9 +410,9 @@ Index `stock_moves_shop` on `(shop_id)`.
 | `customer_id` | `BIGINT` | not null, FK `customers`, cascade | Who is reminded. |
 | `amount` | `BIGINT` | not null | The balance due when the reminder was made, in rupees. |
 | `message` | `TEXT` | not null | The reminder text. |
-| `status` | `TEXT` | not null, default `'approved'` | `approved` (owner said yes, waiting for WhatsApp, and held while the shop is suspended), `sent`, `no_phone`, `expired` (held reminders dropped when the shop pays or the admin lifts the pause), or `opted_out` (held reminders dropped when the customer replied STOP). |
+| `status` | `TEXT` | not null, default `'approved'`, `CHECK` in the five below | `approved` (owner said yes, waiting for WhatsApp, and held while the shop is suspended), `sent`, `no_phone`, `expired` (held reminders dropped when the shop pays or the admin lifts the pause), or `opted_out` (held reminders dropped when the customer replied STOP). |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
-| `sent_at` | `TIMESTAMPTZ` | nullable | When it went out on WhatsApp, which for a queued reminder is later than `created_at`. A customer's replies reach the shop for 30 days from here. |
+| `sent_at` | `TIMESTAMPTZ` | nullable | When it went out on WhatsApp, which for a queued reminder is later than `created_at`. A customer's replies reach the shop for 30 days from here. Sent reminders from before it was kept get their `created_at` on start. |
 
 Index `reminders_shop_created` on `(shop_id, created_at DESC)`.
 
@@ -426,7 +427,7 @@ Index `reminders_shop_created` on `(shop_id, created_at DESC)`.
 | `shop_id` | `BIGINT` | FK `shops`, cascade | Owning shop. |
 | `kind` | `TEXT` | not null | `entry`, `order`, `stock`, `reminder`, `customer` or `helper` (joined or removed). |
 | `summary` | `TEXT` | not null | One readable line, like "Order: 10 bori Aata → Gupta Traders". |
-| `ref_table` | `TEXT` | not null, default `''` | Table of the row this action made. |
+| `ref_table` | `TEXT` | not null, default `''`, `CHECK` in (`''`, `customers`, `entries`, `orders`, `reminders`, `stock_moves`, `shop_members`) | Table of the row this action made. |
 | `ref_id` | `BIGINT` | not null, default `0` | Id of that row (0 for `reminder`). Not a foreign key. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `undone_at` | `TIMESTAMPTZ` | nullable | Set when undone. Undo covers `entries`, `orders` and `stock_moves` within 10 minutes. |
@@ -521,6 +522,25 @@ Indexes `contact_state_phone_expires` on `(phone, expires_at)` and `contact_stat
 </details>
 
 <details>
+<summary><b>sessions</b>: a signed-in website or app</summary>
+
+| Column | Type | Key / constraint | Meaning |
+| --- | --- | --- | --- |
+| `id` | `BIGSERIAL` | primary key | |
+| `shop_id` | `BIGINT` | not null, FK `shops`, cascade | The shop it sees. |
+| `member_id` | `BIGINT` | not null, FK `shop_members`, cascade | Who signed in: the owner or a helper. A removed helper's sessions stop working at once. |
+| `token_hash` | `TEXT` | not null, `UNIQUE` | SHA-256 of the token. The token itself is only in the website's cookie or the app's storage. |
+| `client` | `TEXT` | not null, `web` or `app` | |
+| `device` | `TEXT` | not null, default `''` | What the browser or app says it runs on, like "Chrome on Mac", for the devices list. |
+| `created_at`, `last_seen` | `TIMESTAMPTZ` | not null, default `now()` | `last_seen` is updated at most every 10 minutes. |
+| `expires_at` | `TIMESTAMPTZ` | not null | 60 days after it was last used. |
+| `ended_at` | `TIMESTAMPTZ` | | Set on logout or when signed out from another device. |
+
+Indexes `sessions_member` on `(member_id)` for live sessions and `sessions_shop` on `(shop_id)`.
+
+</details>
+
+<details>
 <summary><b>admin_audit</b>: what the super admin did (not a shop table)</summary>
 
 | Column | Type | Key / constraint | Meaning |
@@ -579,7 +599,7 @@ Once linked:
 - The owner sends voice notes (or text) to that number. Each new number is onboarded as its own shop, one question per message, and the first entry's khata card is sent as a monospace block, unless its first message is a helper code (see below) or it is a number a shop saved as a customer or distributor (see [Replies from customers and distributors](#replies-from-customers-and-distributors)). A number that already belongs to a shop, as owner or helper, goes to that shop. `WHATSAPP_OWNER_PHONE` points one number at the demo shop.
 - With `WHATSAPP_SIGNUP=code` that number is closed to strangers: a new owner signs up first (see [Signing up](#-signing-up)), and any other number (other than a customer or distributor a shop wrote to in the last 30 days) gets one reply a day saying Kaya is only for registered shops and where to sign up (`SIGNUP_URL`). Nothing else happens: no shop is made, nothing it sent is saved, and its voice notes are never transcribed. The default, `open`, keeps the behaviour above for demos.
 - Kaya replies with the transcript and the answer, plus a voice note when ElevenLabs is set. Voice notes need `GROQ_API_KEY`; without it, send text.
-- The dashboard updates live as messages come in, so the family can follow the khata too.
+- The dashboard updates live as messages come in, so the family can follow the khata too. A page that falls 16 updates behind (a sleeping laptop, a slow phone) is disconnected instead of silently missing one; it reconnects within seconds and loads everything again.
 - Confirmed orders go to the distributor's WhatsApp, and approved reminders go to customers, each saying which shop it is from, and their replies reach the owner. Use `DEMO_DISTRIBUTOR_PHONE` and `DEMO_CUSTOMER_PHONE` to try this with real numbers (not the owner's own number, which is answered as the owner). `DEMO_CUSTOMER_PHONE` goes on every demo customer, so its replies show as one customer's and its STOP turns off reminders for all of them. It also counts as having replied, so reminders to it carry the khata lines.
 
 The prototype links through WhatsApp's linked-devices protocol. A production rollout would move to the WhatsApp Business Platform; the gateway is the only part that changes.
@@ -588,14 +608,38 @@ The prototype links through WhatsApp's linked-devices protocol. A production rol
 
 A new owner proves their number with a code sent from their own WhatsApp instead of an SMS, so sign-up costs nothing and links WhatsApp in the same step. Codes work in both modes; with `WHATSAPP_SIGNUP=code` they are the only way in for a new number.
 
-1. The app or website sends the number: `POST /api/auth/whatsapp/start` with `{"phone": "9812345678", "lang": "hi"}` (`lang` is optional, `hi` or `en`, and is the language the new shop starts in). Only Indian mobiles sign up: ten digits starting 6 to 9, with or without `+91`. The answer has a 6-digit `code`, a `token`, `expires_at` (10 minutes), and a `wa_link` (`https://wa.me/<Kaya's number>?text=KAYA%20<code>`) that opens Kaya's chat with the message filled in. It needs Kaya's WhatsApp to be linked (`503 whatsapp_off` otherwise). A number keeps its last 5 codes and any of them works, which makes it harder for someone starting sign-ups for another person's number to cancel the code that person is about to send. One client gets 20 codes an hour (`429 too_many` after that), and at most 10,000 sign-ups wait at once. Behind a proxy, set `TRUST_PROXY` so clients are told apart. These limits stop one client, not many: a few hundred addresses together can still fill the waiting list for a while, and stronger limits (or a captcha) can follow if that happens.
+1. The app or website sends the number: `POST /api/auth/whatsapp/start` with `{"phone": "9812345678", "lang": "hi"}` (`lang` is optional, `hi`, `en`, `kn` or `ta`, and is the language the new shop starts in; Kaya's Kannada and Tamil replies are translated with `GROQ_API_KEY` and are Hindi without it). Only Indian mobiles sign up: ten digits starting 6 to 9, with or without `+91`. The answer has a 6-digit `code`, a `token`, `expires_at` (10 minutes), and a `wa_link` (`https://wa.me/<Kaya's number>?text=KAYA%20<code>`) that opens Kaya's chat with the message filled in. It needs Kaya's WhatsApp to be linked (`503 whatsapp_off` otherwise). A number keeps its last 5 codes and any of them works, which makes it harder for someone starting sign-ups for another person's number to cancel the code that person is about to send. One client gets 20 codes an hour (`429 too_many` after that), and at most 10,000 sign-ups wait at once. Behind a proxy, set `TRUST_PROXY` so clients are told apart. These limits stop one client, not many: a few hundred addresses together can still fill the waiting list for a while, and stronger limits (or a captcha) can follow if that happens.
 2. The owner taps Send. The code only counts from the number it was made for, so typing someone else's number never reaches their shop. "KAYA 482913", "kaya: 482 913", the code alone and Devanagari digits all work. A message that starts with "KAYA" but holds no live code for that number (wrong, expired, already used, or sent after a restart) gets "ये कोड नहीं चला … ऐप में नया कोड लेकर फिर भेजिए" and nothing is saved; after 5 of those in an hour the number is told to try later. A 6-digit message that is not the number's code goes on as before, so a helper code still joins ("Kaya, code 268271" too) and an owner's own message still reaches Kaya while a sign-up waits.
 3. A number with no shop gets a new shop, and setup starts at once with the shop's name. A number that already has a shop, as owner or helper, is signed in to it, and the reply warns that the code was only for their own app.
-4. Meanwhile the app or website asks `POST /api/auth/whatsapp/status` with `{"token": "..."}` and gets `waiting`, `verified` (with `shop_id`, `member_id`, `role` (`owner` or `helper`), and `new` for a shop just made) or `expired`. A verified answer is kept for 30 minutes. Only whoever started has the token.
+4. Meanwhile the app or website asks `POST /api/auth/whatsapp/status` with `{"token": "...", "client": "app" or "web", "device": "Pixel 7"}` and gets `waiting`, `verified` (with `shop_id`, `member_id`, `role` (`owner` or `helper`), and `new` for a shop just made) or `expired`. The first answer that says `verified` also signs in (see below). A verified answer is kept for 30 minutes. Only whoever started has the token.
 
 Sign-ups are kept in memory, not in the database: a code lives 10 minutes, so after a restart the owner gets a new code with one more tap, and a number that never sends its code leaves nothing behind.
 
-This closes WhatsApp only. Until there is a login, the dashboard's **New shop** (`POST /api/shops`) still makes a shop for anyone, and every `/api/shops/{id}/…` route is open by shop id. Like any one-time code, sign-up can be phished: someone who starts a sign-up with your number and talks you into sending their "KAYA" code gets your shop's id on their side, which gives nothing extra while the dashboard is open by id. The sign-in reply warns about this. Sessions for the app and website come next, with a list of signed-in devices and logout.
+Like any one-time code, sign-up can be phished: someone who starts a sign-up with your number and talks you into sending their "KAYA" code is signed in to your shop. The sign-in reply warns about this, and the owner can see every signed-in device and sign any of them out.
+
+### Staying signed in
+
+The website at `/login.html` does all of this: the number, a **Send on WhatsApp** button (and, on a laptop, a QR code of the same link to scan with the phone), then a countdown while it waits, in Hindi, English, Kannada or Tamil.
+
+- **Sessions.** The first `verified` status for a token signs in once: the app gets `"session": "<token>"` to keep and send as `Authorization: Bearer <token>`; the website gets an HttpOnly `kd_session` cookie (`__Host-kd_session` over https, `SameSite=Lax`), and only when the request comes from Kaya's own page. A session lasts 60 days from its last use. Only a hash of the token is stored (see `sessions` above).
+- **Who is signed in.** `GET /api/me` gives `shop_id`, `member_id`, `role`, `session_id`, `shop_name`, `owner_name`, `lang` and `onboarded`, or `401 login`.
+- **Devices.** `GET /api/auth/sessions` lists live sessions, the current one marked: the owner sees every device in the shop, helpers' included (`role` says whose), and a helper sees their own. `DELETE /api/auth/sessions/{id}` signs one out (the owner any in the shop, a helper only their own) and `POST /api/auth/logout` signs out this one. The website's cookie is sent again whenever the session is used, so it too lasts 60 days from the last use. The dashboard's menu has both. A changing request carried by the cookie must come from Kaya's own pages (`403 cross_site` otherwise); the app's bearer token needs no such check.
+- **Helpers.** Entries written from a helper's session say the helper wrote them. As on WhatsApp, only the owner can hear the daily summary (`POST /api/shops/{id}/summary`), list the helpers and remove one (`403 owner_only` for a helper), and a removed helper's sessions stop at once.
+
+With `WEB_LOGIN=required` the website and the app see only the shop they signed in to:
+
+| Route | `open` (default) | `required` |
+| --- | --- | --- |
+| `/api/shops/{id}/…` | any shop, as before | `401 login` without a session, `403 not_your_shop` for another shop |
+| `GET /api/shops` | every shop | only your own |
+| `POST /api/shops` (New shop) | makes a shop | `403 sign_up`: new shops sign up on WhatsApp |
+| `GET /api/events` | every shop's changes and Kaya's WhatsApp status | a session needed; only your shop's changes, and the status without the QR code |
+| `POST /api/tts` | open | a session needed |
+| `/api/whatsapp/qr.png`, `/repair`, `/pair-code` | open | the super admin only (`ADMIN_PASSWORD`), so no shop can link Kaya's number to their own phone |
+
+The dashboard sends a signed-out page to `/login.html`, hides New shop, the demo reset and the WhatsApp link tab, and shows **Signed-in devices** and **Log out** in its menu. For a live demo leave it `open`; for real shops set `WEB_LOGIN=required` together with `WHATSAPP_SIGNUP=code`.
+
+To link or re-link Kaya's own number with `WEB_LOGIN=required`, the super admin signs in at `/admin` and, in the same browser, opens `/api/whatsapp/qr.png`, then scans it from Kaya's phone (WhatsApp → Linked devices). The code changes every few seconds, so reload the image if it doesn't scan; an empty answer means Kaya is already linked. Shops only see whether Kaya's WhatsApp is linked, never its QR code.
 
 ## 👥 Owner and helpers
 
@@ -651,7 +695,7 @@ Both periods take `30d` or a Go duration, so a live demo can run with `TRIAL_PER
   - **Only the tunnel may reach that address.** Whoever connects from a trusted address picks their own client address and gets fresh tries, so with `TRUST_PROXY` set the app must be reachable from that address only through the tunnel. There is no shortcut for whole private networks.
   - **App and tunnel on one machine, without Docker** (`go run ./cmd/dukaan`, ngrok or cloudflared pointed at `localhost:3000`): `TRUST_PROXY=127.0.0.1` (or `loopback`, which adds `::1`). Visitors on your network still connect from their own addresses and are limited as usual.
   - **With Docker Compose:** connections from the host reach the container from Docker's gateway address, not `127.0.0.1`, and on Docker Desktop so do connections from the rest of your network. So publish the port to this machine only, by changing `"3000:3000"` to `"127.0.0.1:3000:3000"` under `app` in `docker-compose.yml` for this setup, and set `TRUST_PROXY` to the gateway address. To find it, log in once through the tunnel before setting `TRUST_PROXY`: the `admin@…` on that line of the audit log is the address to use (for example `172.18.0.1`). The default compose file keeps `"3000:3000"`.
-- **Logout.** There is one admin, so logging out ends every admin session, in every browser, and closes their live streams. The logout time is kept in the audit log, so it still holds after a restart with the same `ADMIN_SESSION_KEY`. Changing the password also ends every session. An open live stream checks the session on every message and every 20 seconds, so it also ends when the session expires. If the logout cannot be written to the audit log, the sessions still end at once, and the page says the logout was not saved, because they could come back after a restart.
+- **Logout.** There is one admin, so logging out ends every admin session, in every browser, and closes their live streams. The logout time is kept in the audit log, so it still holds after a restart with the same `ADMIN_SESSION_KEY`. A new session is always stamped after the last logout, so logging in again at once, or on a machine whose clock is a little behind the one that logged out, still works; a logout also ends sessions stamped ahead of this clock that it has seen. A clock a whole session (12 hours) behind the last logout is refused with `clock_behind`, naming that logout time. The cutoff is the latest logout in `admin_audit`, so a logout line written by a clock far in the future keeps every login out until the clock passes it or that line is removed. Changing the password also ends every session. An open live stream checks the session on every message and every 20 seconds, so it also ends when the session expires. If the logout cannot be written to the audit log, the sessions still end at once, and the page says the logout was not saved, because they could come back after a restart.
 - **The table.** Name, owner, phone (masked like `98xxxx12`, click for the full number), joined, last active (the owner's last message), entries in the last 7 days, billing status with plan and days left or the suspension date, paused by the admin, in setup, and the demo flag. Sort by a column and filter by status. Counts at the top leave out the demo shop.
 - **Actions.** Mark paid (30 days, counted as in [Trial, due and paused shops](#-trial-due-and-paused-shops)), make overdue and make suspended (to show billing in a demo), and pause or resume. Each asks first and shows its result in the row. The demo shop's are disabled and refused by the server.
 - **Live.** A shop that messages Kaya for the first time shows up at once, and rows update on every message and billing change. These rows go over their own stream, `/api/admin/events`, which needs the admin login; the shopkeeper stream never carries them.
@@ -676,6 +720,7 @@ All optional. See [.env.example](.env.example).
 | `WHATSAPP_ENABLED` | `false` | Link WhatsApp from the dashboard |
 | `WHATSAPP_OWNER_PHONE` | not set | Owner number that maps to the demo shop |
 | `WHATSAPP_SIGNUP` | `open` | `open`: any number that messages Kaya starts a shop. `code`: only a sign-up code or a helper code lets a new number in |
+| `WEB_LOGIN` | `open` | `open`: the dashboard can open any shop. `required`: the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)) |
 | `SIGNUP_URL` | not set | Where a number that belongs to no shop is sent to sign up (the app's download page) with `WHATSAPP_SIGNUP=code`; left out of the reply when empty |
 | `DEMO_DISTRIBUTOR_PHONE` | not set | Real number that receives Gupta Traders' orders |
 | `DEMO_CUSTOMER_PHONE` | not set | Real number that receives payment reminders |
@@ -710,7 +755,7 @@ Setup notes:
 
 ### What this does not cover
 
-- **Who is asking.** The shopkeeper dashboard has no login yet (the [super admin page](#️-super-admin) has its own). The web API takes the shop id from the URL and `GET /api/shops` lists every shop, so anyone who can reach the dashboard can open any shop. Row-level security only stops a query that forgets its shop filter from reading or writing another shop.
+- **Who is asking.** With `WEB_LOGIN=open` (the default, for the demo) the web API takes the shop id from the URL and `GET /api/shops` lists every shop, so anyone who can reach the dashboard can open any shop. With `WEB_LOGIN=required` the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)); the [super admin page](#️-super-admin) has its own login. Row-level security only stops a query that forgets its shop filter from reading or writing another shop.
 - **SQL injection.** The app's login can leave the app role with `RESET ROLE`, so row-level security is no defence against injected SQL. Every query is parameterised.
 - **Links between shops.** A row can still point at another shop's customer or product by id. The store checks this on every write, and composite foreign keys will make Postgres check it too (a separate change).
 
@@ -758,9 +803,10 @@ gofmt -l . && go vet ./... && golangci-lint run && govulncheck ./...
 - `cmd/dukaan` (with `KD_TEST_DB`): helpers over WhatsApp end to end: joining with a code, wrong, expired, used and rate-limited codes making no shop, another shop's number refused, a helper's entry landing in the owner's khata with who wrote it and never seeing another shop, owner-only actions refused, questions answered only by whom they were asked, removal and the removed number starting its own shop, and a suspended shop's helper getting the off line. Signing up: the code making the shop and starting setup as its owner (in the app's language when it sends one), the code only counting from its own number, wrong and expired "KAYA" codes getting the new-code line and running out, a helper code and an owner's own 6-digit message still working while a sign-up waits, owners and helpers signing in as themselves (with the warning), the admin page seeing a signed-up shop at once, open mode still starting shops, and with `WHATSAPP_SIGNUP=code` a stranger's text or voice note getting one sign-up line a day and saving nothing.
 - `internal/wa`: the WhatsApp link lifecycle against a fake session, including a stale QR timeout that must never undo a newer link, expired codes, logouts, reconnects and concurrent refreshes.
 - `internal/store` (with `KD_TEST_DB`): the admin table's statuses, counts, last active and entries in one query, and the audit log, which only the system role can add to or read.
-- `internal/web` (with `KD_TEST_DB` for the database parts): the admin page off without `ADMIN_PASSWORD`, login with a good and a wrong password, the cookie's flags and `__Host-` name, logout ending every session across a restart, a login needed on every admin route (forged, expired and re-signed cookies too), cross-site changes refused, escaped `/admin%2F…` paths never served, each action reaching the right billing change and the audit log (and saying so when the audit write fails), the demo shop refused, a new shop reaching the admin stream but not the shopkeeper one, and the stream closing on logout and on expiry. The login delay: 200 parallel wrong tries get exactly five checks, the delay doubling to a minute, the right password after the wait, loopback and IPv6 /64 grouping, the cap on clients and on audit lines, and `TRUST_PROXY` reading only the trusted hop.
+- `internal/web` (with `KD_TEST_DB` for the database parts): the admin page off without `ADMIN_PASSWORD`, login with a good and a wrong password, the cookie's flags and `__Host-` name, logout ending every session across a restart, a login needed on every admin route (forged, expired and re-signed cookies too), cross-site changes refused, escaped `/admin%2F…` paths never served, each action reaching the right billing change and the audit log (and saying so when the audit write fails), the demo shop refused, a new shop reaching the admin stream but not the shopkeeper one, the stream closing on logout and on expiry (and refused when a logout lands while it opens), a login when the clock is behind the last logout, a session stamped ahead of the clock ended by logout, the login refused when the last logout cannot be read, and the 12-hour stamp boundary. The login delay: 200 parallel wrong tries get exactly five checks, the delay doubling to a minute, the right password after the wait, loopback and IPv6 /64 grouping, the cap on clients and on audit lines, and `TRUST_PROXY` reading only the trusted hop.
 - `internal/agent` signing up: Indian mobiles only, reading "KAYA 482913" in its forms, a number's last five codes, expiry, the waiting-list cap, the 30-minute verified window, and the stranger line once a day (with and without `SIGNUP_URL`, and its cap).
-- `internal/web`: the sign-up endpoints (Kaya's WhatsApp missing or not linked, the code and wa.me link, status, bad input, bodies over 1 KiB, 20 codes an hour per client), live updates (every page gets the WhatsApp status and a hello on connect, slow pages never block others, closed pages are dropped), the WhatsApp endpoints, and listing and removing members.
+- `internal/web`: the sign-up endpoints (Kaya's WhatsApp missing or not linked, the code and wa.me link, status, bad input, bodies over 1 KiB, 20 codes an hour per client), live updates (every page gets the WhatsApp status and a hello on connect, slow pages never block others, a page that falls behind is dropped so it reloads, closed pages are dropped, `Notify` racing server start, and every event type, admin action, audit line and error code the pages read still being handled by `app.js` and `admin.js`), a said message's origin kept to `web`, `typed`, `tap` or `whatsapp`, the WhatsApp endpoints, and listing and removing members.
+- `internal/store` and `internal/web` sessions (with `KD_TEST_DB`): a session only for a member of its own shop, expiry and staying signed in while used, ending one and never another shop's, a removed helper signed out; one session per verified sign-up, the app's token and the website's cookie (only from Kaya's own page), `/api/me` and logout, shops kept apart with `WEB_LOGIN=required` (state, members, writing, the shop list, New shop, text to speech), cookie changes from other sites refused, a helper's session writing as the helper and unable to remove helpers, signing out another device, and Kaya's QR code kept from shops in the config, the routes and live updates.
 
 The browser tests drive the real dashboard in Chrome against a running app:
 
@@ -775,6 +821,8 @@ Set `CHROME_PATH` if Chrome is not at the default macOS path.
 For the admin page tests, start the app with `ADMIN_PASSWORD` and pass the same password as `KD_ADMIN_PASSWORD`; without it they are skipped. `KD_DB_EXEC`, a `psql` command that reads SQL on stdin (like `docker compose -f ../docker-compose.yml exec -T db psql -U dukaan -d dukaan`), also seeds a shop name with markup to check it shows as text.
 
 They check live updates from another source, two tabs staying in step, refresh keeping the shop, language and chat, catching up after a dropped connection, a real server restart, a reset from another tab, a stale saved shop, the WhatsApp tab matching the server, and on the admin page: the password, a new shop appearing live, marking it paid and suspending it with the result and audit line shown, the demo shop's disabled actions, and a 360px phone.
+
+`state.test.mjs` checks the page's own state when things arrive out of order: an older khata load answering last never replacing the shop on screen, a failed catch-up not stopping the next one, the live stream coming back after an HTTP error, a phone link code going away when its QR session ends, the mic label and typed text surviving a busy moment, a reply staying with the shop it was sent from (also when the switch happens while its khata loads), a reply on a slow network still flashing its row and keeping its helper code, a reply made while the live stream was refused or could not connect showing once it is back, a second mic press never changing a note still being sent, letting go off the mic still sending, a refused quick tap not leaving the mic waiting for a second tap, only the newest reply being spoken with its audio freed, and on the admin page a live shop surviving a late reload, an older list answering last being dropped, a lost session leaving no "Saving…" line, a late answer or session check neither showing in nor ending the next session, and logging out hiding shown numbers.
 
 CI runs all of this on every pull request and push to `main`: lint, the Go tests against Postgres 16, govulncheck, `docker compose up` with no `.env`, and the browser tests.
 

@@ -26,7 +26,9 @@ type Store struct {
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, Periods: billing.Defaults()} }
 
-// ErrNotFound means the row does not exist in this shop.
+// ErrNotFound means the row the caller named by id does not exist in this shop. A lookup that may
+// find nothing (Shop, DemoShop, Member, Owner, MemberByPhone, AdminShop, GetPending, LastTurn)
+// returns nil and no error instead, so callers check for nil.
 var ErrNotFound = errors.New("not found in this shop")
 
 func found(err error) error {
@@ -102,6 +104,20 @@ type Product struct {
 	DistributorID   *int64   `json:"distributor_id,omitempty"`
 	DistributorName string   `json:"distributor_name"`
 }
+
+// The statuses an order or a reminder is stored with. The database refuses any other.
+// OrderCancelled is only shown, for an undone order.
+const (
+	OrderConfirmed = "confirmed"
+	OrderSent      = "sent"
+	OrderCancelled = "cancelled"
+
+	ReminderApproved = "approved"
+	ReminderSent     = "sent"
+	ReminderNoPhone  = "no_phone"
+	ReminderExpired  = "expired"
+	ReminderOptedOut = "opted_out"
+)
 
 type Order struct {
 	ID              int64     `json:"id"`
@@ -239,9 +255,11 @@ func (s *Store) StartTrial(ctx context.Context, shopID int64) error {
 
 // StartTrials gives onboarded shops that have no paid_until yet (those from before billing) a fresh trial.
 // It is always the default trial, so a first start with short demo periods cannot cut it short.
+// A shop with an unknown plan is skipped, since its row breaks a check and would stop every start.
 func (s *Store) StartTrials(ctx context.Context) (int64, error) {
-	tag, err := s.system().exec(ctx, `UPDATE shops SET paid_until = now() + make_interval(secs => $1) WHERE paid_until IS NULL AND onboarded AND NOT is_demo`,
-		billing.DefaultTrial.Seconds())
+	tag, err := s.system().exec(ctx, `UPDATE shops SET paid_until = now() + make_interval(secs => $1)
+WHERE paid_until IS NULL AND onboarded AND NOT is_demo AND plan IN ($2, $3)`,
+		billing.DefaultTrial.Seconds(), billing.PlanTrial, billing.PlanPaid)
 	return tag.RowsAffected(), err
 }
 
@@ -429,7 +447,10 @@ SELECT o.id, o.status, d.name, COALESCE(d.phone, ''), COALESCE(p.name, ''), o.qt
 FROM orders o JOIN distributors d ON d.id = o.distributor_id AND d.shop_id = o.shop_id
 LEFT JOIN products p ON p.id = o.product_id AND p.shop_id = o.shop_id
 WHERE o.id = $2 AND o.shop_id = $1`, shopID, id).Scan(&o.ID, &o.Status, &o.Distributor, &o.Phone, &o.Product, &o.Qty, &o.Unit)
-	return &o, found(err)
+	if err != nil {
+		return nil, found(err)
+	}
+	return &o, nil
 }
 
 // QueuedReminder is an approved reminder waiting for WhatsApp.
@@ -617,11 +638,17 @@ FROM entries WHERE shop_id = $1 AND undone_at IS NULL AND created_at >= $2`, sho
 	return &d, nil
 }
 
+// A question is forgotten PendingFor after it was asked, except setup, which waits until it is done.
+const (
+	PendingOnboard = "onboard"
+	PendingFor     = 15 * time.Minute
+)
+
 func (s *Store) GetPending(ctx context.Context, shopID int64) (*Pending, error) {
 	var p Pending
 	err := s.shop(shopID).row(ctx, `
 SELECT kind, payload, member_id FROM pending
-WHERE shop_id = $1 AND (kind = 'onboard' OR created_at > now() - interval '15 minutes')`, shopID).
+WHERE shop_id = $1 AND (kind = $2 OR created_at > now() - make_interval(secs => $3))`, shopID, PendingOnboard, PendingFor.Seconds()).
 		Scan(&p.Kind, &p.Payload, &p.MemberID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

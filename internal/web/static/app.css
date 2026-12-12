@@ -357,3 +357,11 @@ code { font-size: 13px; background: var(--raised); padding: 1px 6px; border-radi
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* signed-in devices */
+.pop.devices { width: min(340px, calc(100vw - 32px)); padding: 14px; }
+.pop.devices h2 { font-size: 16px; margin: 0 0 8px; }
+.pop.devices .device { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.pop.devices .device .sub { color: var(--muted); font-size: 13px; }
+.pop.devices button { font: inherit; font-size: 14px; padding: 6px 10px; border-radius: var(--radius-control); border: 1px solid var(--border); background: var(--surface); color: var(--udhaar-ink); cursor: pointer; }
+.pop.devices button.close { width: 100%; margin-top: 8px; color: var(--ink-2); }

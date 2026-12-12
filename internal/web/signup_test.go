@@ -57,6 +57,9 @@ func TestSignupStartAndStatus(t *testing.T) {
 	if link != "https://wa.me/919900000001?text=KAYA%20"+c {
 		t.Fatalf("wa_link %q", link)
 	}
+	if qr, _ := out["wa_qr"].(string); !strings.HasPrefix(qr, "data:image/png;base64,") || len(qr) < 200 {
+		t.Fatalf("wa_qr %.60q", qr)
+	}
 	token, _ := out["token"].(string)
 	if code, st := signupPost(t, ts.URL+"/api/auth/whatsapp/status", `{"token":"`+token+`"}`); code != http.StatusOK || st["status"] != "waiting" {
 		t.Fatalf("status: %d %v", code, st)

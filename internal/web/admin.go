@@ -53,14 +53,6 @@ var adminActions = map[string]adminAction{
 }
 
 func (s *Server) adminRoutes(mux *http.ServeMux) {
-	if s.AdminPassword != "" && len(s.AdminKey) == 0 {
-		s.AdminKey = make([]byte, 32)
-		_, _ = rand.Read(s.AdminKey)
-	}
-	s.adminSubs = map[chan string]bool{}
-	s.adminDirty = map[int64]bool{}
-	s.adminKick = make(chan struct{})
-
 	mux.HandleFunc("GET /admin", s.adminPage)
 	mux.HandleFunc("GET /admin/", s.adminPage)
 	mux.HandleFunc("POST /api/admin/login", s.adminLogin)
@@ -202,10 +194,10 @@ func (s *Server) adminMAC(issued, nonce string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (s *Server) adminTokenFor(issued time.Time) string {
+func (s *Server) adminTokenFor(issued int64) string {
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw)
-	at, nonce := strconv.FormatInt(issued.UnixMilli(), 10), base64.RawURLEncoding.EncodeToString(raw)
+	at, nonce := strconv.FormatInt(issued, 10), base64.RawURLEncoding.EncodeToString(raw)
 	return at + "." + nonce + "." + s.adminMAC(at, nonce)
 }
 
@@ -238,16 +230,27 @@ func (s *Server) adminAuthed(r *http.Request) bool {
 	}
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
+	cutoff, ok := s.cutoffLocked(r.Context())
+	if !ok || issued <= cutoff {
+		return false
+	}
+	s.maxIssued = max(s.maxIssued, issued)
+	return true
+}
+
+// cutoffLocked is the last logout's time, which sessions must be issued after. It is read from the
+// audit log once, then kept in memory. The caller holds authMu.
+func (s *Server) cutoffLocked(ctx context.Context) (int64, bool) {
 	if !s.cutoffLoaded && s.Store != nil {
-		before, err := s.Store.AdminSessionsBefore(r.Context())
+		before, err := s.Store.AdminSessionsBefore(ctx)
 		if err != nil {
 			s.Log.Error("admin sessions cutoff", "err", err)
-			return false
+			return 0, false
 		}
 		s.sessionsBefore = max(s.sessionsBefore, before)
 	}
 	s.cutoffLoaded = true
-	return issued > s.sessionsBefore
+	return s.sessionsBefore, true
 }
 
 func secure(r *http.Request) bool {
@@ -298,22 +301,43 @@ func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logins.done(key)
-	http.SetCookie(w, sessionCookie(r, s.adminTokenFor(now), int(adminSession.Seconds())))
+	s.authMu.Lock()
+	cutoff, ok := s.cutoffLocked(r.Context())
+	issued, fresh := sessionStamp(now.UnixMilli(), cutoff)
+	if ok && fresh {
+		s.maxIssued = max(s.maxIssued, issued)
+	}
+	s.authMu.Unlock()
+	if !ok {
+		fail(w, http.StatusInternalServerError, "db", "could not read the last logout")
+		return
+	}
+	if !fresh {
+		at := time.UnixMilli(cutoff).UTC().Format(time.RFC3339)
+		fail(w, http.StatusServiceUnavailable, "clock_behind", "this server's clock is more than 12 hours behind the last logout ("+at+"); fix the clock, or that logout line in admin_audit, then log in")
+		return
+	}
+	http.SetCookie(w, sessionCookie(r, s.adminTokenFor(issued), int(adminSession.Seconds())))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "audited": s.audit(r, "login", nil, nil)})
+}
+
+// sessionStamp is when a login at now is stamped: after the last logout even when this clock is a
+// little behind the one that logged out, or the logout was this millisecond. A stamp a whole session
+// ahead is refused, so no session outlives its 12 hours by more than that.
+func sessionStamp(now, cutoff int64) (int64, bool) {
+	issued := max(now, cutoff+1)
+	return issued, issued-now < adminSession.Milliseconds()
 }
 
 // adminLogout ends every admin session, including other browsers, and closes their streams. The
 // sessions end in memory either way; when the audit line that keeps this across restarts cannot be
 // written, the answer is an error saying so.
 func (s *Server) adminLogout(w http.ResponseWriter, r *http.Request) {
-	before := time.Now().UnixMilli()
 	s.authMu.Lock()
-	s.sessionsBefore = max(s.sessionsBefore, before)
+	before := max(time.Now().UnixMilli(), s.sessionsBefore+1, s.maxIssued)
+	s.sessionsBefore = before
 	s.authMu.Unlock()
-	s.mu.Lock()
-	close(s.adminKick)
-	s.adminKick = make(chan struct{})
-	s.mu.Unlock()
+	s.dropAll(&s.adminSubs)
 	http.SetCookie(w, sessionCookie(r, "", -1))
 	if !s.audit(r, "logout", nil, map[string]int64{"sessions_before": before}) {
 		fail(w, http.StatusInternalServerError, "logout_not_saved", "logout not saved: sessions end now but may come back after a restart")
@@ -333,8 +357,7 @@ func (s *Server) audit(r *http.Request, action string, shopID *int64, detail any
 		s.Log.Error("admin audit", "action", action, "err", err)
 		return false
 	}
-	raw, _ := json.Marshal(map[string]any{"type": "admin_audit", "entry": entry})
-	s.adminBroadcast(string(raw))
+	s.adminBroadcast(event(eventAdminAudit, map[string]any{"entry": entry}))
 	return true
 }
 
@@ -410,16 +433,7 @@ func (s *Server) adminShopAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) adminBroadcast(msg string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for ch := range s.adminSubs {
-		select {
-		case ch <- msg:
-		default:
-		}
-	}
-}
+func (s *Server) adminBroadcast(msg string) { s.send(&s.adminSubs, msg) }
 
 // adminChanged queues a shop's admin row to be sent to open admin pages. Changes that arrive while a
 // send is running are coalesced, so a burst of messages costs one query per shop.
@@ -461,12 +475,11 @@ func (s *Server) flushAdmin() {
 				s.Log.Warn("admin row", "shop", id, "err", err)
 				continue
 			}
-			msg := map[string]any{"type": "admin_shop", "shop": row}
+			msg := event(eventAdminShop, map[string]any{"shop": row})
 			if row == nil {
-				msg = map[string]any{"type": "admin_shop_gone", "shop_id": id}
+				msg = event(eventAdminShopGone, map[string]any{"shop_id": id})
 			}
-			raw, _ := json.Marshal(msg)
-			s.adminBroadcast(string(raw))
+			s.adminBroadcast(msg)
 		}
 	}
 }
@@ -474,8 +487,5 @@ func (s *Server) flushAdmin() {
 // adminEvents ends when the session does: on logout, and at the first message or ping after it
 // expires.
 func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	kick := s.adminKick
-	s.mu.Unlock()
-	s.stream(w, r, s.adminSubs, nil, func() bool { return s.adminAuthed(r) }, kick)
+	s.stream(w, r, &s.adminSubs, nil, func() bool { return s.adminAuthed(r) })
 }

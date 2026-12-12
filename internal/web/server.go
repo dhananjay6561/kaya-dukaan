@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -44,22 +46,26 @@ type Server struct {
 	// TrustProxy lists the proxies (like a local ngrok or cloudflared) whose X-Forwarded-For names
 	// the client. Empty: the connection's own address is the client.
 	TrustProxy []netip.Prefix
+	// LoginRequired (WEB_LOGIN=required) lets the dashboard and the app see only the shop they signed
+	// in to. Off, any page may open any shop, as in a demo.
+	LoginRequired bool
 
 	watchEvery time.Duration
 	pingEvery  time.Duration
 
+	once       sync.Once
 	mu         sync.Mutex
-	subs       map[chan string]bool
-	adminSubs  map[chan string]bool
+	subs       hub
+	adminSubs  hub
 	adminDirty map[int64]bool
 	adminBusy  bool
-	adminKick  chan struct{}
 	logins     loginLimiter
 	starts     startLimiter
 
 	authMu         sync.Mutex
 	sessionsBefore int64
 	cutoffLoaded   bool
+	maxIssued      int64
 }
 
 // WhatsApp is the linked WhatsApp device as the server and the daily summary use it.
@@ -71,34 +77,46 @@ type WhatsApp interface {
 	SendVoice(ctx context.Context, phone string, out *wa.Outgoing) error
 }
 
+// init sets up the live-update state once. WhatsApp may call Notify before Routes, so the maps are
+// made under the lock and never replaced.
+func (s *Server) init() {
+	s.once.Do(func() {
+		if s.AdminPassword != "" && len(s.AdminKey) == 0 {
+			s.AdminKey = make([]byte, 32)
+			_, _ = rand.Read(s.AdminKey)
+		}
+		s.mu.Lock()
+		s.subs, s.adminSubs = hub{}, hub{}
+		s.adminDirty = map[int64]bool{}
+		s.mu.Unlock()
+	})
+}
+
 func (s *Server) Routes() http.Handler {
-	s.mu.Lock()
-	if s.subs == nil {
-		s.subs = map[chan string]bool{}
-	}
-	s.mu.Unlock()
+	s.init()
 	mux := http.NewServeMux()
 	sub, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(sub))
 	mux.HandleFunc("GET /api/config", s.config)
 	mux.HandleFunc("GET /api/shops", s.shops)
 	mux.HandleFunc("POST /api/shops", s.newShop)
-	mux.HandleFunc("GET /api/shops/{id}/state", s.state)
-	mux.HandleFunc("POST /api/shops/{id}/voice", s.voice)
-	mux.HandleFunc("POST /api/shops/{id}/say", s.say)
-	mux.HandleFunc("POST /api/shops/{id}/summary", s.summary)
-	mux.HandleFunc("POST /api/shops/{id}/reset", s.reset)
-	mux.HandleFunc("POST /api/shops/{id}/lang", s.setLang)
-	mux.HandleFunc("GET /api/shops/{id}/audio/{audioId}", s.audio)
-	mux.HandleFunc("GET /api/shops/{id}/members", s.members)
-	mux.HandleFunc("DELETE /api/shops/{id}/members/{memberId}", s.removeMember)
-	mux.HandleFunc("POST /api/tts", s.tts)
+	mux.HandleFunc("GET /api/shops/{id}/state", s.shopGate(s.state))
+	mux.HandleFunc("POST /api/shops/{id}/voice", s.shopGate(s.voice))
+	mux.HandleFunc("POST /api/shops/{id}/say", s.shopGate(s.say))
+	mux.HandleFunc("POST /api/shops/{id}/summary", s.ownerGate(s.summary))
+	mux.HandleFunc("POST /api/shops/{id}/reset", s.shopGate(s.reset))
+	mux.HandleFunc("POST /api/shops/{id}/lang", s.shopGate(s.setLang))
+	mux.HandleFunc("GET /api/shops/{id}/audio/{audioId}", s.shopGate(s.audio))
+	mux.HandleFunc("GET /api/shops/{id}/members", s.ownerGate(s.members))
+	mux.HandleFunc("DELETE /api/shops/{id}/members/{memberId}", s.ownerGate(s.removeMember))
+	mux.HandleFunc("POST /api/tts", s.loginGate(s.tts))
 	mux.HandleFunc("GET /api/events", s.events)
-	mux.HandleFunc("GET /api/whatsapp/qr.png", s.qr)
-	mux.HandleFunc("POST /api/whatsapp/repair", s.repair)
-	mux.HandleFunc("POST /api/whatsapp/pair-code", s.pairCode)
+	mux.HandleFunc("GET /api/whatsapp/qr.png", s.adminOnly(s.qr))
+	mux.HandleFunc("POST /api/whatsapp/repair", s.adminOnly(s.repair))
+	mux.HandleFunc("POST /api/whatsapp/pair-code", s.adminOnly(s.pairCode))
 	s.adminRoutes(mux)
 	s.signupRoutes(mux)
+	s.authRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	return logRequests(s.Log, mux)
 }
@@ -113,22 +131,86 @@ func logRequests(log *slog.Logger, h http.Handler) http.Handler {
 	})
 }
 
+// eventType is a live event's "type". static/app.js and admin/admin.js switch on these, and a test
+// checks they still do.
+type eventType string
+
+const (
+	eventHello         eventType = "hello"
+	eventShop          eventType = "shop"
+	eventWhatsApp      eventType = "whatsapp"
+	eventAdminShop     eventType = "admin_shop"
+	eventAdminShopGone eventType = "admin_shop_gone"
+	eventAdminAudit    eventType = "admin_audit"
+)
+
+var eventTypes = []eventType{eventHello, eventShop, eventWhatsApp, eventAdminShop, eventAdminShopGone, eventAdminAudit}
+
+func event(typ eventType, fields map[string]any) string {
+	m := map[string]any{"type": typ}
+	maps.Copy(m, fields)
+	raw, _ := json.Marshal(m)
+	return string(raw)
+}
+
 // Notify tells every open dashboard that a shop changed.
 func (s *Server) Notify(shopID int64) {
-	s.broadcast(fmt.Sprintf(`{"type":"shop","shop_id":%d}`, shopID))
+	s.broadcast(event(eventShop, map[string]any{"shop_id": shopID}))
 	s.adminChanged(shopID)
 }
 
-func (s *Server) broadcast(msg string) {
+// subBuffer is how far a page may fall behind. A page past it is dropped instead of missing events
+// silently: it reconnects, and the hello makes it load everything again.
+const subBuffer = 16
+
+// subscriber is one open event stream; done is closed when the server drops it.
+type subscriber struct {
+	msgs chan string
+	done chan struct{}
+}
+
+// hub is a set of open streams, guarded by Server.mu.
+type hub map[*subscriber]struct{}
+
+func (s *Server) join(h *hub) *subscriber {
+	sub := &subscriber{msgs: make(chan string, subBuffer), done: make(chan struct{})}
+	s.mu.Lock()
+	(*h)[sub] = struct{}{}
+	s.mu.Unlock()
+	return sub
+}
+
+func (s *Server) leave(h *hub, sub *subscriber) {
+	s.mu.Lock()
+	delete(*h, sub)
+	s.mu.Unlock()
+}
+
+// send queues msg on every stream in h and drops the ones that are full.
+func (s *Server) send(h *hub, msg string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for ch := range s.subs {
+	for sub := range *h {
 		select {
-		case ch <- msg:
+		case sub.msgs <- msg:
 		default:
+			delete(*h, sub)
+			close(sub.done)
 		}
 	}
 }
+
+// dropAll ends every stream in h.
+func (s *Server) dropAll(h *hub) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for sub := range *h {
+		delete(*h, sub)
+		close(sub.done)
+	}
+}
+
+func (s *Server) broadcast(msg string) { s.send(&s.subs, msg) }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -165,12 +247,20 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		cfg["tts"] = "elevenlabs"
 	}
 	if s.WA != nil {
-		cfg["whatsapp"] = map[string]any{"enabled": true, "wanted": true, "status": s.WA.Status()}
+		cfg["whatsapp"] = map[string]any{"enabled": true, "wanted": true, "status": s.waStatus()}
+	}
+	cfg["login"] = "open"
+	if s.LoginRequired {
+		cfg["login"] = "required"
 	}
 	writeJSON(w, http.StatusOK, cfg)
 }
 
 func (s *Server) shops(w http.ResponseWriter, r *http.Request) {
+	if s.LoginRequired {
+		s.signedIn(s.myShops)(w, r)
+		return
+	}
 	list, err := s.Store.Shops(r.Context())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
@@ -179,7 +269,25 @@ func (s *Server) shops(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+// myShops is the shop list a signed-in page gets: its own shop.
+func (s *Server) myShops(w http.ResponseWriter, r *http.Request) {
+	shop, err := s.Store.Shop(r.Context(), sessionFrom(r.Context()).ShopID)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
+	list := []*store.Shop{}
+	if shop != nil {
+		list = append(list, shop)
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
 func (s *Server) newShop(w http.ResponseWriter, r *http.Request) {
+	if s.LoginRequired {
+		fail(w, http.StatusForbidden, "sign_up", "new shops sign up with their WhatsApp number")
+		return
+	}
 	shop, err := s.Store.CreateShop(r.Context(), "web-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
@@ -321,7 +429,12 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, "stt_failed", "Speech-to-text failed: "+err.Error())
 		return
 	}
-	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: t.Text, Lang: t.Lang, STTConfidence: t.Confidence, AudioID: &audioID, Source: "web"})
+	who, err := s.writer(ctx, id)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
+	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: t.Text, Lang: t.Lang, STTConfidence: t.Confidence, AudioID: &audioID, Source: "web", Member: who})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "agent", err.Error())
 		return
@@ -352,6 +465,16 @@ func (s *Server) offLine(ctx context.Context, w http.ResponseWriter, id int64, i
 	return suspended
 }
 
+// writer is who a signed-in page writes as, so a helper's entries say so; nil without a session,
+// and the dashboard then acts as the owner as before.
+func (s *Server) writer(ctx context.Context, shopID int64) (*store.Member, error) {
+	x := sessionFrom(ctx)
+	if x == nil {
+		return nil, nil
+	}
+	return s.Store.Member(ctx, shopID, x.MemberID)
+}
+
 func sttLang(uiLang string) string {
 	if i := strings.Index(uiLang, "-"); i > 0 {
 		uiLang = uiLang[:i]
@@ -361,6 +484,11 @@ func sttLang(uiLang string) string {
 	}
 	return uiLang
 }
+
+// sayOrigins are what a message to say may be saved as coming from: the dashboard's "web", "typed"
+// and "tap", and "whatsapp", which the browser tests use to stand in for a phone. Anything else is
+// saved as "web".
+var sayOrigins = map[string]bool{"web": true, "typed": true, "tap": true, "whatsapp": true}
 
 // say takes text from the browser's own speech recognition (no key needed), plus the recording.
 func (s *Server) say(w http.ResponseWriter, r *http.Request) {
@@ -402,7 +530,7 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 			conf = body.Confidence
 		}
 	}
-	if source == "" {
+	if !sayOrigins[source] {
 		source = "web"
 	}
 	if i := strings.Index(lang, "-"); i > 0 {
@@ -411,7 +539,12 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	if lang == "hi" && nlu.DetectLang(text) == "en" {
 		lang = ""
 	}
-	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: text, Lang: lang, STTConfidence: conf, AudioID: audioID, Source: source})
+	who, err := s.writer(ctx, id)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
+	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: text, Lang: lang, STTConfidence: conf, AudioID: audioID, Source: source, Member: who})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "agent", err.Error())
 		return
@@ -507,38 +640,76 @@ func (s *Server) tts(w http.ResponseWriter, r *http.Request) {
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	var first []string
 	if s.WA != nil {
-		raw, _ := json.Marshal(map[string]any{"type": "whatsapp", "status": s.WA.Status()})
-		first = append(first, string(raw))
+		first = append(first, event(eventWhatsApp, map[string]any{"status": s.waStatus()}))
 	}
-	s.stream(w, r, s.subs, first, nil, nil)
+	if !s.LoginRequired {
+		s.stream(w, r, &s.subs, first, nil)
+		return
+	}
+	s.signedIn(func(w http.ResponseWriter, r *http.Request) {
+		shopID := sessionFrom(r.Context()).ShopID
+		// A signed-in page hears about its own shop, and whether Kaya's WhatsApp is up, never its QR code.
+		keep := func(msg string) bool {
+			var e struct {
+				Type   eventType `json:"type"`
+				ShopID int64     `json:"shop_id"`
+			}
+			if json.Unmarshal([]byte(msg), &e) != nil {
+				return false
+			}
+			return e.Type == eventWhatsApp || (e.Type == eventShop && e.ShopID == shopID)
+		}
+		alive := func() bool {
+			still, err := s.Store.SessionByToken(r.Context(), sessionHash(mustToken(r)), time.Now(), sessionTouch, sessionKeep)
+			return err != nil || still != nil
+		}
+		s.streamKept(w, r, &s.subs, first, alive, keep)
+	})(w, r)
 }
 
-// stream sends server-sent events from one set of subscribers: first, then a hello, then every
-// broadcast until the page goes away, kick is closed, or alive (checked on every message and ping)
-// says the page may no longer listen.
-func (s *Server) stream(w http.ResponseWriter, r *http.Request, subs map[chan string]bool, first []string, alive func() bool, kick <-chan struct{}) {
+func mustToken(r *http.Request) string {
+	t, _ := sessionToken(r)
+	return t
+}
+
+// waStatus is Kaya's WhatsApp status as shops may see it: with WEB_LOGIN=required, without the
+// pairing QR code, which would let anyone link Kaya's number to their own phone.
+func (s *Server) waStatus() wa.Status {
+	st := s.WA.Status()
+	if s.LoginRequired {
+		st.QR = ""
+	}
+	return st
+}
+
+// stream sends server-sent events from one hub: first, then a hello, then every message until the
+// page goes away, the server drops it, or alive (checked once joined, then on every message and
+// ping) says the page may no longer listen.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, h *hub, first []string, alive func() bool) {
+	s.streamKept(w, r, h, first, alive, nil)
+}
+
+// streamKept is stream that sends only the messages keep allows, or all of them when keep is nil.
+func (s *Server) streamKept(w http.ResponseWriter, r *http.Request, h *hub, first []string, alive func() bool, keep func(string) bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	sub := s.join(h)
+	defer s.leave(h, sub)
+	if alive != nil && !alive() {
+		fail(w, http.StatusUnauthorized, "login", "log in first")
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	ch := make(chan string, 16)
-	s.mu.Lock()
-	subs[ch] = true
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(subs, ch)
-		s.mu.Unlock()
-	}()
 	fmt.Fprint(w, "retry: 2000\n\n")
 	for _, m := range first {
 		fmt.Fprintf(w, "data: %s\n\n", m)
 	}
-	fmt.Fprint(w, "data: {\"type\":\"hello\"}\n\n")
+	fmt.Fprintf(w, "data: %s\n\n", event(eventHello, nil))
 	flusher.Flush()
 	every := s.pingEvery
 	if every <= 0 {
@@ -550,9 +721,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, subs map[chan st
 		select {
 		case <-r.Context().Done():
 			return
-		case <-kick:
+		case <-sub.done:
 			return
-		case msg := <-ch:
+		case msg := <-sub.msgs:
+			if keep != nil && !keep(msg) {
+				continue
+			}
 			if alive != nil && !alive() {
 				return
 			}
@@ -585,11 +759,10 @@ func (s *Server) WatchWhatsApp(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			st := s.WA.Status()
+			st := s.waStatus()
 			if key := st.State + "|" + st.QR; key != last {
 				last = key
-				raw, _ := json.Marshal(map[string]any{"type": "whatsapp", "status": st})
-				s.broadcast(string(raw))
+				s.broadcast(event(eventWhatsApp, map[string]any{"status": st}))
 			}
 		}
 	}

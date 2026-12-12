@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type seedCustomer struct {
@@ -88,10 +90,20 @@ var seedProducts = []seedProduct{
 
 // SeedDemo creates the demo shop with ten customers, three distributors and a few weeks of khata,
 // unless it already exists. Times are relative to now so the dashboard always looks current.
+// When another start or reset seeds it at the same moment, the one demo shop index keeps theirs.
 func (s *Store) SeedDemo(ctx context.Context) error {
 	if shop, err := s.DemoShop(ctx); err != nil || shop != nil {
 		return err
 	}
+	err := s.seedDemo(ctx)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "shops_one_demo" {
+		return nil
+	}
+	return err
+}
+
+func (s *Store) seedDemo(ctx context.Context) error {
 	return s.inSystem(ctx, func(tx pgx.Tx) error {
 		var shopID int64
 		if err := tx.QueryRow(ctx, `
