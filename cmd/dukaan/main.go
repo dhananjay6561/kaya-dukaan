@@ -25,6 +25,8 @@ import (
 	"github.com/dhananjay6561/kaya-dukaan/internal/web"
 )
 
+// env reads a setting. A value still reading your_… is a placeholder from .env.example and counts
+// as unset, so a copied example file runs without keys.
 func env(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" && !strings.HasPrefix(v, "your_") {
 		return v
