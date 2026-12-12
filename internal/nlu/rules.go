@@ -704,6 +704,9 @@ func titleCase(s string) string {
 var contactCommand = set("stop unsubscribe start mat band chalu bhejo bhejiye bhejna karo kar do kijiye kariye kardo " +
 	"reminder reminders message messages maisej mesej msg sms please plz pls bhai bhaiya ji ab abhi mujhe mujhko ye yeh sab koi")
 
+// wrongNumber is every word a bare "wrong number" reply may be made of.
+var wrongNumber = set("wrong rong galat number numbr no ye yeh mera meri mujhe hai nahi sorry bhai ji please aap kaun koi")
+
 // ContactWants reads a message from a customer that is only "STOP", "band karo" or "mat bhejo" as
 // stopping reminders, and only "START" or "chalu karo" as restarting them. A message that says
 // anything else ("doodh band kar do", "bus stop pe hun") or negates the command ("start mat
@@ -714,9 +717,16 @@ func (Rules) ContactWants(_ context.Context, text string) (string, error) {
 		return "", nil
 	}
 	canon := make([]string, len(toks))
+	wrong := true
 	for i, t := range toks {
 		canon[i] = Canon(t)
-		if !contactCommand[canon[i]] {
+		wrong = wrong && wrongNumber[canon[i]]
+	}
+	if wrong && anyOf(canon, "wrong number", "rong number", "galat number", "wrong no") {
+		return WantWrong, nil
+	}
+	for _, c := range canon {
+		if !contactCommand[c] {
 			return "", nil
 		}
 	}

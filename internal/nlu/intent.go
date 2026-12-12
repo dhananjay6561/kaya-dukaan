@@ -84,10 +84,12 @@ type Parser interface {
 const (
 	WantStop  = "stop"
 	WantStart = "start"
+	WantWrong = "wrong_number"
 )
 
-// ContactReader reads a reply from a shop's customer for the one thing Kaya acts on herself:
-// stopping or restarting reminders. It returns WantStop, WantStart or "".
+// ContactReader reads a reply from a shop's customer for what Kaya acts on herself: stopping or
+// restarting reminders, or being told the number is wrong. It returns WantStop, WantStart,
+// WantWrong or "".
 type ContactReader interface {
 	ContactWants(ctx context.Context, text string) (string, error)
 }
