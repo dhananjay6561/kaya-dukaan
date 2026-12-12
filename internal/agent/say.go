@@ -133,6 +133,7 @@ var (
 	lHelperRemoved  = line{"%s ko hata diya. Ye number ab is dukaan mein kuch nahi likh payega.", "%s को हटा दिया। ये नंबर अब इस दुकान में कुछ नहीं लिख पाएगा।", "Removed %s. That number can no longer write in this shop."}
 	lConfirmHelper  = line{"%s ko hata dun?", "%s को हटा दूँ?", "Remove %s?"}
 	lWhichHelper    = line{"Kise hataun? %s", "किसे हटाऊँ? %s", "Which helper should I remove? %s"}
+	lJoinAskHeld    = line{"Setup ke dauraan boli %d entry abhi likhi nahi gayi. Helper banne par wo hat jayengi. Phir bhi judna hai to code ek baar aur bhejiye.", "सेटअप के दौरान बोली %d एंट्री अभी लिखी नहीं गई। हेल्पर बनने पर वो हट जाएँगी। फिर भी जुड़ना है तो कोड एक बार और भेजिए।", "The %d entries you said during setup are not written yet. Joining as a helper drops them. To join anyway, send the code once more."}
 	lJoinDropped    = line{"Judne se pehle boli %d entry nahi likhi gayi, unhe phir se boliye.", "जुड़ने से पहले बोली %d एंट्री नहीं लिखी गई, उन्हें फिर से बोलिए।", "The %d entries you said before joining were not written. Please say them again."}
 	lNoSuchHelper   = line{"%s wala koi helper nahi mila. Aapke helper: %s.", "%s वाला कोई हेल्पर नहीं मिला। आपके हेल्पर: %s।", "No helper matches %s. Your helpers: %s."}
 )

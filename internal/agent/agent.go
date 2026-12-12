@@ -48,6 +48,7 @@ type Agent struct {
 
 	contactHits map[string][]time.Time
 	slowAt      map[int64]time.Time
+	joinAsks    map[string]time.Time
 
 	lmu    sync.Mutex
 	locks  map[int64]*sync.Mutex

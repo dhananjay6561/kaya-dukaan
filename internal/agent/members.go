@@ -318,6 +318,12 @@ func (a *Agent) Join(ctx context.Context, phone, text string, fromShop int64) (r
 		}
 	}
 	shop, m, err := a.Store.Join(ctx, phone, code)
+	if errors.Is(err, store.ErrHeldEntries) {
+		if !a.askedToDrop(phone, time.Now()) {
+			return say(lJoinAskHeld.f(max(held, 1)), lang).with("join", nil), true, nil
+		}
+		shop, m, err = a.Store.JoinDroppingHeld(ctx, phone, code)
+	}
 	switch {
 	case errors.Is(err, store.ErrBadCode):
 		a.codeTried(phone, fromShop, time.Now())
@@ -353,6 +359,31 @@ func (a *Agent) Join(ctx context.Context, phone, text string, fromShop int64) (r
 	a.finish(ctx, r)
 	return r, true, nil
 }
+
+// askedToDrop reports whether phone was told in the last joinAskFor that joining drops the entries
+// it said during setup, so sending the code again means yes. Otherwise it notes that it asks now.
+func (a *Agent) askedToDrop(phone string, now time.Time) bool {
+	a.rmu.Lock()
+	defer a.rmu.Unlock()
+	if a.joinAsks == nil {
+		a.joinAsks = map[string]time.Time{}
+	}
+	if at, ok := a.joinAsks[phone]; ok && now.Sub(at) < joinAskFor {
+		delete(a.joinAsks, phone)
+		return true
+	}
+	for p, at := range a.joinAsks {
+		if now.Sub(at) >= joinAskFor {
+			delete(a.joinAsks, p)
+		}
+	}
+	if len(a.joinAsks) < triedNumbers {
+		a.joinAsks[phone] = now
+	}
+	return false
+}
+
+const joinAskFor = 10 * time.Minute
 
 // startedBeforeJoining is the shop a number was still setting up, which joining deletes, and the
 // entries said during that setup, so the helper can be told to say them again and the dashboards
