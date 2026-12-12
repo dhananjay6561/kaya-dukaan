@@ -463,3 +463,36 @@ func TestOpenModeShowsNoFullPhoneNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminJSONCarriesThePageHeadersHeadIsAReadAndMissingShopsAreAudited(t *testing.T) {
+	r := newAdminRig(t, testPassword, true)
+	headers := func(what string, got adminReply) {
+		t.Helper()
+		if got.header.Get("X-Frame-Options") != "DENY" || got.header.Get("X-Content-Type-Options") != "nosniff" ||
+			!strings.Contains(got.header.Get("Content-Security-Policy"), "frame-ancestors 'none'") || got.header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: headers %v, want the admin page's", what, got.header)
+		}
+	}
+	headers("signed out", r.do("GET", "/api/admin/shops", "", nil))
+	if got := r.do("HEAD", "/api/admin/session", "", nil); got.status != http.StatusUnauthorized {
+		t.Errorf("HEAD signed out: %d, want 401", got.status)
+	}
+	headers("login", r.do("POST", "/api/admin/login", `{"password":"`+testPassword+`"}`, nil))
+	r.login()
+	headers("signed in", r.do("GET", "/api/admin/session", "", nil))
+	if got := r.do("HEAD", "/api/admin/session", "", nil); got.status != http.StatusOK {
+		t.Errorf("HEAD signed in: %d, want 200", got.status)
+	}
+	if got := r.do("POST", "/api/admin/shops/999999/paid", "", nil); got.status != http.StatusNotFound {
+		t.Fatalf("paid for a missing shop: %d %s", got.status, got.raw)
+	}
+	var found bool
+	for _, e := range r.audit() {
+		if e.Action == "mark_paid" && e.ShopID != nil && *e.ShopID == 999999 && strings.Contains(string(e.Detail), "refused: not found") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("an action on a missing shop left no audit line: %+v", r.audit())
+	}
+}
