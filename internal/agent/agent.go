@@ -1139,21 +1139,26 @@ func (t *turn) summary(ctx context.Context) (*Reply, error) {
 		return nil, err
 	}
 	l := lSummary.f(rupees(s.CreditGiven), rupees(s.PaymentsReceived), rupees(s.Outstanding), s.CustomersOwing)
+	shown := l
 	var opts []string
 	if len(s.Overdue) > 0 {
-		var names []string
+		var names, withDigits []string
 		var ids []int64
 		for _, c := range s.Overdue {
 			names = append(names, fmt.Sprintf("%s (%s)", c.Name, rupees(c.Balance)))
+			withDigits = append(withDigits, fmt.Sprintf("%s (%s%s)", c.Name, rupees(c.Balance), lastFour(c.Phone)))
 			ids = append(ids, c.ID)
 		}
+		shown = l.join(lOverdue.f(len(s.Overdue), strings.Join(withDigits, ", ")))
 		l = l.join(lOverdue.f(len(s.Overdue), strings.Join(names, ", ")))
 		if err := t.setPending(ctx, "send_reminders", pendingEntry{Customers: ids, Said: t.text}); err != nil {
 			return nil, err
 		}
 		opts = []string{"Haan, yaad dilao", "Nahi"}
 	}
-	return t.say(l).with("summary", s, opts...), nil
+	r := t.say(l)
+	r.Text, _ = shown.in(t.lang)
+	return r.with("summary", s, opts...), nil
 }
 
 func (t *turn) dues(ctx context.Context) (*Reply, error) {
@@ -1207,7 +1212,9 @@ func (t *turn) askRemind(ctx context.Context, cust *store.Customer, call string)
 	if err := t.setPending(ctx, "send_reminders", pendingEntry{Customers: []int64{cust.ID}, Said: t.text}); err != nil {
 		return nil, err
 	}
-	return t.say(lRemindAsk.f(call, rupees(cust.Balance))).with("confirm", nil, "Haan", "Nahi"), nil
+	r := t.say(lRemindAsk.f(call, rupees(cust.Balance)))
+	r.Text += endsIn(cust.Phone)
+	return r.with("confirm", nil, "Haan", "Nahi"), nil
 }
 
 func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {

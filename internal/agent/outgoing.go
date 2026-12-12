@@ -57,6 +57,29 @@ func (a *Agent) repliesReach(ctx context.Context, phone string) bool {
 	return !member
 }
 
+// lastFour is ", …0002" for a saved number, so the owner sees where a reminder goes before saying
+// haan; "" with no number. It is shown, never spoken.
+func lastFour(phone string) string {
+	d := []rune(strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, phone))
+	if len(d) < 4 {
+		return ""
+	}
+	return ", …" + string(d[len(d)-4:])
+}
+
+// endsIn is " (…0002)" for a saved number, "" with none.
+func endsIn(phone string) string {
+	if l := lastFour(phone); l != "" {
+		return " (" + strings.TrimPrefix(l, ", ") + ")"
+	}
+	return ""
+}
+
 // showPhone writes 919811110001 as +91 98111 10001.
 func showPhone(phone string) string {
 	var d []byte
