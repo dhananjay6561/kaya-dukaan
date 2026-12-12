@@ -55,6 +55,10 @@ type Server struct {
 
 	watchEvery time.Duration
 	pingEvery  time.Duration
+	// maxStreams and maxClientStreams cap open live streams in all and from one client; zero
+	// means the defaults.
+	maxStreams       int
+	maxClientStreams int
 
 	once       sync.Once
 	mu         sync.Mutex
