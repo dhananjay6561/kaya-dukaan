@@ -122,6 +122,41 @@ test("without a shared stream, a hidden tab lets go of its stream and catches up
   await ctx.close();
 });
 
+/* ---------- a flaky network ---------- */
+
+test("a khata load that fails while the live stream stays up is tried again", async () => {
+  const id = await freshDemo();
+  let failed = 0;
+  let armed = false;
+  const page = await openPage({
+    routes: (r, url) => {
+      if (!armed || !url.pathname.endsWith("/state") || failed > 0) return false;
+      failed++;
+      r.respond({ status: 502, contentType: "text/html", body: "Bad Gateway" });
+      return true;
+    },
+  });
+  armed = true;
+  await say(id, "Pintu ne 120 udhaar liya");
+  const shown = await chatHas(page, "Pintu Singh के खाते में ₹120 लिख दिए").then(() => true, () => false);
+  await close(page);
+  assert.ok(failed === 1 && shown, `one load failed (${failed}); the page still shows the old khata`);
+});
+
+test("going offline for a few seconds while the stream stays open catches up once back", async () => {
+  const id = await freshDemo();
+  const page = await openPage();
+  await page.setOfflineMode(true);
+  await sleep(1000);
+  await say(id, "Pintu ne 120 udhaar liya");
+  await sleep(3000);
+  await page.setOfflineMode(false);
+  await chatHas(page, "Pintu Singh के खाते में ₹120 लिख दिए");
+  await say(id, "Meena aunty ne 200 diye");
+  await chatHas(page, "Meena aunty के ₹200 जमा कर लिए");
+  await close(page);
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
