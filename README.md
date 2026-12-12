@@ -776,6 +776,8 @@ For the admin page tests, start the app with `ADMIN_PASSWORD` and pass the same 
 
 They check live updates from another source, two tabs staying in step, refresh keeping the shop, language and chat, catching up after a dropped connection, a real server restart, a reset from another tab, a stale saved shop, the WhatsApp tab matching the server, and on the admin page: the password, a new shop appearing live, marking it paid and suspending it with the result and audit line shown, the demo shop's disabled actions, and a 360px phone.
 
+`state.test.mjs` checks the page's own state when things arrive out of order: an older khata load answering last never replacing the shop on screen, a failed catch-up not stopping the next one, the live stream coming back after an HTTP error, a phone link code going away when its QR session ends, the mic label and typed text surviving a busy moment, a reply staying with the shop it was sent from, a second mic press never changing a note still being sent, letting go off the mic still sending, only the newest reply being spoken with its audio freed, and on the admin page a live shop surviving a late reload and a lost session leaving no "Saving…" line.
+
 CI runs all of this on every pull request and push to `main`: lint, the Go tests against Postgres 16, govulncheck, `docker compose up` with no `.env`, and the browser tests.
 
 To run without Docker, start Postgres 16 or newer and run `go run ./cmd/dukaan` with Go 1.26 or newer. `DATABASE_URL` defaults to `postgres://dukaan:dukaan@localhost:5432/dukaan?sslmode=disable`, and the schema and demo shop are created on first start. Voice-note replies on WhatsApp also need `ffmpeg` (the Docker image includes it).
