@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -185,18 +186,41 @@ func main() {
 	}()
 
 	addr := ":" + env("PORT", "3000")
-	hs := &http.Server{Addr: addr, Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = hs.Shutdown(shut)
-	}()
-	log.Info("kaya dukaan is up", "url", "http://localhost"+addr)
-	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
 		log.Error("http", "err", err)
 		os.Exit(1)
 	}
+	log.Info("kaya dukaan is up", "url", "http://localhost"+addr)
+	err = serve(ctx, &http.Server{Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}, ln, shutdownGrace)
+	if errors.Is(err, context.DeadlineExceeded) {
+		log.Warn("requests still open at shutdown were cut", "after", shutdownGrace)
+	} else if err != nil {
+		log.Error("http", "err", err)
+		os.Exit(1)
+	}
+}
+
+const shutdownGrace = 5 * time.Second
+
+// serve answers on ln until ctx ends. Then it waits up to grace for the requests already running,
+// cuts the rest, and only then returns; Serve itself returns the moment shutdown starts.
+func serve(ctx context.Context, hs *http.Server, ln net.Listener, grace time.Duration) error {
+	stopped := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		err := hs.Shutdown(shut)
+		if err != nil {
+			err = errors.Join(err, hs.Close())
+		}
+		stopped <- err
+	}()
+	if err := hs.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return <-stopped
 }
 
 func applyDemoPhones(ctx context.Context, st *store.Store, demoID int64, log *slog.Logger) {
