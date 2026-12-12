@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/skip2/go-qrcode"
 
@@ -770,6 +771,9 @@ func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// maxSpoken is the longest text read out, well past any reply; each one is a paid voice call.
+const maxSpoken = 2000
+
 func (s *Server) tts(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
@@ -781,6 +785,9 @@ func (s *Server) tts(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if err != nil || strings.TrimSpace(body.Text) == "" {
 		fail(w, http.StatusBadRequest, "bad_json", "text required")
+		return
+	} else if utf8.RuneCountInString(body.Text) > maxSpoken {
+		fail(w, http.StatusRequestEntityTooLarge, "too_large", "text is too long to speak")
 		return
 	}
 	audio, err := s.TTS.Speak(r.Context(), body.Text)
