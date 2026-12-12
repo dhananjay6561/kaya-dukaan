@@ -727,7 +727,7 @@ All optional. See [.env.example](.env.example).
 | `DEMO_CUSTOMER_PHONE` | not set | Real number that receives payment reminders |
 | `SUMMARY_TIME` | `21:00` | Daily spoken summary, IST (`9:00` works too). The first-entry message tells the owner this time |
 | `TRIAL_PERIOD` | `30d` | Free time for a new shop (`30d`, or a Go duration like `10m`) |
-| `GRACE_PERIOD` | `7d` | How long a due shop keeps working before it is suspended |
+| `GRACE_PERIOD` | `7d` | How long a due shop keeps working before it is suspended. A period that does not read is logged as a warning and the default is used |
 | `ADMIN_PASSWORD` | not set | Turns on the [super admin page](#️-super-admin) at `/admin` |
 | `ADMIN_SESSION_KEY` | random per start | Signs the admin login cookie, so a login survives a restart. Use 32 bytes or more |
 | `TRUST_PROXY` | not set | Behind ngrok, cloudflared or another proxy: the exact address it connects from (`127.0.0.1`, `loopback`, or addresses and CIDRs), so admin logins are limited per real client. The app must then be reachable from that address only through the proxy; see [Super admin](#️-super-admin) |

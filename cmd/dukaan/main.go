@@ -64,6 +64,20 @@ func switchSetting(key, off, on string) (bool, error) {
 	}
 }
 
+// period reads a billing period; a value that does not read is logged, so a typo is not silently
+// replaced by the default.
+func period(log *slog.Logger, key string, def time.Duration) time.Duration {
+	v := env(key, "")
+	if v == "" {
+		return def
+	}
+	if d := billing.ParsePeriod(v, 0); d > 0 {
+		return d
+	}
+	log.Warn(key+" is not a period like 30d or 10m, using the default", "value", v, "default", def)
+	return def
+}
+
 func digits(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -96,8 +110,8 @@ func main() {
 	}
 	st := store.New(pool)
 	st.Periods = billing.Periods{
-		Trial: billing.ParsePeriod(env("TRIAL_PERIOD", ""), billing.DefaultTrial),
-		Grace: billing.ParsePeriod(env("GRACE_PERIOD", ""), billing.DefaultGrace),
+		Trial: period(log, "TRIAL_PERIOD", billing.DefaultTrial),
+		Grace: period(log, "GRACE_PERIOD", billing.DefaultGrace),
 	}
 	if n, err := st.StartTrials(ctx); err != nil {
 		log.Error("start trials", "err", err)
