@@ -108,9 +108,18 @@ func New(ctx context.Context, dbURL string, log *slog.Logger, handler Handler) (
 		if err != nil {
 			return nil, err
 		}
-		return realSession{whatsmeow.NewClient(device, waLog.Noop)}, nil
+		return newRealSession(device), nil
 	}
 	return newClient(log, handler, newSession), nil
+}
+
+// newRealSession keeps retrying a first connection that failed for network reasons, so a linked
+// device that starts while the network is down connects when it comes back instead of staying in
+// connecting.
+func newRealSession(device *store.Device) realSession {
+	cli := whatsmeow.NewClient(device, waLog.Noop)
+	cli.InitialAutoReconnect = true
+	return realSession{cli}
 }
 
 func newClient(log *slog.Logger, handler Handler, newSession func(ctx context.Context) (session, error)) *Client {
