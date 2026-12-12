@@ -47,6 +47,7 @@ type Agent struct {
 	su        signups
 
 	contactHits map[string][]time.Time
+	slowAt      map[int64]time.Time
 
 	lmu    sync.Mutex
 	locks  map[int64]*sync.Mutex
@@ -74,6 +75,8 @@ type Input struct {
 	Source        string
 	// Member is who is talking. nil on the dashboard, which acts as the owner.
 	Member *store.Member
+	// Admitted is set when the caller already counted the message with Admit.
+	Admitted bool
 }
 
 type Card struct {
@@ -189,8 +192,19 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 		return nil, err
 	}
 	who := memberID(in.Member)
+	var slow *Reply
+	if !in.Admitted {
+		ok, r := a.Admit(shop, in)
+		if !ok && r == nil {
+			return a.slowDown(shop, in), nil
+		}
+		slow = r
+	}
 	if strings.TrimSpace(in.Text) != "" || in.AudioID != nil {
-		text := strings.TrimSpace(in.Text)
+		text, fits := nlu.CleanInput(in.Text)
+		if !fits {
+			text += " …"
+		}
 		if text == "" {
 			text = "…"
 		}
@@ -198,7 +212,10 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 			return nil, err
 		}
 	}
-	r, err := a.respond(ctx, shop, in)
+	r := slow
+	if r == nil {
+		r, err = a.respond(ctx, shop, in)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		r, err = say(lNotSure, replyLang(shop.Lang, in.Text)).with("unsure", nil), nil
 	}
@@ -260,6 +277,39 @@ func (a *Agent) allow(shopID int64, now time.Time) bool {
 	}
 	a.hits[shopID] = append(kept, now)
 	return true
+}
+
+// Admit counts one message against the shop's rate limit, before anything is kept or heard. Past
+// the limit only the first message of a window gets the slow-down line; slow is nil for the rest,
+// which get no answer at all, so a flood never gets a flood of replies from Kaya's number.
+func (a *Agent) Admit(shop *store.Shop, in Input) (ok bool, slow *Reply) {
+	now := time.Now()
+	if a.allow(shop.ID, now) {
+		return true, nil
+	}
+	window := a.RateWindow
+	if window <= 0 {
+		window = time.Minute
+	}
+	a.rmu.Lock()
+	defer a.rmu.Unlock()
+	if a.slowAt == nil {
+		a.slowAt = map[int64]time.Time{}
+	}
+	if last, ok := a.slowAt[shop.ID]; ok && now.Sub(last) < window {
+		return false, nil
+	}
+	a.slowAt[shop.ID] = now
+	return false, a.slowDown(shop, in)
+}
+
+// slowDown is only ever Hindi or English, so a flood never costs a translation.
+func (a *Agent) slowDown(shop *store.Shop, in Input) *Reply {
+	lang := replyLang(inputLang(in.Lang, shop.Lang), in.Text)
+	if lang != "en" {
+		lang = "hi"
+	}
+	return say(lSlowDown, lang).with("limited", nil)
 }
 
 func (a *Agent) changed(shopID int64) {
@@ -398,9 +448,6 @@ func stalePending(p *store.Pending, shop *store.Shop) bool {
 func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply, error) {
 	text := strings.TrimSpace(in.Text)
 	lang := inputLang(in.Lang, shop.Lang)
-	if !a.allow(shop.ID, time.Now()) {
-		return say(lSlowDown, replyLang(lang, text)).with("limited", nil), nil
-	}
 	// A suspended shop gets one fixed line and nothing else; unlike the owner's pause, no word lifts it.
 	if shop.Billing.Status == billing.Suspended {
 		return suspendedLine(replyLang(lang, text)), nil
