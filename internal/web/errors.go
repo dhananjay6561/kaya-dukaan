@@ -22,8 +22,8 @@ func (s *Server) broke(w http.ResponseWriter, code string, err error) {
 	fail(w, http.StatusInternalServerError, code, "Something went wrong on Kaya's side. Try again.")
 }
 
-// dbDown reports whether err means the database could not be reached or is shutting down, rather
-// than that one query went wrong.
+// dbDown reports whether err means the database could not be reached, is shutting down or is too
+// busy (a lock or statement timeout), rather than that one query went wrong.
 func dbDown(err error) bool {
 	var connect *pgconn.ConnectError
 	var netErr net.Error
@@ -32,7 +32,8 @@ func dbDown(err error) bool {
 	case errors.As(err, &connect), errors.As(err, &netErr), pgconn.Timeout(err), errors.Is(err, context.DeadlineExceeded):
 		return true
 	case errors.As(err, &pg):
-		return strings.HasPrefix(pg.Code, "08") || strings.HasPrefix(pg.Code, "53") || strings.HasPrefix(pg.Code, "57P")
+		return strings.HasPrefix(pg.Code, "08") || strings.HasPrefix(pg.Code, "53") || strings.HasPrefix(pg.Code, "57P") ||
+			pg.Code == "55P03" || pg.Code == "57014"
 	}
 	return false
 }

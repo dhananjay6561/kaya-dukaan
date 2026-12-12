@@ -591,7 +591,7 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 	t, err := s.Transcribe(ctx, id, data, name, sttLang(lang))
 	if err != nil {
 		s.Log.Warn("transcribe failed", "err", err)
-		fail(w, http.StatusBadGateway, "stt_failed", "Speech-to-text failed: "+err.Error())
+		fail(w, http.StatusBadGateway, "stt_failed", "Speech-to-text failed. Try again, or type it.")
 		return
 	}
 	who, err := s.writer(ctx, id)
