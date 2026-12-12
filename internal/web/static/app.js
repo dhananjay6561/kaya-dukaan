@@ -432,6 +432,14 @@ function messageHTML(m, isNew) {
       <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="Play what was said">${ICON.play}</button>` : ""}<span>${clock(m.created_at)}</span></div>
     </div>`;
   }
+  if (m.role === "contact") {
+    const c = meta.contact || {};
+    const note = meta.reminders ? ` · reminders ${meta.reminders}` : "";
+    return `<div class="msg kaya contact ${isNew ? "" : "still"}">
+      <div class="bubble">${esc(m.text)}</div>
+      <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="Play what was said">${ICON.play}</button>` : ""}<span>${esc(c.name || "")} (${esc(c.kind || "")})${esc(note)} · ${clock(m.created_at)}</span></div>
+    </div>`;
+  }
   const card = meta.card ? cardHTML(meta.card) : "";
   const opts = isLatest(m) && meta.options && meta.options.length ? `<div class="opts">${meta.options.map((o) => `<button class="opt" data-say="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : "";
   return `<div class="msg kaya ${isNew ? "" : "still"}">
