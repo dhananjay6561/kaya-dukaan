@@ -14,6 +14,21 @@ import (
 	"github.com/dhananjay6561/kaya-dukaan/internal/web"
 )
 
+func TestAContactStillReachesItsShopWhenSignUpIsClosed(t *testing.T) {
+	h := newCodeHub(t)
+	shop := h.openShopByCode(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	h.savedOnly(shop, "customer", "Kamla", "919800000009", 300)
+	h.expect(ramesh, "kal tak de dunga", "Ye message *Shree Ganesh Kirana* ki taraf se tha")
+	if told := h.wa.to(ownerA); len(told) != 1 || !strings.Contains(told[0], "> kal tak de dunga") {
+		t.Fatalf("a contact's reply should reach the owner even with sign-up closed: %q", told)
+	}
+	h.expect("919800000009", "namaste", "सिर्फ़ रजिस्टर्ड दुकानों के लिए")
+	if s, _ := h.whoIs(ramesh); s != nil {
+		t.Fatal("the contact became a member")
+	}
+}
+
 func TestANumberNoShopWroteToLatelyOpensItsOwnShop(t *testing.T) {
 	h := newHub(t)
 	a := h.openShop(ownerA, "Shree Ganesh Kirana")
