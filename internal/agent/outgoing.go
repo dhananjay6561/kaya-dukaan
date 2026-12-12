@@ -42,13 +42,35 @@ func (f sentFor) from() string {
 	return "*" + f.shop + "*"
 }
 
-func (f sentFor) footer() string {
+// footer ends the message. replyHere is false for someone who runs or helps in a shop on Kaya
+// themselves: their reply to this number goes to their own shop, so they are told to write to the
+// shop's number instead.
+func (f sentFor) footer(replyHere bool) string {
 	var b strings.Builder
 	if f.phone != "" {
 		fmt.Fprintf(&b, "Dukaan ka number: %s\n", showPhone(f.phone))
 	}
-	fmt.Fprintf(&b, "_Ye message Kaya ne %s ki taraf se apne aap bheja hai. Yahin jawab denge to dukaan tak pahunch jayega._", f.shop)
+	fmt.Fprintf(&b, "_Ye message Kaya ne %s ki taraf se apne aap bheja hai. ", f.shop)
+	switch {
+	case replyHere:
+		b.WriteString("Yahin jawab denge to dukaan tak pahunch jayega._")
+	case f.phone != "":
+		b.WriteString("Jawab dena ho to dukaan ke number par likhiye._")
+	default:
+		b.WriteString("Jawab dena ho to seedha dukaan se baat kijiye._")
+	}
 	return b.String()
+}
+
+// repliesReach reports whether a reply from phone to Kaya's number would reach the shop: not when
+// phone is a member of a shop, whose messages are always that shop's.
+func (a *Agent) repliesReach(ctx context.Context, phone string) bool {
+	_, m, err := a.Store.MemberByPhone(ctx, phone)
+	if err != nil {
+		a.Log.Warn("is the recipient a member", "err", err)
+		return false
+	}
+	return m == nil
 }
 
 // showPhone writes 919811110001 as +91 98111 10001.
@@ -71,7 +93,7 @@ func showPhone(phone string) string {
 
 // reminderText is a payment reminder with the last few khata lines (newest first in recent, one
 // more than shown when there are older ones) and the total.
-func reminderText(f sentFor, c *store.Customer, recent []store.Entry) string {
+func reminderText(f sentFor, c *store.Customer, recent []store.Entry, replyHere bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Namaste %s,\n%s se ek chhoti si yaad: aapka *%s* baaki hai.\n", c.Name, f.from(), rupees(c.Balance))
 	if len(recent) > 0 {
@@ -86,16 +108,16 @@ func reminderText(f sentFor, c *store.Customer, recent []store.Entry) string {
 		fmt.Fprintf(&b, "Kul baaki: *%s*\n", rupees(c.Balance))
 	}
 	b.WriteString("\nJab suvidha ho, chuka dijiye. Dhanyavaad!\n\n")
-	b.WriteString(f.footer())
+	b.WriteString(f.footer(replyHere))
 	return b.String()
 }
 
-func orderText(f sentFor, distributor string, lines []string) string {
+func orderText(f sentFor, distributor string, lines []string, replyHere bool) string {
 	return fmt.Sprintf("Namaste %s ji,\n%s se naya order:\n%s\nKripya jaldi bhej dijiye. Dhanyavaad!\n\n%s",
-		distributor, f.from(), strings.Join(lines, "\n"), f.footer())
+		distributor, f.from(), strings.Join(lines, "\n"), f.footer(replyHere))
 }
 
-func cancelText(f sentFor, o *store.OrderInfo) string {
+func cancelText(f sentFor, o *store.OrderInfo, replyHere bool) string {
 	return fmt.Sprintf("Namaste %s ji,\n%s ka pichla order cancel hai: %s, %d %s. Kripya na bhejein. Dhanyavaad!\n\n%s",
-		o.Distributor, f.from(), o.Product, o.Qty, o.Unit, f.footer())
+		o.Distributor, f.from(), o.Product, o.Qty, o.Unit, f.footer(replyHere))
 }
