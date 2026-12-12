@@ -355,6 +355,11 @@ function showLogin() {
   if (events) { events.close(); events = null; }
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
   loaded = false;
+  loadSeq++;
+  missed = null;
+  confirming = null;
+  results.clear();
+  revealed.clear();
   $("#app").hidden = true;
   $("#login").hidden = false;
   document.body.classList.remove("booting");
