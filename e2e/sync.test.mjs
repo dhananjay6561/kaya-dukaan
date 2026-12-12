@@ -474,6 +474,27 @@ test("a long shop name without spaces wraps instead of spilling", async () => {
       assert.ok(r.right <= r.edge && r.over <= 0 && r.page <= 0, `the name spills at ${w}px: ${JSON.stringify(r)}`);
       assert.equal(r.bubbles, 0, `chat bubbles spill at ${w}px`);
     }
+    const customer = "Ramakrishnanvenkatasubramanianiyerkrishnamoorthyraja";
+    for (const w of [360, 390, 1081]) {
+      await page.setViewport({ width: w, height: 900 });
+      for (const tab of ["khata", "ledger"]) {
+        const r = await page.evaluate(
+          (customer, tab) => {
+            S.data.customers[0].name = customer;
+            S.data.entries.forEach((e) => (e.customer_name = customer));
+            render(false);
+            showTab(tab);
+            const panel = document.querySelector(`#panel-${tab}`);
+            const edge = panel.getBoundingClientRect().right - parseFloat(getComputedStyle(panel).paddingRight);
+            const rows = [...panel.querySelectorAll(".name, .nm, .bal, .amt")].filter((el) => el.getBoundingClientRect().right > edge + 1).length;
+            return { over: panel.scrollWidth - panel.clientWidth, rows };
+          },
+          customer,
+          tab,
+        );
+        assert.deepEqual(r, { over: 0, rows: 0 }, `a long customer name spills the ${tab} at ${w}px`);
+      }
+    }
   } finally {
     await page.close();
   }
