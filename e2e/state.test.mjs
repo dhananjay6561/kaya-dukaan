@@ -342,6 +342,69 @@ test("only the newest reply is spoken, and its audio is freed when the next soun
   await page.close();
 });
 
+async function openAdmin() {
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  await page.setViewport({ width: 1440, height: 900 });
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(BASE + "/admin", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !document.body.classList.contains("booting"), { timeout: WAIT });
+  return page;
+}
+
+async function logIn(page) {
+  await page.waitForSelector("#login:not([hidden])", { timeout: WAIT });
+  await page.type("#password", PASSWORD);
+  await page.click("#loginForm button");
+  await page.waitForSelector("#rows tr", { timeout: WAIT });
+  await page.waitForFunction(() => document.querySelector("#live").classList.contains("on"), { timeout: WAIT });
+}
+
+const rowFor = (page, id) => page.waitForSelector(`#rows tr[data-id="${id}"]`, { timeout: WAIT });
+
+test("a shop that appears while the admin list reloads stays on the list", { skip: !PASSWORD && "set KD_ADMIN_PASSWORD" }, async () => {
+  const page = await openAdmin();
+  await logIn(page);
+  const cookie = (await page.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const stale = await (await fetch(BASE + "/api/admin/shops", { headers: { cookie } })).text();
+  let hold = false;
+  await route(page, async (r, url) => {
+    if (!hold || url.pathname !== "/api/admin/shops" || r.method() !== "GET") return false;
+    hold = false;
+    await sleep(1500);
+    r.respond({ status: 200, contentType: "application/json", body: stale });
+    return true;
+  });
+  hold = true;
+  await page.evaluate(() => { load(); });
+  const shop = await api("/api/shops", {});
+  await rowFor(page, shop.id);
+  await sleep(2000);
+  assert.ok(await page.$(`#rows tr[data-id="${shop.id}"]`), "the late list dropped the new shop");
+  await page.browserContext().close();
+});
+
+test("an action cut short by a lost session leaves no 'saving' line after logging in again", { skip: !PASSWORD && "set KD_ADMIN_PASSWORD" }, async () => {
+  const page = await openAdmin();
+  await logIn(page);
+  const shop = await api("/api/shops", {});
+  await rowFor(page, shop.id);
+  await route(page, (r, url) => {
+    if (url.pathname !== `/api/admin/shops/${shop.id}/paid`) return false;
+    r.respond({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "unauthorized", message: "log in again" }) });
+    return true;
+  });
+  await page.click(`#rows tr[data-id="${shop.id}"] [data-action="paid"]`);
+  await page.click(`#rows tr[data-id="${shop.id}"] [data-confirm]`);
+  await page.waitForFunction((id) => document.querySelector(`#rows tr[data-id="${id}"] .result`)?.textContent === "Saving…", { timeout: WAIT }, shop.id);
+  await logIn(page);
+  await page.waitForFunction((id) => {
+    const row = document.querySelector(`#rows tr[data-id="${id}"]`);
+    return row && !row.querySelector(".result, .confirm");
+  }, { timeout: WAIT }, shop.id);
+  await page.browserContext().close();
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
