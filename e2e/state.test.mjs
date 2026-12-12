@@ -185,6 +185,120 @@ test("the phone link code goes away when its QR session ends", async () => {
   await page.close();
 });
 
+test("switching the language while kaya is writing keeps the mic saying so", async () => {
+  const id = await freshDemo();
+  const hold = holdOnce((r, url) => url.pathname === `/api/shops/${id}/say`, 3000);
+  const page = await openPage({ routes: hold });
+  hold.arm();
+  await page.evaluate(() => { sendText("Sharma ji ka kitna baaki hai?", "tap"); });
+  await page.waitForFunction(() => S.busy, { timeout: WAIT });
+  await page.click('#langs [data-lang="en-IN"]');
+  assert.equal(await page.$eval("#micLabel", (e) => e.textContent), "Kaya is writing…");
+  assert.equal(await page.$eval("#micHint", (e) => e.textContent), "one moment");
+  await page.waitForFunction(() => !S.busy && document.querySelector("#micLabel").textContent === "Hold to speak", { timeout: WAIT });
+  await page.click('#langs [data-lang="hi-IN"]');
+  await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
+  await page.close();
+});
+
+test("text typed while kaya is still writing stays in the box", async () => {
+  const id = await freshDemo();
+  const hold = holdOnce((r, url) => url.pathname === `/api/shops/${id}/say`, 3000);
+  const page = await openPage({ routes: hold });
+  hold.arm();
+  await page.evaluate(() => { sendText("Sharma ji ka kitna baaki hai?", "tap"); });
+  await page.waitForFunction(() => S.busy, { timeout: WAIT });
+  await page.click("#typeBtn");
+  await page.type("#typeInput", "Pintu ne 120 udhaar liya");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.$eval("#typeInput", (e) => e.value), "Pintu ne 120 udhaar liya");
+  await page.waitForFunction(() => !S.busy, { timeout: WAIT });
+  await page.focus("#typeInput");
+  await page.keyboard.press("Enter");
+  await chatHas(page, "Pintu Singh के खाते में ₹120 लिख दिए");
+  assert.equal(await page.$eval("#typeInput", (e) => e.value), "");
+  await page.close();
+});
+
+test("a reply that lands after switching shops stays with its own shop", async () => {
+  const demo = await freshDemo();
+  const other = (await api("/api/shops", {})).id;
+  await say(other, "namaste");
+  const hold = holdOnce((r, url) => url.pathname === `/api/shops/${demo}/say`, 3000);
+  const page = await openPage({ routes: hold });
+  hold.arm();
+  await page.evaluate(() => { sendText("Helper add karo", "typed"); });
+  await page.waitForFunction(() => S.busy, { timeout: WAIT });
+  await page.evaluate((id) => switchShop(id), other);
+  await page.waitForFunction(() => !S.busy, { timeout: WAIT });
+  await sleep(300);
+  const seen = await page.evaluate(() => ({
+    shop: S.data.shop.id,
+    code: [...document.querySelectorAll("#chat .bubble")].some((b) => /\d{6}/.test(b.textContent)),
+  }));
+  assert.deepEqual(seen, { shop: other, code: false });
+  await page.close();
+});
+
+// A stand-in microphone and speech recogniser: each press "hears" the next line, and the
+// recogniser takes a second to finish after it is stopped, like Chrome's does.
+function fakeMic() {
+  const lines = ["Sharma ji ka kitna baaki hai?", "Pintu ne 120 udhaar liya"];
+  let n = 0;
+  class FakeSR {
+    start() {
+      const text = lines[n++ % lines.length];
+      setTimeout(() => this.onresult?.({ results: [Object.assign([{ transcript: text, confidence: 0.9 }], { isFinal: true })] }), 50);
+    }
+    stop() {
+      setTimeout(() => this.onend?.(), 1000);
+    }
+  }
+  window.SpeechRecognition = FakeSR;
+  window.webkitSpeechRecognition = FakeSR;
+  navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
+}
+
+async function micCentre(page) {
+  const b = await (await page.$("#micBtn")).boundingBox();
+  return [b.x + b.width / 2, b.y + b.height / 2];
+}
+
+const ownerLines = async (id) => (await api(`/api/shops/${id}/state`)).messages.filter((m) => m.role === "owner").map((m) => m.text);
+
+test("pressing the mic again while a note is still being sent cannot change or repeat it", async () => {
+  const id = await freshDemo();
+  const page = await openPage({ init: fakeMic });
+  const [x, y] = await micCentre(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await sleep(700);
+  await page.mouse.up();
+  await sleep(150);
+  await page.mouse.down();
+  await sleep(700);
+  await page.mouse.up();
+  await chatHas(page, "Sharma ji का ₹1,750 बाकी है");
+  await sleep(2500);
+  assert.deepEqual(await ownerLines(id), ["Sharma ji ka kitna baaki hai?"]);
+  assert.equal(await page.evaluate(() => R.phase), "idle");
+  await page.close();
+});
+
+test("letting go of the mic outside the button still sends the note", async () => {
+  await freshDemo();
+  const page = await openPage({ init: fakeMic });
+  const [x, y] = await micCentre(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await sleep(700);
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await chatHas(page, "Sharma ji का ₹1,750 बाकी है");
+  assert.equal(await page.$eval("#micBtn", (b) => b.classList.contains("rec")), false);
+  await page.close();
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
