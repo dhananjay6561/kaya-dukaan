@@ -211,9 +211,10 @@ function listen() {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "hello") {
+      // Every (re)connection resyncs, so nothing that happened while we were away is missed;
+      // a raised backoff means even the first connection had to be retried.
+      if (opened++ > 0 || backoff > 1000) resync();
       backoff = 1000;
-      // Every (re)connection resyncs, so nothing that happened while we were away is missed.
-      if (opened++ > 0) resync();
       return;
     }
     if (m.type === "shop") {
