@@ -303,7 +303,7 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 		switch {
 		case wants[i] == nlu.WantWrong:
 			notes = append(notes, lContactWrong.fl(same(c.Name)))
-		case wants[i] != nlu.WantStop && customer:
+		case wants[i] == "" && customer:
 			if err := a.Store.MarkReplied(ctx, shop.ID, in.Phone); err != nil {
 				return "", err
 			}
