@@ -282,7 +282,7 @@ func (t *turn) dropHelper(ctx context.Context, h store.Member) (*Reply, error) {
 
 // Join answers a 6-digit helper code sent to Kaya from phone, which belongs to fromShop (0 for a
 // number no shop knows). A number no shop knows joins the shop the code belongs to; a number that
-// belongs to a shop is refused. handled is false when the
+// belongs to a shop is refused, and so is a code of a suspended shop. handled is false when the
 // message is not a code to act on, so it goes on as a normal message: any message for a known
 // number or a shop's customer or distributor whose code matches nothing ("100000" may be an
 // amount), or once the number or its shop has made too many wrong tries.
@@ -325,6 +325,8 @@ func (a *Agent) Join(ctx context.Context, phone, text string, fromShop int64) (r
 			return nil, false, nil
 		}
 		return say(lBadCode, lang).with("join", nil), true, nil
+	case errors.Is(err, store.ErrShopOff):
+		return suspendedLine(lang), true, nil
 	case errors.Is(err, store.ErrPhoneTaken):
 		a.codeTried(phone, fromShop, time.Now())
 		return say(lCodeTaken, lang).with("join", nil), true, nil
