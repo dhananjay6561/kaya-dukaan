@@ -347,7 +347,7 @@ func (s *Server) shops(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.Store.Shops(r.Context())
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	out := make([]*store.Shop, 0, len(list))
@@ -372,7 +372,7 @@ func (s *Server) shopView(shop *store.Shop) *store.Shop {
 func (s *Server) myShops(w http.ResponseWriter, r *http.Request) {
 	shop, err := s.Store.Shop(r.Context(), sessionFrom(r.Context()).ShopID)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	list := []*store.Shop{}
@@ -389,7 +389,7 @@ func (s *Server) newShop(w http.ResponseWriter, r *http.Request) {
 	}
 	shop, err := s.Store.CreateShop(r.Context(), "web-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	s.Notify(shop.ID)
@@ -403,7 +403,11 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	shop, err := s.Store.Shop(ctx, id)
-	if err != nil || shop == nil {
+	if err != nil {
+		s.broke(w, "db", err)
+		return
+	}
+	if shop == nil {
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 		return
 	}
@@ -429,7 +433,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		return s.Store.Summary(ctx, id, time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()))
 	})
 	if len(errs) > 0 {
-		fail(w, http.StatusInternalServerError, "db", errors.Join(errs...).Error())
+		s.broke(w, "db", errors.Join(errs...))
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -579,7 +583,7 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 	if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
 		audioID = &aid
 	} else if !errors.Is(err, store.ErrAudioQuota) {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	t, err := s.Transcribe(ctx, id, data, name, sttLang(lang))
@@ -590,12 +594,12 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 	}
 	who, err := s.writer(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: t.Text, Lang: t.Lang, STTConfidence: t.Confidence, AudioID: audioID, Source: "web", Member: who})
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		s.broke(w, "agent", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"transcript": t.Text, "stt_confidence": t.Confidence, "lang": t.Lang, "engine": "groq-whisper", "reply": reply})
@@ -606,7 +610,7 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) offLine(ctx context.Context, w http.ResponseWriter, id int64, in agent.Input) bool {
 	shop, err := s.Store.Shop(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return true
 	}
 	if shop == nil {
@@ -615,7 +619,7 @@ func (s *Server) offLine(ctx context.Context, w http.ResponseWriter, id int64, i
 	}
 	reply, suspended, err := s.Agent.SuspendedReply(ctx, shop, in)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		s.broke(w, "agent", err)
 		return true
 	}
 	if suspended {
@@ -630,7 +634,7 @@ func (s *Server) settingsOff(ctx context.Context, w http.ResponseWriter, id int6
 	shop, err := s.Store.Shop(ctx, id)
 	switch {
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 	case shop == nil:
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 	case shop.Billing.Status == billing.Suspended:
@@ -713,7 +717,7 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	}
 	who, err := s.writer(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	said := text
@@ -737,7 +741,7 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: text, Lang: lang, STTConfidence: conf, AudioID: audioID, Source: source, Member: who})
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		s.broke(w, "agent", err)
 		return
 	}
 	transcript, _ := nlu.CleanInput(text)
@@ -754,7 +758,7 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, err := s.Agent.DailySummary(r.Context(), id, "scheduled")
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		s.broke(w, "agent", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"reply": reply})
@@ -766,12 +770,16 @@ func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	shop, err := s.Store.Shop(r.Context(), id)
-	if err != nil || shop == nil || !shop.IsDemo {
+	if err != nil {
+		s.broke(w, "db", err)
+		return
+	}
+	if shop == nil || !shop.IsDemo {
 		fail(w, http.StatusBadRequest, "not_demo", "only the demo shop can be reset")
 		return
 	}
 	if err := s.Store.ResetDemo(r.Context()); err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	demo, _ := s.Store.DemoShop(r.Context())
@@ -796,7 +804,7 @@ func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	// Only ever audio, and never a page: a recording from before types were checked could be anything.
@@ -1072,7 +1080,7 @@ func (s *Server) setLang(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 		return
 	} else if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	s.Notify(id)

@@ -364,7 +364,7 @@ func (s *Server) audit(r *http.Request, action string, shopID *int64, detail any
 func (s *Server) adminShops(w http.ResponseWriter, r *http.Request) {
 	o, err := s.Store.AdminShops(r.Context())
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, o)
@@ -373,7 +373,7 @@ func (s *Server) adminShops(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminAudit(w http.ResponseWriter, r *http.Request) {
 	list, err := s.Store.AuditLog(r.Context(), 50)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -392,7 +392,7 @@ func (s *Server) adminShopAction(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	before, err := s.Store.AdminShop(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	if before == nil {
@@ -427,7 +427,7 @@ func (s *Server) adminShopAction(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 	default:
 		s.Notify(id)
 		writeJSON(w, http.StatusOK, map[string]any{"shop": after, "audited": audited})

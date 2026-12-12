@@ -93,7 +93,7 @@ func (s *Server) signupStart(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "too_many", err.Error())
 		return
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "signup", err.Error())
+		s.broke(w, "signup", err)
 		return
 	}
 	kaya := s.WA.Status().Phone
@@ -158,7 +158,7 @@ func (s *Server) signupStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			s.Agent.SignupSessionFailed(body.Token)
-			fail(w, http.StatusInternalServerError, "db", err.Error())
+			s.broke(w, "db", err)
 			return
 		}
 		if token != "" {

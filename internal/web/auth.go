@@ -72,7 +72,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) (*store.Session
 	now := time.Now()
 	x, err := s.Store.SessionByToken(r.Context(), sessionHash(token), now, sessionTouch, sessionKeep)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return nil, false
 	}
 	// A used session lives 60 more days; when it was just moved on, so is the website's cookie.
@@ -216,7 +216,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	x := sessionFrom(r.Context())
 	shop, err := s.Store.Shop(r.Context(), x.ShopID)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	if shop == nil {
@@ -242,7 +242,7 @@ func (s *Server) sessionList(w http.ResponseWriter, r *http.Request) {
 		list, err = s.Store.ShopSessions(r.Context(), x.ShopID, time.Now())
 	}
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	out := make([]sessionView, 0, len(list))
@@ -276,7 +276,7 @@ func (s *Server) endSession(w http.ResponseWriter, r *http.Request) {
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	x := sessionFrom(r.Context())
 	if err := s.Store.EndSession(r.Context(), x.ShopID, x.MemberID, x.ID); err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	http.SetCookie(w, userCookieFor(r, "", -1))
