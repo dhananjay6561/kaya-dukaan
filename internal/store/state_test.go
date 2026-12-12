@@ -148,6 +148,14 @@ func TestAPendingQuestionIsForgottenExceptSetup(t *testing.T) {
 	}
 }
 
+func TestIsWebPhone(t *testing.T) {
+	for in, want := range map[string]bool{"web-1a2b3c": true, WebPhonePrefix: true, "919800000106": false, "": false, "Web-1": false} {
+		if got := IsWebPhone(in); got != want {
+			t.Errorf("IsWebPhone(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestAMissingOrderHasNoInfo(t *testing.T) {
 	st := New(dbtest.New(t))
 	shop, _ := newShop(t, st, "919800000104")
