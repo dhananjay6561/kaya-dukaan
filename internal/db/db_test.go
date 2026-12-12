@@ -1,9 +1,11 @@
 package db_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand"
 	"net/url"
 	"os"
@@ -423,5 +425,144 @@ FROM shops s LEFT JOIN shop_members m ON m.shop_id = s.id`, &got)
 				t.Fatalf("members after migrate: %v, want %v (E's number already belongs to A's helper)", parts, want)
 			}
 		})
+	}
+}
+
+func TestOldRowsThatBreakACheckDoNotStopAStart(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	validated := func() bool {
+		var ok bool
+		if err := pool.QueryRow(ctx, `SELECT convalidated FROM pg_constraint WHERE conname = 'orders_status_check'`).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !validated() {
+		t.Fatal("the check on a new database is not validated")
+	}
+	if _, err := pool.Exec(ctx, `
+ALTER TABLE orders DROP CONSTRAINT orders_status_check;
+WITH s AS (INSERT INTO shops (name) VALUES ('A') RETURNING id),
+     d AS (INSERT INTO distributors (shop_id, name) SELECT id, 'Gupta' FROM s RETURNING shop_id, id)
+INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_id, id, 1, 'x', 'shipped' FROM d`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("an old row with an unknown status stopped the start: %v", err)
+	}
+	if validated() {
+		t.Fatal("the check says it is validated though an old row breaks it")
+	}
+	var pgErr *pgconn.PgError
+	if _, err := pool.Exec(ctx, `UPDATE orders SET status = 'lost'`); !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Fatalf("a new unknown status was written: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE orders SET status = 'confirmed'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if !validated() {
+		t.Fatal("the check was not validated once every row passed")
+	}
+}
+
+func TestTwoStartsAtOnceBothMigrate(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	for range 3 {
+		errs := make(chan error, 4)
+		for range 4 {
+			go func() { errs <- db.Migrate(ctx, pool) }()
+		}
+		for range 4 {
+			if err := <-errs; err != nil {
+				t.Fatalf("a migrate run at the same time as others failed: %v", err)
+			}
+		}
+	}
+}
+
+func TestACheckLeftUnvalidatedIsLogged(t *testing.T) {
+	ctx := context.Background()
+	setup := dbtest.New(t)
+	if _, err := setup.Exec(ctx, `
+ALTER TABLE reminders DROP CONSTRAINT reminders_status_check;
+WITH s AS (INSERT INTO shops (name) VALUES ('A') RETURNING id),
+     c AS (INSERT INTO customers (shop_id, name) SELECT id, 'Ramesh' FROM s RETURNING shop_id, id)
+INSERT INTO reminders (shop_id, customer_id, amount, message, status) SELECT shop_id, id, 1, 'x', 'lost' FROM c`); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	pool, err := db.Open(ctx, setup.Config().ConnString(), slog.New(slog.NewTextHandler(&out, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "level=WARN") || !strings.Contains(out.String(), "reminders_status_check") {
+		t.Fatalf("no warning about the unvalidated check in the log:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "skipping") {
+		t.Fatalf("notices that are not warnings were logged:\n%s", out.String())
+	}
+}
+
+func TestTwoOldDemoShopsDoNotStopAStart(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	index := func() bool {
+		var ok bool
+		if err := pool.QueryRow(ctx, `SELECT to_regclass('shops_one_demo') IS NOT NULL`).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if _, err := pool.Exec(ctx, `DROP INDEX shops_one_demo; INSERT INTO shops (name, is_demo) VALUES ('A', TRUE), ('B', TRUE)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("two old demo shops stopped the start: %v", err)
+	}
+	if index() {
+		t.Fatal("the one demo shop index exists over two demo shops")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM shops WHERE name = 'B'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if !index() {
+		t.Fatal("the one demo shop index was not made once one demo shop was left")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO shops (name, is_demo) VALUES ('C', TRUE)`); err == nil {
+		t.Fatal("a second demo shop was added")
+	}
+}
+
+func TestMigrateFillsSentAtUnderRowSecurity(t *testing.T) {
+	ctx := context.Background()
+	o := newOwner(t, "CREATEROLE")
+	if err := db.Migrate(ctx, o.pool); err != nil {
+		t.Fatal(err)
+	}
+	asSystem(t, o.pool, `
+WITH s AS (INSERT INTO shops (name) VALUES ('A') RETURNING id),
+     c AS (INSERT INTO customers (shop_id, name) SELECT id, 'Ramesh' FROM s RETURNING shop_id, id),
+     d AS (INSERT INTO distributors (shop_id, name) SELECT id, 'Gupta' FROM s RETURNING shop_id, id),
+     r AS (INSERT INTO reminders (shop_id, customer_id, amount, message, status) SELECT shop_id, id, 1, 'x', 'sent' FROM c)
+INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_id, id, 1, 'x', 'sent' FROM d`)
+	if err := db.Migrate(ctx, o.pool); err != nil {
+		t.Fatal(err)
+	}
+	var missing int
+	asSystem(t, o.pool, `SELECT (SELECT count(*) FROM reminders WHERE sent_at IS NULL) + (SELECT count(*) FROM orders WHERE sent_at IS NULL)`, &missing)
+	if missing != 0 {
+		t.Fatalf("%d sent rows still have no sent_at after a migrate by a login that is not a superuser", missing)
 	}
 }

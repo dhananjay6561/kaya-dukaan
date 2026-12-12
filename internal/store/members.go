@@ -42,9 +42,14 @@ type Writer struct {
 	Phone    string `json:"phone,omitempty"`
 }
 
+// WebPhonePrefix starts the placeholder number of a shop made on the dashboard, which has no WhatsApp.
+const WebPhonePrefix = "web-"
+
+func IsWebPhone(phone string) bool { return strings.HasPrefix(phone, WebPhonePrefix) }
+
 // MaskPhone shows a number as 98xxxx12: enough to tell helpers apart, not enough to call them.
 func MaskPhone(phone string) string {
-	if strings.HasPrefix(phone, "web-") {
+	if IsWebPhone(phone) {
 		return ""
 	}
 	var d []byte
