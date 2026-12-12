@@ -3,7 +3,9 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -331,7 +333,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		cfg["tts"] = "elevenlabs"
 	}
 	if s.WA != nil {
-		cfg["whatsapp"] = map[string]any{"enabled": true, "wanted": true, "status": s.waStatus()}
+		cfg["whatsapp"] = map[string]any{"enabled": true, "wanted": true, "status": s.waStatus(), "can_link": s.canLink(r)}
 	}
 	cfg["login"] = "open"
 	if s.LoginRequired {
@@ -886,12 +888,17 @@ func mustToken(r *http.Request) string {
 	return t
 }
 
-// waStatus is Kaya's WhatsApp status as shops may see it: with WEB_LOGIN=required, without the
-// pairing QR code, which would let anyone link Kaya's number to their own phone.
+// waStatus is Kaya's WhatsApp status as every page may see it. The pairing code would let anyone
+// link Kaya's number to their own phone, so it never goes out: open, a short stand-in that changes
+// with it tells the dashboard to reload the QR image, which only canLink gets.
 func (s *Server) waStatus() wa.Status {
 	st := s.WA.Status()
-	if s.LoginRequired {
+	switch {
+	case s.LoginRequired || st.QR == "":
 		st.QR = ""
+	default:
+		sum := sha256.Sum256([]byte("kaya-qr:" + st.QR))
+		st.QR = hex.EncodeToString(sum[:8])
 	}
 	return st
 }
