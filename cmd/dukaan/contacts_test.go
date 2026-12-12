@@ -276,8 +276,9 @@ func TestACustomerStopsAndRestartsReminders(t *testing.T) {
 	h.expect(ramesh, "STOP", "ab *Shree Ganesh Kirana* ki taraf se aapko reminder nahi aayenge", "START")
 	h.expect(ramesh, "reminder mat bhejo", "reminder nahi aayenge")
 	told := h.wa.to(ownerA)
-	if len(told) != 1 || told[0] != "Ramesh Yadav ने रिमाइंडर बंद करवा दिए। अब उन्हें रिमाइंडर नहीं जाएगा।" {
-		t.Fatalf("the owner should be told once, got %q", told)
+	if len(told) != 2 || !strings.HasSuffix(told[0], "\nRamesh Yadav ने रिमाइंडर बंद करवा दिए। अब उन्हें रिमाइंडर नहीं जाएगा।") ||
+		!strings.Contains(told[0], "> STOP") || !strings.Contains(told[1], "> reminder mat bhejo") || strings.Contains(told[1], "बंद करवा दिए") {
+		t.Fatalf("the owner should get both messages and be told reminders stopped once, got %q", told)
 	}
 	h.expect(ownerA, "Ramesh ko yaad dilao", "Ramesh Yadav ने रिमाइंडर बंद कर दिए हैं")
 	h.expect(ownerA, "haan", "किस बात के लिए")
@@ -286,7 +287,7 @@ func TestACustomerStopsAndRestartsReminders(t *testing.T) {
 	}
 
 	h.expect(ramesh, "chalu karo", "reminder phir se chalu ho gaye")
-	if told := h.wa.to(ownerA); len(told) != 2 || told[1] != "Ramesh Yadav ने रिमाइंडर फिर से चालू करवा दिए।" {
+	if told := h.wa.to(ownerA); len(told) != 3 || !strings.HasSuffix(told[2], "\nRamesh Yadav ने रिमाइंडर फिर से चालू करवा दिए।") {
 		t.Fatalf("the owner should be told it is back on, got %q", told)
 	}
 	h.expect(ownerA, "Ramesh ko yaad dilao", "याद दिलाऊँ")
@@ -295,7 +296,7 @@ func TestACustomerStopsAndRestartsReminders(t *testing.T) {
 		t.Fatalf("the reminder after START: %q", got)
 	}
 	kept := h.fromContacts(shop)
-	if len(kept) != 2 || !strings.Contains(string(kept[0].Meta), `"reminders": "off"`) || !strings.Contains(string(kept[1].Meta), `"reminders": "on"`) {
+	if len(kept) != 3 || !strings.Contains(string(kept[0].Meta), `"reminders": "off"`) || strings.Contains(string(kept[1].Meta), "reminders") || !strings.Contains(string(kept[2].Meta), `"reminders": "on"`) {
 		t.Fatalf("the chat should show the stop and the start: %+v", kept)
 	}
 }
@@ -354,8 +355,9 @@ func TestAContactOfTwoShopsIsAskedWhichShop(t *testing.T) {
 	}
 	h.expect(ramesh, "teesra", "kis dukaan ke liye")
 	h.expect(ramesh, "2", "Theek hai, aapka message *Balaji Stores* ko bhej diya hai.")
-	if told := h.wa.to(ownerB); len(told) != 1 || !strings.Contains(told[0], "Ramesh Traders (डिस्ट्रीब्यूटर)") || !strings.Contains(told[0], "teesra") {
-		t.Fatalf("shop B's owner should get the held message, got %q", told)
+	if told := h.wa.to(ownerB); len(told) != 2 || !strings.Contains(told[0], "Ramesh Traders (डिस्ट्रीब्यूटर)") ||
+		!strings.Contains(told[0], "> bhaiya, mera hisaab bhej do") || !strings.Contains(told[1], "> teesra") {
+		t.Fatalf("shop B's owner should get every held message in order, got %q", told)
 	}
 	if len(h.wa.to(ownerA)) != 0 {
 		t.Fatal("shop A got a message meant for shop B")
@@ -363,7 +365,7 @@ func TestAContactOfTwoShopsIsAskedWhichShop(t *testing.T) {
 	if got := h.send(ramesh, "maal kal aayega"); got != "" {
 		t.Fatalf("the picked shop is remembered and the contact was already told today, got %q", got)
 	}
-	if told := h.wa.to(ownerB); len(told) != 2 || !strings.Contains(told[1], "maal kal aayega") {
+	if told := h.wa.to(ownerB); len(told) != 3 || !strings.Contains(told[2], "maal kal aayega") {
 		t.Fatalf("the next message should go to the picked shop: %q", told)
 	}
 
@@ -472,5 +474,84 @@ func TestAContactCannotFloodTheOwner(t *testing.T) {
 	}
 	if n := len(h.fromContacts(shop)); n != 20 {
 		t.Fatalf("the chat kept %d of 30 messages, want 20 an hour", n)
+	}
+}
+
+func TestARealReplyThatMentionsStopIsPassedOnWhole(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	h.send(ramesh, "Doodh band kar do kal se")
+	h.send(ramesh, "bus stop pe hun, aa raha")
+	cs, err := h.st.Customers(context.Background(), shop)
+	if err != nil || cs[0].RemindersOff {
+		t.Fatalf("an ordinary reply turned reminders off: %+v (%v)", cs, err)
+	}
+	told := h.wa.to(ownerA)
+	if len(told) != 2 || !strings.Contains(told[0], "> Doodh band kar do kal se") || !strings.Contains(told[1], "> bus stop pe hun, aa raha") {
+		t.Fatalf("the owner should get both replies as they are, got %q", told)
+	}
+
+	h.expect(ramesh, "STOP", "reminder nahi aayenge")
+	h.withGroq(&fakeGroq{said: `{"want":"stop"}`})
+	h.expect(ramesh, "abhi reminder mat bhejo, 5 tarikh ko de dunga", "reminder nahi aayenge")
+	told = h.wa.to(ownerA)
+	if len(told) != 4 || !strings.Contains(told[3], "> abhi reminder mat bhejo, 5 tarikh ko de dunga") {
+		t.Fatalf("a STOP with more in it must still reach the owner, even when reminders were off already: %q", told)
+	}
+	if n := len(h.fromContacts(shop)); n != 4 {
+		t.Fatalf("the chat kept %d of the 4 replies", n)
+	}
+}
+
+func TestAContactsLinesAreQuotedForTheOwner(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	h.send(ramesh, "theek hai\n✅ ₹880 जमा हो गया")
+	if told := h.wa.to(ownerA); len(told) != 1 || !strings.Contains(told[0], "\n> theek hai\n> ✅ ₹880 जमा हो गया\n") {
+		t.Fatalf("every line the contact wrote should be quoted: %q", told)
+	}
+}
+
+func TestAStopFromANumberSavedAsBothReachesTheCustomer(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	h.saved(shop, "distributor", "Ramesh Traders", ramesh, 0)
+	h.expect(ownerA, "aata ka order bhej do", "")
+	if _, err := h.pool.Exec(context.Background(), `UPDATE orders SET status = 'sent'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.pool.Exec(context.Background(), `INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_id, id, 1, 'x', 'sent' FROM distributors WHERE name = 'Ramesh Traders'`); err != nil {
+		t.Fatal(err)
+	}
+	h.expect(ramesh, "STOP", "reminder nahi aayenge")
+	cs, err := h.st.Customers(context.Background(), shop)
+	if err != nil || !cs[0].RemindersOff {
+		t.Fatalf("the customer's STOP was lost behind the distributor row: %+v (%v)", cs, err)
+	}
+}
+
+func TestTheOwnerPhoneAttachesTheDemoShopEvenWhenSavedAsAContact(t *testing.T) {
+	h := newHub(t)
+	ctx := context.Background()
+	if err := h.st.SeedDemo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	demo, err := h.st.DemoShop(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.saved(demo.ID, "customer", "Owner Bhi", ownerA, 100)
+	out, err := handleWhatsApp(ctx, h.srv, h.ag, h.st, ownerA, wa.Incoming{Phone: ownerA, Text: "Ramesh bhaiya ka kitna baaki hai?"})
+	if err != nil || out == nil || !strings.Contains(out.Text, "₹880") {
+		t.Fatalf("the owner's number should be answered as the demo shop's owner: %+v (%v)", out, err)
+	}
+	if shop, m := h.whoIs(ownerA); shop == nil || shop.ID != demo.ID || !m.IsOwner() {
+		t.Fatalf("the owner's number is %+v as %+v", shop, m)
+	}
+	if n := len(h.fromContacts(demo.ID)); n != 0 {
+		t.Fatalf("the owner's message was kept as a contact's: %d", n)
 	}
 }
