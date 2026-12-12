@@ -208,6 +208,67 @@ test("a signed-in shop never gets the WhatsApp linking controls, even while Kaya
   assert.deepEqual(r, { tab: "khata", panel: false, controls: [] });
 });
 
+/* ---------- rapid clicks ---------- */
+
+function linkingRoutes(state, handle) {
+  return async (r, url) => {
+    if (url.pathname === "/api/config") {
+      const cfg = await api("/api/config");
+      cfg.whatsapp = { enabled: true, wanted: true, status: state };
+      json(r, cfg);
+      return true;
+    }
+    if (url.pathname === "/api/whatsapp/qr.png") {
+      r.respond({ status: 200, contentType: "image/png", body: "" });
+      return true;
+    }
+    return handle(r, url);
+  };
+}
+
+test("clicking Get code five times quickly asks WhatsApp for one code and shows it", async () => {
+  let asked = 0;
+  const page = await openPage({
+    routes: linkingRoutes({ state: "qr", qr: "2@abc" }, async (r, url) => {
+      if (url.pathname !== "/api/whatsapp/pair-code") return false;
+      const n = ++asked;
+      await sleep(n === 1 ? 900 : 100);
+      json(r, { code: "CODE-" + n });
+      return true;
+    }),
+  });
+  await page.evaluate(() => showTab("whatsapp"));
+  await page.type("#pairPhone", "919800000001");
+  await page.click("#pairForm button", { count: 5 });
+  await sleep(2000);
+  const shown = await page.evaluate(() => document.querySelector("#waCard .code")?.textContent);
+  await close(page);
+  assert.equal(asked, 1, `${asked} pair-code requests`);
+  assert.equal(shown, "CODE-1");
+});
+
+test("a phone code that arrives after its QR session ended is not shown", async () => {
+  let release;
+  const page = await openPage({
+    routes: linkingRoutes({ state: "qr", qr: "2@abc" }, async (r, url) => {
+      if (url.pathname !== "/api/whatsapp/pair-code") return false;
+      await new Promise((ok) => (release = ok));
+      json(r, { code: "STALE-1" });
+      return true;
+    }),
+  });
+  await page.evaluate(() => showTab("whatsapp"));
+  await page.type("#pairPhone", "919800000001");
+  await page.click("#pairForm button");
+  while (!release) await sleep(50);
+  await page.evaluate(() => onWhatsApp({ state: "timeout" }));
+  release();
+  await sleep(800);
+  const r = await page.evaluate(() => ({ code: S.pairCode, card: document.querySelector("#waCard").textContent.includes("STALE-1") }));
+  await close(page);
+  assert.deepEqual(r, { code: null, card: false });
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
