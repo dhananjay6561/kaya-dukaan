@@ -87,6 +87,15 @@ func TestAllModelsDownIsAnError(t *testing.T) {
 	}
 }
 
+func TestAModelNamedTwiceIsTriedOnce(t *testing.T) {
+	calls, done := fakeGroq(t, map[string]int{"small": 429, "big": 429})
+	defer done()
+	_, _ = New("k", "w", "small", "small", " big", "big").ChatJSON(context.Background(), "s", "u")
+	if got := *calls; len(got) != 2 || got[0] != "small" || got[1] != "big" {
+		t.Fatalf("models tried %v, want small then big", got)
+	}
+}
+
 func TestNoModelsConfigured(t *testing.T) {
 	if _, err := New("k", "w", " ", "").ChatJSON(context.Background(), "s", "u"); err == nil {
 		t.Fatal("no model must be an error")
