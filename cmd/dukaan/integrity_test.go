@@ -185,6 +185,29 @@ CREATE TRIGGER zz_reply BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCTION 
 	if n := h.count("entries"); n != 2 {
 		t.Fatalf("%d entries", n)
 	}
+	if got := failReply(err); !strings.Contains(got, "स्टेटस बताओ") {
+		t.Fatalf("the owner was not asked to check what was written: %q", got)
+	}
+}
+
+func TestOnlyAMemberIsAskedToCheckWhatWasWritten(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	if _, err := h.pool.Exec(context.Background(), `CREATE FUNCTION zz_contact() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.role = 'contact' THEN RAISE EXCEPTION 'not kept'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER zz_contact BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCTION zz_contact()`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := handleWhatsApp(context.Background(), h.srv, h.ag, h.st, "", wa.Incoming{Phone: ramesh, Text: "kal dunga"})
+	if err == nil {
+		t.Fatal("the customer's message did not fail")
+	}
+	if got := failReply(err); got != "" {
+		t.Fatalf("a customer was sent the owner's failure line: %q", got)
+	}
+	if got := failReply(fmt.Errorf("%w: down", wa.ErrTryAgain)); !strings.Contains(got, "लिखा नहीं गया") {
+		t.Fatalf("a message that saved nothing got %q", got)
+	}
 }
 
 func TestOversizedVoiceNotesAndOnesPastTheDaysQuotaAreNotHeard(t *testing.T) {
