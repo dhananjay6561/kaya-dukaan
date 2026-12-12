@@ -364,6 +364,33 @@ for (const lang of Object.keys(script)) {
   });
 }
 
+/* ---------- narrow phones ---------- */
+
+for (const lang of ["hi-IN", "en-IN", "kn-IN", "ta-IN"]) {
+  test(`the status popover stays on screen on narrow phones (${lang})`, async () => {
+    const page = await openPage({ lang, width: 360, height: 780 });
+    const bad = [];
+    for (const w of [320, 360, 375, 414]) {
+      await page.setViewport({ width: w, height: 780 });
+      await sleep(100);
+      const r = await page.evaluate(() => {
+        closePops();
+        togglePop("#statusPop", "#statusBtn");
+        const vw = document.documentElement.clientWidth;
+        const b = document.querySelector("#statusPop").getBoundingClientRect();
+        const out = [...document.querySelectorAll("#statusPop *")].filter((el) => {
+          const e = el.getBoundingClientRect();
+          return e.width && (e.left < 0 || e.right > vw);
+        }).length;
+        return { left: Math.round(b.left), right: Math.round(b.right), vw, out };
+      });
+      if (r.left < 0 || r.right > r.vw || r.out) bad.push(`${w}px: ${JSON.stringify(r)}`);
+    }
+    await close(page);
+    assert.deepEqual(bad, []);
+  });
+}
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
