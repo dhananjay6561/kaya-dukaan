@@ -1,6 +1,8 @@
 package nlu
 
 import (
+	"errors"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -58,30 +60,47 @@ func init() {
 	// "do" is also "do" (give) in "likh do"; "so" collides with English. Handled by context in Numbers.
 }
 
-// Number is a numeric value found in the token stream.
+// Number is a numeric value found in the token stream. Unclear marks one Kaya should ask about
+// instead of using, like "100 lakh lakh".
 type Number struct {
-	Value float64
-	Start int
-	End   int // exclusive
+	Value   float64
+	Start   int
+	End     int // exclusive
+	Unclear bool
 }
 
-func (n Number) Int() int64 { return int64(n.Value + 0.5) }
+// Int rounds to the nearest whole number, half up, so "260.50" is 261. A value too big for an
+// int64 gives the largest one.
+func (n Number) Int() int64 {
+	if n.Value >= math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(math.Floor(n.Value + 0.5))
+}
+
+func digits(t string) (float64, bool) {
+	if !isNumStr(t) {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(t, 64)
+	return v, err == nil || errors.Is(err, strconv.ErrRange)
+}
 
 // Numbers finds digit and spoken numbers: "do sau saath" -> 260, "dhai sau" -> 250, "two fifty" -> 250,
-// "1,140" -> 1140, "sade teen hazaar" -> 3500.
+// "1,140" -> 1140, "sade teen hazaar" -> 3500, "1.5 lakh" -> 150000, "2 lakh 50 hazaar" -> 250000.
 func Numbers(toks []string) []Number {
 	var out []Number
 	i := 0
 	for i < len(toks) {
 		start := i
-		var total, current float64
-		var got bool
+		var total, current, lastBig float64
+		var got, unclear bool
 		var frac, fracAdd float64
 		for i < len(toks) {
 			t := toks[i]
 			c := Canon(t)
-			if v, err := strconv.ParseFloat(t, 64); err == nil && isDigitStr(t) {
-				if got {
+			if v, ok := digits(t); ok {
+				if got && (lastBig == 0 || current != 0 || v >= lastBig) {
 					break
 				}
 				current += v
@@ -130,8 +149,9 @@ func Numbers(toks []string) []Number {
 					base = 1
 				}
 				if mul >= 1000 {
+					unclear = unclear || lastBig != 0 && mul >= lastBig
 					total += base * mul
-					current = 0
+					current, lastBig = 0, mul
 				} else {
 					current = base * mul
 				}
@@ -140,7 +160,7 @@ func Numbers(toks []string) []Number {
 			i++
 		}
 		if got {
-			out = append(out, Number{Value: total + current, Start: start, End: i})
+			out = append(out, Number{Value: total + current, Start: start, End: i, Unclear: unclear})
 		}
 		if i == start {
 			i++
