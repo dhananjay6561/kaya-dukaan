@@ -48,6 +48,25 @@ func TestTheOwnersUndoTakesBackTheirOwnEntry(t *testing.T) {
 	h.expect(ownerA, "helper wali entry hata do", "हटा दिया: ₹200 udhaar · Ramesh Yadav")
 }
 
+func TestAnUndoNamingACustomerTakesOnlyThatCustomersEntry(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 0)
+	h.saved(shop, "customer", "Suresh Kumar", "919800000007", 0)
+	h.expect(ownerA, "Ramesh ne 500 udhaar liya", "₹500")
+	h.expect(ownerA, "Suresh ne 300 udhaar liya", "₹300")
+	if got := h.send(ownerA, "Mahesh wali entry hata do"); strings.Contains(got, "हटा दिया") {
+		t.Fatalf("naming a customer with no khata undid something: %q", got)
+	}
+	if !h.live(shop, 300) || !h.live(shop, 500) {
+		t.Fatal("naming a customer with no khata undid an entry")
+	}
+	h.expect(ownerA, "Ramesh wali entry hata do", "हटा दिया: ₹500 udhaar · Ramesh Yadav")
+	if !h.live(shop, 300) {
+		t.Fatal("naming Ramesh undid Suresh's newer entry")
+	}
+}
+
 func (h *hub) voice(phone string, audio []byte) string {
 	h.t.Helper()
 	out, err := handleWhatsApp(context.Background(), h.srv, h.ag, h.st, "", wa.Incoming{Phone: phone, Audio: audio, AudioMime: "audio/ogg"})
