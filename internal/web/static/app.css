@@ -97,7 +97,7 @@ select:hover { border-color: var(--muted); }
 /* talk */
 .talk { display: flex; flex-direction: column; position: relative; overflow: hidden; }
 .talk-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--rule); }
-.talk-head h1 { font-size: 22px; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; margin: 0; }
+.talk-head h1 { font-size: 22px; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; margin: 0; overflow-wrap: anywhere; }
 .sub { margin: 3px 0 0; color: var(--muted); font-size: 14px; }
 .lang-wrap { display: flex; align-items: center; gap: 10px; flex: none; }
 .lang-label { font-size: 13px; color: var(--muted); }
