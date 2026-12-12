@@ -862,6 +862,7 @@ function bindMic() {
   const btn = $("#micBtn");
   btn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch {}
     if (R.phase === "recording" && R.toggle) { stopRec(); return; }
     startRec();
   });
