@@ -255,9 +255,11 @@ func (s *Store) StartTrial(ctx context.Context, shopID int64) error {
 
 // StartTrials gives onboarded shops that have no paid_until yet (those from before billing) a fresh trial.
 // It is always the default trial, so a first start with short demo periods cannot cut it short.
+// A shop with an unknown plan is skipped, since its row breaks a check and would stop every start.
 func (s *Store) StartTrials(ctx context.Context) (int64, error) {
-	tag, err := s.system().exec(ctx, `UPDATE shops SET paid_until = now() + make_interval(secs => $1) WHERE paid_until IS NULL AND onboarded AND NOT is_demo`,
-		billing.DefaultTrial.Seconds())
+	tag, err := s.system().exec(ctx, `UPDATE shops SET paid_until = now() + make_interval(secs => $1)
+WHERE paid_until IS NULL AND onboarded AND NOT is_demo AND plan IN ($2, $3)`,
+		billing.DefaultTrial.Seconds(), billing.PlanTrial, billing.PlanPaid)
 	return tag.RowsAffected(), err
 }
 
