@@ -194,6 +194,8 @@ function scheduleLoad() {
 // A caller is let go only once the newest load has landed, so it never goes on with old data.
 let loadSeq = 0;
 let newestLoad = null;
+let loadRetry = null;
+let loadWait = 1000;
 async function loadState(first) {
   let load = (newestLoad = fetchState(first));
   await load;
@@ -218,10 +220,17 @@ async function fetchState(first) {
       }
       return;
     }
-    toast("Couldn't load the khata: " + e.message);
+    if (loadWait === 1000) toast("Couldn't load the khata: " + e.message);
+    if (!e.status || e.status >= 500 || e.status === 408 || e.status === 429) {
+      clearTimeout(loadRetry);
+      loadRetry = setTimeout(scheduleLoad, loadWait);
+      loadWait = Math.min(loadWait * 2, 30000);
+    }
     return;
   }
   if (seq !== loadSeq || shopId !== S.shopId) return;
+  clearTimeout(loadRetry);
+  loadWait = 1000;
   const otherShop = !S.data || S.data.shop.id !== data.shop.id;
   S.data = data;
   render(first || otherShop);
@@ -353,6 +362,7 @@ async function resync() {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && S.cfg) resync();
 });
+window.addEventListener("online", () => S.cfg && resync());
 
 /* ---------- render ---------- */
 
