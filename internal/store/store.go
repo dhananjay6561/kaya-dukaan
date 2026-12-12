@@ -720,8 +720,25 @@ func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data [
 	if !ok {
 		return 0, ErrNotAudio
 	}
+	q := s.AudioQuota
 	var id int64
-	err := s.shop(shopID).row(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, $2, $3) RETURNING id`, shopID, mime, data).Scan(&id)
+	err := s.inShop(ctx, shopID, func(tx pgx.Tx) error {
+		// One shop's recordings are counted one at a time, so parallel uploads cannot all fit under the quota.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('kd-audio:' || $1::bigint, 0))`, shopID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM audio WHERE shop_id = $1 AND created_at < now() - make_interval(secs => $2)`, shopID, q.Keep.Seconds()); err != nil {
+			return err
+		}
+		var used int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(length(data)), 0) FROM audio WHERE shop_id = $1 AND created_at > now() - interval '1 day'`, shopID).Scan(&used); err != nil {
+			return err
+		}
+		if used+int64(len(data)) > q.Day {
+			return ErrAudioQuota
+		}
+		return tx.QueryRow(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, $2, $3) RETURNING id`, shopID, mime, data).Scan(&id)
+	})
 	return id, err
 }
 

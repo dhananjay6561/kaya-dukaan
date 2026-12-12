@@ -321,11 +321,11 @@ Index `entries_shop_customer` on `(shop_id, customer_id, created_at DESC)`, and 
 | --- | --- | --- | --- |
 | `id` | `BIGSERIAL` | primary key | |
 | `shop_id` | `BIGINT` | FK `shops`, cascade | Owning shop. |
-| `mime` | `TEXT` | not null | Audio format of the recording. |
-| `data` | `BYTEA` | not null | The recording, played back from the ledger and the chat. |
+| `mime` | `TEXT` | not null | Audio format of the recording, always one of a fixed list of audio types (`audio/webm`, `audio/ogg`, `audio/mp4`, `audio/mpeg`, `audio/wav` and a few aliases). |
+| `data` | `BYTEA` | not null | The recording, played back from the ledger and the chat. At most 4 MB from the dashboard. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 
-Index `audio_shop` on `(shop_id)`.
+Indexes `audio_shop` on `(shop_id)` and `audio_shop_created` on `(shop_id, created_at)`. Each shop may store 30 MB of recordings in any 24 hours; past that its messages are still taken and written, only without the recording. A recording is kept for 30 days: each new one of the shop first deletes that shop's older ones, and the messages and entries that pointed at them keep their text.
 
 </details>
 

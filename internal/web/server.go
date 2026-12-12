@@ -501,8 +501,10 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "no_audio", err.Error())
 		return
 	}
-	audioID, err := s.Store.SaveAudio(ctx, id, mime, data)
-	if err != nil {
+	var audioID *int64
+	if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
+		audioID = &aid
+	} else if !errors.Is(err, store.ErrAudioQuota) {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
 		return
 	}
@@ -517,7 +519,7 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
 		return
 	}
-	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: t.Text, Lang: t.Lang, STTConfidence: t.Confidence, AudioID: &audioID, Source: "web", Member: who})
+	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: t.Text, Lang: t.Lang, STTConfidence: t.Confidence, AudioID: audioID, Source: "web", Member: who})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "agent", err.Error())
 		return

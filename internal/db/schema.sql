@@ -138,6 +138,7 @@ CREATE INDEX IF NOT EXISTS orders_shop_created ON orders (shop_id, created_at DE
 CREATE INDEX IF NOT EXISTS reminders_shop_created ON reminders (shop_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS actions_shop_id ON actions (shop_id, id DESC);
 CREATE INDEX IF NOT EXISTS audio_shop ON audio (shop_id);
+CREATE INDEX IF NOT EXISTS audio_shop_created ON audio (shop_id, created_at);
 CREATE INDEX IF NOT EXISTS stock_moves_shop ON stock_moves (shop_id);
 
 CREATE TABLE IF NOT EXISTS shop_members (
