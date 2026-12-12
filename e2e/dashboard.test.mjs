@@ -1,0 +1,127 @@
+// End-to-end checks for the dashboard under strain: many tabs, a flaky network, rapid clicks,
+// hidden controls, other languages and narrow phones.
+// Run against a live app:  KD_URL=http://localhost:3000 npm test
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import puppeteer from "puppeteer-core";
+
+const BASE = process.env.KD_URL || "http://localhost:3000";
+const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const WAIT = 12000;
+
+let browser;
+const errors = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+before(async () => {
+  browser = await puppeteer.launch({ executablePath: CHROME, headless: "new" });
+});
+after(async () => {
+  await browser?.close();
+});
+
+async function api(path, body) {
+  const res = await fetch(BASE + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+async function demoId() {
+  return (await api("/api/shops")).find((s) => s.is_demo).id;
+}
+
+async function freshDemo() {
+  await api(`/api/shops/${await demoId()}/reset`, {});
+  return demoId();
+}
+
+const say = (shopId, text) => api(`/api/shops/${shopId}/say`, { text, source: "whatsapp" });
+
+async function ready(page, timeout = WAIT) {
+  await page.waitForFunction(() => !document.body.classList.contains("booting") && document.querySelector("#shopName").textContent.length > 0, { timeout, polling: 100 });
+  await page.waitForFunction(() => typeof opened !== "undefined" && opened > 0, { timeout, polling: 100 });
+}
+
+// Each page gets its own browser context unless one is passed, so tabs share nothing by accident.
+async function openPage({ ctx, init, lang, routes, width = 1440, height = 900, wait = true } = {}) {
+  ctx = ctx || (await browser.createBrowserContext());
+  const page = await ctx.newPage();
+  await page.setViewport({ width, height });
+  page.on("pageerror", (e) => errors.push(e.message));
+  for (const f of [].concat(init || [])) await page.evaluateOnNewDocument(f);
+  if (lang) await page.evaluateOnNewDocument((l) => localStorage.setItem("kd.lang", l), lang);
+  if (routes) {
+    await page.setRequestInterception(true);
+    page.on("request", async (r) => {
+      if (r.isInterceptResolutionHandled()) return;
+      if (await routes(r, new URL(r.url()))) return;
+      r.continue();
+    });
+  }
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  if (wait) await ready(page);
+  return page;
+}
+
+const close = (page) => page.browserContext().close();
+
+// Polled, not per animation frame: a hidden tab draws no frames.
+const chatHas = (page, text, timeout = WAIT) =>
+  page.waitForFunction((t) => [...document.querySelectorAll("#chat .bubble")].some((b) => b.textContent.includes(t)), { timeout, polling: 100 }, text);
+
+const json = (r, body, status = 200) => r.respond({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+/* ---------- many tabs ---------- */
+
+test("eight tabs in one browser all load and all show a change made in one of them", async () => {
+  await freshDemo();
+  const ctx = await browser.createBrowserContext();
+  const pages = [];
+  for (let i = 0; i < 8; i++) pages.push(await openPage({ ctx, width: 1024, height: 768, wait: false }));
+  const loaded = await Promise.all(pages.map((p) => ready(p, 15000).then(() => true, () => false)));
+  let shown = [];
+  if (loaded[7]) {
+    await pages[7].evaluate(() => sendText("Sharma ji ne 500 de diye", "tap"));
+    shown = await Promise.all(pages.map((p) => chatHas(p, "Sharma ji के ₹500 जमा कर लिए", 15000).then(() => true, () => false)));
+  }
+  await ctx.close();
+  assert.deepEqual(loaded, Array(8).fill(true), "tabs that finished loading");
+  assert.deepEqual(shown, Array(8).fill(true), "tabs that showed the change");
+});
+
+test("closing the tab that holds the live stream hands it to another tab", async () => {
+  const id = await freshDemo();
+  const ctx = await browser.createBrowserContext();
+  const first = await openPage({ ctx });
+  const second = await openPage({ ctx });
+  await first.close();
+  await say(id, "Pintu ne 120 udhaar liya");
+  await chatHas(second, "Pintu Singh के खाते में ₹120 लिख दिए");
+  await say(id, "Meena aunty ne 200 diye");
+  await chatHas(second, "Meena aunty के ₹200 जमा कर लिए");
+  await ctx.close();
+});
+
+test("without a shared stream, a hidden tab lets go of its stream and catches up when shown", async () => {
+  const id = await freshDemo();
+  const ctx = await browser.createBrowserContext();
+  const noLocks = () => Object.defineProperty(Navigator.prototype, "locks", { get: () => undefined });
+  const pages = [];
+  for (let i = 0; i < 8; i++) pages.push(await openPage({ ctx, init: noLocks, width: 1024, height: 768, wait: false }));
+  const booted = (p) => p.waitForFunction(() => !document.body.classList.contains("booting") && S.data, { timeout: 15000, polling: 100 }).then(() => true, () => false);
+  const loaded = await Promise.all(pages.map(booted));
+  assert.deepEqual(loaded, Array(8).fill(true), "tabs that finished loading");
+  assert.deepEqual(await Promise.all(pages.slice(0, 7).map((p) => p.evaluate(() => es))), Array(7).fill(null), "a hidden tab still holds a stream");
+  await pages[7].waitForFunction(() => opened > 0, { timeout: WAIT });
+  await pages[7].evaluate(() => sendText("Sharma ji ne 500 de diye", "tap"));
+  await chatHas(pages[7], "Sharma ji के ₹500 जमा कर लिए");
+  await say(id, "Pintu ne 120 udhaar liya");
+  await pages[0].bringToFront();
+  await chatHas(pages[0], "Pintu Singh के खाते में ₹120 लिख दिए");
+  await pages[0].waitForFunction(() => es && es.readyState === EventSource.OPEN, { timeout: WAIT });
+  await ctx.close();
+});
+
+test("nothing errored in any page", () => {
+  assert.deepEqual(errors, []);
+});
