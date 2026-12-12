@@ -240,6 +240,30 @@ test("a reply that lands after switching shops stays with its own shop", async (
   await page.close();
 });
 
+test("on a slow network a reply still flashes its row and the helper code lands on the reply", async () => {
+  const id = await freshDemo();
+  const page = await openPage({
+    routes: async (r, url) => {
+      if (url.pathname !== `/api/shops/${id}/state`) return false;
+      await sleep(300);
+      r.continue();
+      return true;
+    },
+  });
+  await page.evaluate(() => {
+    new MutationObserver(() => { if (document.querySelector(".cust.flash")) window.flashed = true; }).observe(document.querySelector("#customers"), { childList: true, subtree: true });
+  });
+  await page.evaluate(() => sendText("Ramesh bhaiya ne 260 udhaar liya", "tap"));
+  assert.equal(await page.evaluate(() => window.flashed), true, "the changed customer never flashed");
+  await page.evaluate(() => sendText("Helper add karo", "typed"));
+  const last = await page.evaluate(() => {
+    const kaya = [...document.querySelectorAll("#chat .msg.kaya:not(.contact) .bubble")];
+    return kaya.map((b) => /\d{6}/.test(b.textContent)).join(",");
+  });
+  assert.equal(last, "false,true");
+  await page.close();
+});
+
 // A stand-in microphone and speech recogniser: each press "hears" the next line, and the
 // recogniser takes a second to finish after it is stopped, like Chrome's does.
 function fakeMic() {
