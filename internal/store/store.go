@@ -16,15 +16,18 @@ import (
 )
 
 type Store struct {
-	pool    *pgxpool.Pool
-	Periods billing.Periods
+	pool       *pgxpool.Pool
+	Periods    billing.Periods
+	AudioQuota AudioQuota
 
 	mu         sync.Mutex
 	appRole    string
 	systemRole string
 }
 
-func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, Periods: billing.Defaults()} }
+func New(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool, Periods: billing.Defaults(), AudioQuota: DefaultAudioQuota()}
+}
 
 // ErrNotFound means the row the caller named by id does not exist in this shop. A lookup that may
 // find nothing (Shop, DemoShop, Member, Owner, MemberByPhone, AdminShop, GetPending, LastTurn)
