@@ -296,9 +296,9 @@ code { font-size: 13px; background: var(--raised); padding: 1px 6px; border-radi
   .status-pill .txt { overflow: hidden; text-overflow: ellipsis; }
   .pop { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
   .stats, .wa-banner, .panel { background: var(--surface); border-left: 1px solid var(--border); }
-  .stats { grid-area: stats; }
+  .stats { grid-area: stats; padding-right: max(0px, calc(100% - 945px)); }
   .stat { padding: 24px 32px 20px; }
-  .wa-banner { grid-area: wa; padding: 12px 32px; }
+  .wa-banner { grid-area: wa; padding: 12px max(32px, calc(100% - 913px)) 12px 32px; }
   .panel { grid-area: panel; min-height: 0; padding: 0 32px 24px; }
   .panel-title { display: block; padding: 20px 0 0; }
   .panel > * { max-width: 880px; }
