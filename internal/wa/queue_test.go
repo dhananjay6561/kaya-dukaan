@@ -114,3 +114,49 @@ func TestNoJobLostWhileWorkersComeAndGo(t *testing.T) {
 		t.Fatalf("only %d of 300 jobs ran", atomic.LoadInt64(&ran))
 	}
 }
+
+func TestABusyChatNeverMakesPushWait(t *testing.T) {
+	q := newChatQueue(time.Minute)
+	release := make(chan struct{})
+	defer close(release)
+	pushed := make(chan struct{})
+	go func() {
+		q.Push("chat-a", func() { <-release })
+		for i := 0; i < maxWaiting+50; i++ {
+			q.Push("chat-a", func() {})
+		}
+		close(pushed)
+	}()
+	select {
+	case <-pushed:
+	case <-time.After(time.Second):
+		t.Fatal("Push waited on a busy chat; WhatsApp's event loop would stall for every chat")
+	}
+}
+
+func TestAFloodingChatIsCappedAndOthersStillRun(t *testing.T) {
+	q := newChatQueue(time.Minute)
+	release := make(chan struct{})
+	started := make(chan struct{})
+	q.Push("chat-a", func() { close(started); <-release })
+	<-started
+	accepted := 0
+	for i := 0; i < maxWaiting+20; i++ {
+		if q.Push("chat-a", func() {}) {
+			accepted++
+		}
+	}
+	if accepted != maxWaiting {
+		t.Fatalf("%d messages waiting for one chat, want the cap of %d", accepted, maxWaiting)
+	}
+	other := make(chan struct{})
+	if !q.Push("chat-b", func() { close(other) }) {
+		t.Fatal("another chat was refused")
+	}
+	select {
+	case <-other:
+	case <-time.After(time.Second):
+		t.Fatal("a flooding chat held up another chat")
+	}
+	close(release)
+}
