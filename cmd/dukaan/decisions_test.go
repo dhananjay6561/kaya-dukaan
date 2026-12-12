@@ -205,3 +205,17 @@ func TestConcurrentPicksDeliverHeldMessagesOnce(t *testing.T) {
 		t.Fatalf("the held message reached the owner %d times, want once", held)
 	}
 }
+
+func TestALongContactMessageIsMarkedAsCut(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	h.send(ramesh, strings.Repeat("kal dunga ", 70)+"AAKHRI")
+	told := h.wa.to(ownerA)
+	if len(told) != 1 || !strings.Contains(told[0], "(मैसेज लंबा था, ऊपर सिर्फ़ पहले 600 अक्षर हैं।)") || !strings.Contains(told[0], " …\n") || strings.Contains(told[0], "AAKHRI") {
+		t.Fatalf("a cut message should say so in the owner's copy: %q", told)
+	}
+	if kept := h.fromContacts(shop); len(kept) != 1 || !strings.HasSuffix(kept[0].Text, " …") {
+		t.Fatalf("the chat should show the cut too: %+v", kept)
+	}
+}
