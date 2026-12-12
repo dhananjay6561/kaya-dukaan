@@ -222,9 +222,10 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 		if err != nil {
 			return "", err
 		}
-		if wants[i] == nlu.WantStop {
+		switch wants[i] {
+		case nlu.WantStop:
 			reply = fmt.Sprintf(cStopped, shop.Name)
-		} else if wants[i] == nlu.WantStart {
+		case nlu.WantStart:
 			reply = fmt.Sprintf(cStarted, shop.Name)
 		}
 		if suspended {
