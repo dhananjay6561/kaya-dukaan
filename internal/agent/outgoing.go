@@ -23,7 +23,7 @@ type sentFor struct {
 func (a *Agent) sentFor(ctx context.Context, shop *store.Shop) sentFor {
 	f := sentFor{shop: shop.Name, owner: shop.OwnerName}
 	if f.shop == "" {
-		f.shop = "Aapki dukaan"
+		f.shop = "Dukaan"
 	}
 	owner, err := a.Store.Owner(ctx, shop.ID)
 	if err != nil {
