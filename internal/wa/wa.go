@@ -32,7 +32,8 @@ type Handler func(ctx context.Context, in Incoming) (*Outgoing, error)
 func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	info := e.Info
 	c.mu.Lock()
-	cli, own, started := c.raw(), c.sent[info.ID], c.started
+	_, own := c.sent[info.ID]
+	cli, started := c.raw(), c.started
 	c.mu.Unlock()
 	if cli == nil || own || info.IsGroup || info.Chat.Server == types.BroadcastServer || info.Timestamp.Before(started.Add(-time.Minute)) {
 		return
@@ -128,10 +129,24 @@ func (c *Client) send(ctx context.Context, to types.JID, m *waE2E.Message) error
 	}
 	id := cli.GenerateMessageID()
 	c.mu.Lock()
-	c.sent[id] = true
+	c.remember(id, time.Now())
 	c.mu.Unlock()
 	_, err := cli.SendMessage(ctx, to, m, whatsmeow.SendRequestExtra{ID: id})
 	return err
+}
+
+// sentMemory is how long Kaya knows her own message when WhatsApp hands it back in the owner's
+// chat with themselves.
+const sentMemory = 10 * time.Minute
+
+// remember notes a message Kaya sent and forgets the old ones; callers hold c.mu.
+func (c *Client) remember(id types.MessageID, now time.Time) {
+	for old, at := range c.sent {
+		if now.Sub(at) > sentMemory {
+			delete(c.sent, old)
+		}
+	}
+	c.sent[id] = now
 }
 
 func (c *Client) sendVoice(ctx context.Context, to types.JID, ogg []byte, seconds uint32) error {

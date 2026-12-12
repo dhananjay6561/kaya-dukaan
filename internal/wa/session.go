@@ -90,7 +90,7 @@ type Client struct {
 	qr      string
 	me      string
 	started time.Time
-	sent    map[types.MessageID]bool
+	sent    map[types.MessageID]time.Time
 	renews  int
 	queue   *chatQueue
 }
@@ -117,7 +117,7 @@ func newClient(log *slog.Logger, handler Handler, newSession func(ctx context.Co
 	return &Client{
 		log: log, handler: handler, newSession: newSession,
 		renewDelay: 2 * time.Second, maxRenews: 6, waitQR: 5 * time.Second,
-		state: Starting, sent: map[types.MessageID]bool{}, queue: newChatQueue(time.Minute),
+		state: Starting, sent: map[types.MessageID]time.Time{}, queue: newChatQueue(time.Minute),
 	}
 }
 
