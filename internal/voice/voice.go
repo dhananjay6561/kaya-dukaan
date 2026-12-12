@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,7 +26,21 @@ type TTS struct {
 	mu    sync.Mutex
 	cache map[string][]byte
 	order []string
+
+	rest      time.Duration
+	outages   int
+	restUntil time.Time
 }
+
+const (
+	ttsTimeout = 8 * time.Second
+	ttsRest    = time.Minute
+	restAfter  = 3
+)
+
+// ErrResting is returned while ElevenLabs is skipped after repeated outages, so replies go out as
+// text at once instead of each waiting out the timeout.
+var ErrResting = errors.New("elevenlabs: skipped for a minute after repeated outages")
 
 // Options shape how Kaya sounds. The defaults aim for a warm, friendly shopkeeper's helper rather
 // than a crisp announcer: a less rigid delivery, no speaker boost (it sharpens the clone), and a
@@ -46,7 +61,7 @@ func DefaultOptions() Options {
 }
 
 func NewElevenLabs(key, voiceID string, opts Options) *TTS {
-	return &TTS{key: key, voiceID: voiceID, opts: opts, http: &http.Client{Timeout: 30 * time.Second}, cache: map[string][]byte{}}
+	return &TTS{key: key, voiceID: voiceID, opts: opts, http: &http.Client{Timeout: ttsTimeout}, cache: map[string][]byte{}, rest: ttsRest}
 }
 
 // takesTags reports whether the model reads audio tags like "[warm]" as direction, not words.
@@ -94,6 +109,10 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 		t.mu.Unlock()
 		return b, nil
 	}
+	if time.Now().Before(t.restUntil) {
+		t.mu.Unlock()
+		return nil, ErrResting
+	}
 	t.mu.Unlock()
 
 	body, _ := json.Marshal(t.body(text))
@@ -106,13 +125,16 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := t.http.Do(req)
 	if err != nil {
+		t.note(ctx.Err() == nil)
 		return nil, err
 	}
 	defer resp.Body.Close()
 	audio, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
+		t.note(ctx.Err() == nil)
 		return nil, err
 	}
+	t.note(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500)
 	if resp.StatusCode >= 300 {
 		msg := string(audio)
 		if len(msg) > 200 {
@@ -128,6 +150,18 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 
 	t.keep(k, audio)
 	return audio, nil
+}
+
+func (t *TTS) note(down bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !down {
+		t.outages = 0
+		return
+	}
+	if t.outages++; t.outages >= restAfter {
+		t.restUntil = time.Now().Add(t.rest)
+	}
 }
 
 const cachedLines = 300
