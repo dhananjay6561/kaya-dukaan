@@ -100,7 +100,8 @@ const T = {
   },
 };
 const t = (k, n) => String((T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k).replace("{n}", n ?? "");
-const kindChip = (kind) => `<span class="chip ${kind}">${esc(kind === "credit" ? t("chipCredit") : t("chipPaid"))}</span>`;
+const kindOf = (kind) => (kind === "credit" ? "credit" : "payment");
+const kindChip = (kind) => `<span class="chip ${kindOf(kind)}">${esc(kind === "credit" ? t("chipCredit") : t("chipPaid"))}</span>`;
 
 function applyLang() {
   document.documentElement.lang = S.lang.slice(0, 2);
@@ -476,7 +477,7 @@ function renderLedger(list) {
     .map(
       (e) => `<li class="${e.undone_at ? "undone" : ""} ${S.flashEntry === e.id ? "flash" : ""}">
       <span class="who"><span class="nm">${esc(e.customer_name)}</span> ${kindChip(e.kind)} <span class="ts">${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · undone" : ""}</span></span>
-      <span class="amt ${e.kind}">${rs(e.amount)}</span>
+      <span class="amt ${kindOf(e.kind)}">${rs(e.amount)}</span>
       ${e.transcript ? `<span class="said">${e.audio_id ? `<button class="iconbtn" data-audio="${e.audio_id}" title="Play the original voice note">${ICON.play}</button>` : ""}“${esc(e.transcript)}”</span>` : ""}
     </li>`
     )
@@ -602,7 +603,7 @@ function cardHTML(card) {
   switch (card.type) {
     case "entry":
       return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.kind === "credit" ? t("lblCredit") : t("lblPaid"))} · ${esc(d.customer)}</span>${kindChip(d.kind)}</div>
-        <div class="rc-row"><span class="amt ${d.kind}">${rs(d.amount)}</span><span>${esc(t("baaki"))} <b>${rs(d.balance)}</b></span></div>
+        <div class="rc-row"><span class="amt ${kindOf(d.kind)}">${rs(d.amount)}</span><span>${esc(t("baaki"))} <b>${rs(d.balance)}</b></span></div>
         ${d.items ? `<div class="said">${esc(d.items)}</div>` : ""}</div>`;
     case "balance":
       return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.customer)}</span><span class="amt">${rs(d.balance)}</span></div>
@@ -614,9 +615,9 @@ function cardHTML(card) {
     case "dues":
       return d && d.length ? `<div class="rc"><ul>${d.slice(0, 6).map((c) => `<li><span>${esc(c.name)}</span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>` : "";
     case "order_confirm":
-      return `<div class="rc"><div class="lbl">${esc(t("orderDraft"))}</div><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)}</span><span class="muted">${esc(o.distributor)}</span></li>`).join("")}</ul></div>`;
+      return `<div class="rc"><div class="lbl">${esc(t("orderDraft"))}</div><ul>${d.map((o) => `<li><span>${esc(o.qty)} ${esc(o.unit)} ${esc(o.product)}</span><span class="muted">${esc(o.distributor)}</span></li>`).join("")}</ul></div>`;
     case "order_placed":
-      return `<div class="rc"><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)} → ${esc(o.distributor)}</span><span class="chip ${o.sent ? "ok" : "warn"}">${o.sent ? "sent" : "confirmed"}</span></li>`).join("")}</ul></div>`;
+      return `<div class="rc"><ul>${d.map((o) => `<li><span>${esc(o.qty)} ${esc(o.unit)} ${esc(o.product)} → ${esc(o.distributor)}</span><span class="chip ${o.sent ? "ok" : "warn"}">${o.sent ? "sent" : "confirmed"}</span></li>`).join("")}</ul></div>`;
     case "reminders":
       return d && d.length ? `<div class="rc"><ul>${d.map((r) => `<li><span>${esc(r.customer)} · ${rs(r.amount)}</span><span class="chip ${r.status === "sent" ? "ok" : "warn"}">${r.status === "sent" ? "sent" : "ready"}</span></li>`).join("")}</ul></div>` : "";
     case "undo":
@@ -624,7 +625,7 @@ function cardHTML(card) {
     case "status":
       return d && d.length ? `<div class="rc"><ul>${d.map((a) => `<li><span style="${a.undone_at ? "text-decoration:line-through" : ""}">${esc(a.summary)}</span><span class="muted">${ago(a.created_at)}</span></li>`).join("")}</ul></div>` : "";
     case "stock":
-      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}${d.delta ? ` · ${d.delta > 0 ? "+" : ""}${d.delta} ${esc(d.unit)}` : ""}</span><span class="amt ${d.stock <= d.reorder_level ? "credit" : ""}">${d.stock} ${esc(d.unit)}</span></div><div class="said">${esc(t("reorderAt", d.reorder_level + " " + d.unit))}</div></div>` : "";
+      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}${d.delta ? ` · ${d.delta > 0 ? "+" : ""}${esc(d.delta)} ${esc(d.unit)}` : ""}</span><span class="amt ${d.stock <= d.reorder_level ? "credit" : ""}">${esc(d.stock)} ${esc(d.unit)}</span></div><div class="said">${esc(t("reorderAt", d.reorder_level + " " + d.unit))}</div></div>` : "";
     case "unclear":
       return d && d.heard ? `<div class="rc"><span class="lbl">Heard (not saved)</span><div class="said">“${esc(d.heard)}”</div></div>` : "";
   }
