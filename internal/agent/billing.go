@@ -88,6 +88,20 @@ func suspendedLine(lang string) *Reply {
 	return r
 }
 
+// VoiceRefused is the reply to a voice note Kaya will not hear: too long, or past the shop's voice
+// notes for the day. Like the off line it is only Hindi or English.
+func VoiceRefused(lang string, usedUp bool) string {
+	l := lVoiceTooLong
+	if usedUp {
+		l = lVoiceUsedUp
+	}
+	if lang != "en" {
+		lang = "hi"
+	}
+	text, _ := l.in(lang)
+	return text
+}
+
 // warnDue adds the plan-ended line to the reply of an onboarded due shop, at most once a day, and
 // never to a slow-down reply. The reply may
 // already have written to the khata, so a failure is only logged.

@@ -40,6 +40,8 @@ type ContactInput struct {
 	Text      string
 	Audio     []byte
 	AudioMime string
+	// Voice is a voice note that came without its audio, as one too big to download.
+	Voice bool
 	// Hear turns the voice note into text for the shop it goes to, "" when it cannot. It is only
 	// called once a shop that is not suspended will get the message.
 	Hear func(ctx context.Context, shop *store.Shop) (string, error)
@@ -80,7 +82,7 @@ func (a *Agent) Contact(ctx context.Context, in ContactInput) (reply string, han
 	if !a.contactAllow(in.Phone, time.Now()) {
 		return "", true, nil
 	}
-	msg := contactMsg{text: strings.TrimSpace(in.Text), voice: len(in.Audio) > 0, audio: in.Audio, mime: in.AudioMime}
+	msg := contactMsg{text: strings.TrimSpace(in.Text), voice: len(in.Audio) > 0 || in.Voice, audio: in.Audio, mime: in.AudioMime}
 	ref, msgs, picked, reply, err := a.routeContact(ctx, in.Phone, msg, refs)
 	if err != nil || ref == nil {
 		return reply, true, err
