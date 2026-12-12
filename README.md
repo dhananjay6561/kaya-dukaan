@@ -575,7 +575,7 @@ Each layer has a working default and an upgrade. The status button in the dashbo
 | Layer | Without keys | With keys (`.env`) |
 | --- | --- | --- |
 | Speech to text | Browser speech recognition (Chrome/Edge, `hi-IN`, `en-IN`, `kn-IN`, `ta-IN`) | Groq Whisper (`whisper-large-v3-turbo`) with confidence scores and a vocabulary prompt of the shop's customer names |
-| Understanding | Built-in Hindi/Hinglish/English parser | Groq LLM (`openai/gpt-oss-120b`) returning strict JSON, checked against the transcript; falls back to the built-in parser on any error |
+| Understanding | Built-in Hindi/Hinglish/English parser | Groq LLM (`openai/gpt-oss-120b`) returning strict JSON, checked against the transcript; falls back to the built-in parser on any error, or when the models together take more than 8 s (5 s per model); after three outages in a row the models are skipped for a minute |
 | Khata | Postgres | Postgres |
 | Spoken reply | Browser voice (Hindi voice where available) | ElevenLabs, with every rendered line cached so repeated phrases cost nothing |
 | WhatsApp | Off | Link a number from the dashboard (QR code or phone number code) |
