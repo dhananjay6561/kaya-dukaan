@@ -37,7 +37,9 @@ func TestARemovedHelperCanBeAddedBack(t *testing.T) {
 	h.addHelper(ownerA, helperA)
 	h.expect(ownerA, "98xxxx12 ko hatao", "को हटा दिया")
 	h.expect(helperA, "Ramesh ne 200 udhaar liya", "मैं काया हूँ")
-	h.expect(helperA, h.code(ownerA), "Shree Ganesh Kirana में हेल्पर हैं")
+	code := h.code(ownerA)
+	h.expect(helperA, code, "कोड एक बार और भेजिए")
+	h.expect(helperA, code, "Shree Ganesh Kirana में हेल्पर हैं")
 	if shop, m := h.whoIs(helperA); shop.ID != shopA || !m.IsHelper() {
 		t.Fatalf("the re-added helper finds %+v as %+v", shop, m)
 	}
