@@ -313,6 +313,36 @@ test("clicking three languages quickly leaves the screen and the saved language 
   assert.equal(saved, "ta", `the screen is in ${ui} but the shop saved ${saved}`);
 });
 
+/* ---------- server values in chat cards ---------- */
+
+test("number and kind fields in a chat card are shown as text", async () => {
+  const page = await openPage();
+  const P = `<img src=x onerror="window.__xss=(window.__xss||0)+1"><svg onload="window.__xss=(window.__xss||0)+1"></svg>`;
+  const per = await page.evaluate((p) => {
+    const cards = {
+      "entry.kind": { type: "entry", data: { kind: p, customer: "A", amount: 5, balance: 5 } },
+      "balance.entries[].kind": { type: "balance", data: { customer: "A", balance: 5, entries: [{ kind: p, amount: 5, created_at: new Date().toISOString() }] } },
+      "order_confirm[].qty": { type: "order_confirm", data: [{ qty: p, unit: "kg", product: "A", distributor: "B" }] },
+      "order_placed[].qty": { type: "order_placed", data: [{ qty: p, unit: "kg", product: "A", distributor: "B" }] },
+      "stock.delta": { type: "stock", data: { product: "A", unit: "kg", delta: p, stock: 1, reorder_level: 2 } },
+      "stock.stock": { type: "stock", data: { product: "A", unit: "kg", delta: 1, stock: p, reorder_level: 2 } },
+    };
+    const out = {};
+    for (const [k, c] of Object.entries(cards)) {
+      const d = document.createElement("div");
+      d.innerHTML = cardHTML(c);
+      document.body.append(d);
+      out[k] = d.querySelectorAll("img, svg, [onerror], [onload]").length;
+    }
+    return out;
+  }, P);
+  await sleep(300);
+  const ran = await page.evaluate(() => window.__xss || 0);
+  await close(page);
+  assert.deepEqual(per, { "entry.kind": 0, "balance.entries[].kind": 0, "order_confirm[].qty": 0, "order_placed[].qty": 0, "stock.delta": 0, "stock.stock": 0 });
+  assert.equal(ran, 0);
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
