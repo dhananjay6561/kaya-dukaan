@@ -33,6 +33,7 @@ type Client struct {
 	budget  time.Duration // one ChatJSON call, every model together
 	attempt time.Duration // one model
 	rest    time.Duration // how long chat is skipped after restAfter outages in a row
+	stt     time.Duration // one transcription
 
 	mu        sync.Mutex
 	outages   int
@@ -43,12 +44,13 @@ const (
 	chatBudget  = 8 * time.Second
 	chatAttempt = 5 * time.Second
 	chatRest    = time.Minute
+	sttTimeout  = 20 * time.Second
 	restAfter   = 3
 )
 
 // ErrResting is returned while chat is skipped after repeated outages, so the caller's built-in
 // parser answers at once instead of every message waiting out the budget again.
-var ErrResting = errors.New("groq: chat skipped for a minute after repeated outages")
+var ErrResting = errors.New("groq: skipped for a minute after repeated outages")
 
 // New takes the chat models in order of preference. When one is rate limited or down, the next one
 // answers, since each model has its own limits. A model named twice is tried once.
@@ -60,7 +62,7 @@ func New(key, sttModel string, chatModels ...string) *Client {
 		}
 	}
 	return &Client{key: key, sttModel: sttModel, chatModels: models, http: &http.Client{Timeout: 45 * time.Second},
-		budget: chatBudget, attempt: chatAttempt, rest: chatRest}
+		budget: chatBudget, attempt: chatAttempt, rest: chatRest, stt: sttTimeout}
 }
 
 // StatusError is a non-2xx answer from Groq.
@@ -104,8 +106,15 @@ var whisperLangs = map[string]string{
 }
 
 // Transcribe runs Whisper. Confidence comes from the segments' average log-probability and
-// no-speech probability, so noise and silence come back low.
+// no-speech probability, so noise and silence come back low. It shares the chat's outage rest, since
+// a hung Groq usually hangs both.
 func (c *Client) Transcribe(ctx context.Context, audio []byte, filename, lang, prompt string) (*Transcript, error) {
+	if c.resting(time.Now()) {
+		return nil, ErrResting
+	}
+	caller := ctx
+	ctx, cancel := context.WithTimeout(ctx, c.stt)
+	defer cancel()
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	part, err := w.CreateFormFile("file", filename)
@@ -141,8 +150,12 @@ func (c *Client) Transcribe(ctx context.Context, audio []byte, filename, lang, p
 		} `json:"segments"`
 	}
 	if err := c.do(req, &out); err != nil {
+		if caller.Err() == nil {
+			c.note(outage(err))
+		}
 		return nil, err
 	}
+	c.note(false)
 	t := &Transcript{Text: strings.TrimSpace(out.Text), Lang: whisperLangs[strings.ToLower(out.Language)], Confidence: 1}
 	if t.Lang == "" && len(out.Language) == 2 {
 		t.Lang = out.Language
