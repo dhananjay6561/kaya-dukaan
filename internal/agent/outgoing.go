@@ -10,27 +10,20 @@ import (
 )
 
 // Messages from Kaya's number to customers and distributors. They have never heard of Kaya, so
-// each one says which shop it is from, who runs it, the owner's own number, and that a reply here
-// reaches the shop. They are in Hinglish, which reads for anyone the shop deals with.
+// each one says which shop it is from and that a reply here reaches the shop. The owner's own
+// number never goes out. They are in Hinglish, which reads for anyone the shop deals with.
 
 const recentLines = 4
 
 // sentFor is who a message to a customer or distributor is sent for.
 type sentFor struct {
-	shop, owner, phone string
+	shop, owner string
 }
 
-func (a *Agent) sentFor(ctx context.Context, shop *store.Shop) sentFor {
+func newSentFor(shop *store.Shop) sentFor {
 	f := sentFor{shop: shop.Name, owner: shop.OwnerName}
 	if f.shop == "" {
 		f.shop = "Dukaan"
-	}
-	owner, err := a.Store.Owner(ctx, shop.ID)
-	if err != nil {
-		a.Log.Warn("owner number for an outgoing message", "shop", shop.ID, "err", err)
-	}
-	if owner != nil && !strings.HasPrefix(owner.Phone, "web-") {
-		f.phone = owner.Phone
 	}
 	return f
 }
@@ -43,23 +36,14 @@ func (f sentFor) from() string {
 }
 
 // footer ends the message. replyHere is false for someone who runs or helps in a shop on Kaya
-// themselves: their reply to this number goes to their own shop, so they are told to write to the
-// shop's number instead.
+// themselves: their reply to this number goes to their own shop, so they are told to talk to the
+// shop instead.
 func (f sentFor) footer(replyHere bool) string {
-	var b strings.Builder
-	if f.phone != "" {
-		fmt.Fprintf(&b, "Dukaan ka number: %s\n", showPhone(f.phone))
+	end := "Yahin jawab denge to dukaan tak pahunch jayega."
+	if !replyHere {
+		end = "Jawab dena ho to seedha dukaan se baat kijiye."
 	}
-	fmt.Fprintf(&b, "_Ye message Kaya ne %s ki taraf se apne aap bheja hai. ", f.shop)
-	switch {
-	case replyHere:
-		b.WriteString("Yahin jawab denge to dukaan tak pahunch jayega._")
-	case f.phone != "":
-		b.WriteString("Jawab dena ho to dukaan ke number par likhiye._")
-	default:
-		b.WriteString("Jawab dena ho to seedha dukaan se baat kijiye._")
-	}
-	return b.String()
+	return fmt.Sprintf("_Ye message Kaya ne %s ki taraf se apne aap bheja hai. %s_", f.shop, end)
 }
 
 // repliesReach reports whether a reply from phone to Kaya's number would reach the shop: not when

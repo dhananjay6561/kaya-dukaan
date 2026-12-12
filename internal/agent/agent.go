@@ -1078,7 +1078,7 @@ func (t *turn) placeOrders(ctx context.Context, orders []pendingOrder) (*Reply, 
 	}
 	var sentTo, savedFor []string
 	var placed []map[string]any
-	from := t.a.sentFor(ctx, t.shop)
+	from := newSentFor(t.shop)
 	for _, did := range distOrder {
 		list := byDist[did]
 		dist := t.data.distributor(&did)
@@ -1214,7 +1214,7 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 	sent, queued := 0, 0
 	var noPhone, off []string
 	var out []map[string]any
-	from := t.a.sentFor(ctx, t.shop)
+	from := newSentFor(t.shop)
 	for _, id := range ids {
 		c := t.data.customer(id)
 		if c == nil || c.Balance <= 0 {
@@ -1289,7 +1289,7 @@ func (t *turn) undo(ctx context.Context) (*Reply, error) {
 	// An order that already reached the distributor needs a cancel message, not just a khata change.
 	if act.RefTable == "orders" {
 		if o, err := t.a.Store.OrderInfo(ctx, t.shop.ID, act.RefID); err == nil && o.Status == "sent" {
-			msg := cancelText(t.a.sentFor(ctx, t.shop), o, o.Phone == "" || t.a.repliesReach(ctx, o.Phone))
+			msg := cancelText(newSentFor(t.shop), o, o.Phone == "" || t.a.repliesReach(ctx, o.Phone))
 			if t.a.Sender != nil && t.a.Sender.Connected() && o.Phone != "" && t.a.Sender.SendText(ctx, o.Phone, msg) == nil {
 				l = l.join(lCancelSent.f(o.Distributor))
 			} else {
