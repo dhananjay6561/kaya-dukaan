@@ -69,7 +69,7 @@ Open **http://localhost:3000**. No keys and no `.env` are needed.
 | "Helper add karo" / "Helpers dikhao" / "98xxxx12 ko hatao" | Gives a 6-digit code for a helper's phone, lists helpers, removes one (see [Owner and helpers](#-owner-and-helpers)) |
 | "Namaste" (new shop) | Setup, one question at a time: ① the shop's name, ② what to call the owner (can be skipped), ③ a first try entry, which comes back as a small khata card with a list of what else to say |
 
-Every day at 9 pm IST (set by `SUMMARY_TIME`, which the first-entry message also tells the owner) Kaya speaks the day's summary, greeting the owner by name when they gave one. **Play today's summary** in the ⋯ menu runs it now.
+Every day at 9 pm IST (set by `SUMMARY_TIME`, which the first-entry message also tells the owner) Kaya speaks the day's summary, greeting the owner by name when they gave one. A shop missed at that minute, because the app or the database was down, gets it at the next check that day (every 30 seconds); a shop set up after that time gets its first one the next day. Up to 16 shops are sent at once, and a voice note that fails never holds up the text. **Play today's summary** in the ⋯ menu runs it now.
 
 ## ✨ Built for noisy shops and real speech
 
@@ -267,6 +267,7 @@ Amounts are whole rupees (`BIGINT`, no paise). Every `shop_id` is `NOT NULL` wit
 | `plan` | `TEXT` | not null, default `'trial'`, `CHECK` in (`trial`, `paid`) | `trial`, or `paid` once a super admin marks the shop paid. A `paid` shop always has a `paid_until` (`CHECK`). |
 | `admin_paused` | `BOOLEAN` | not null, default `false` | The super admin's pause. It suspends the shop, and no owner message can change it (unlike `paused`). |
 | `due_warned_at` | `TIMESTAMPTZ` | nullable | When the last "plan is over" line went out, so it goes out at most once a day (IST). |
+| `summary_on` | `DATE` | nullable | The IST day whose scheduled summary this shop last got. It is claimed before the summary is made, so a restart or a second instance never sends it twice, and given back if the summary could not be made. |
 
 Unique index `shops_one_demo` on `(is_demo) WHERE is_demo`. The billing status (`trial`, `active`, `due`, `suspended`) is not stored. It is worked out on every read from `paid_until`, `plan`, `admin_paused` and `GRACE_PERIOD`; see [Trial, due and paused shops](#-trial-due-and-paused-shops).
 
