@@ -195,6 +195,7 @@ let es = null;
 let opened = 0;
 let backoff = 1000;
 let retryTimer = null;
+let streamBroke = false;
 
 // The browser retries a dropped stream by itself, but an HTTP error (a proxy's 502 during a
 // deploy) closes it for good, so that case is retried here.
@@ -203,7 +204,9 @@ function listen() {
   clearTimeout(retryTimer);
   const src = (es = new EventSource("/api/events"));
   src.onerror = () => {
-    if (src !== es || src.readyState !== EventSource.CLOSED) return;
+    if (src !== es) return;
+    streamBroke = true;
+    if (src.readyState !== EventSource.CLOSED) return;
     retryTimer = setTimeout(listen, backoff);
     backoff = Math.min(backoff * 2, 30000);
   };
@@ -211,9 +214,10 @@ function listen() {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "hello") {
-      // Every (re)connection resyncs, so nothing that happened while we were away is missed;
-      // a raised backoff means even the first connection had to be retried.
-      if (opened++ > 0 || backoff > 1000) resync();
+      // Every (re)connection resyncs, so nothing that happened while we were away is missed,
+      // including when the very first connection had to be retried.
+      if (opened++ > 0 || streamBroke) resync();
+      streamBroke = false;
       backoff = 1000;
       return;
     }
