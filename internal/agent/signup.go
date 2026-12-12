@@ -44,13 +44,23 @@ type SignupStart struct {
 // SignupState is how a sign-up stands: waiting for the code on WhatsApp, verified (with the shop
 // and the member it signed in as, and whether that shop was just made), or expired.
 type SignupState struct {
-	Status   string `json:"status"`
-	ShopID   int64  `json:"shop_id,omitempty"`
-	MemberID int64  `json:"member_id,omitempty"`
-	Role     string `json:"role,omitempty"`
-	New      bool   `json:"new,omitempty"`
+	Status   SignupStatus `json:"status"`
+	ShopID   int64        `json:"shop_id,omitempty"`
+	MemberID int64        `json:"member_id,omitempty"`
+	Role     string       `json:"role,omitempty"`
+	New      bool         `json:"new,omitempty"`
 }
 
+type SignupStatus string
+
+const (
+	SignupWaiting  SignupStatus = "waiting"
+	SignupVerified SignupStatus = "verified"
+	SignupExpired  SignupStatus = "expired"
+)
+
+// signup waits with doneAt zero, is claimed by the one message that verifies it while its shop is
+// made, and is verified once doneAt is set. A claim that fails is let go.
 type signup struct {
 	phone    string
 	codeHash string
@@ -189,11 +199,11 @@ func (a *Agent) SignupStatus(token string, now time.Time) SignupState {
 	su, ok := s.byToken[hashOf(token)]
 	switch {
 	case !ok:
-		return SignupState{Status: "expired"}
+		return SignupState{Status: SignupExpired}
 	case su.doneAt.IsZero():
-		return SignupState{Status: "waiting"}
+		return SignupState{Status: SignupWaiting}
 	}
-	return SignupState{Status: "verified", ShopID: su.shopID, MemberID: su.memberID, Role: su.role, New: su.isNew}
+	return SignupState{Status: SignupVerified, ShopID: su.shopID, MemberID: su.memberID, Role: su.role, New: su.isNew}
 }
 
 var kayaWord = regexp.MustCompile(`(?i)^\s*kaa?yaa?\b[\s:,.-]*`)
