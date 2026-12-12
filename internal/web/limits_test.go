@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -410,5 +411,55 @@ func TestASuspendedShopsDashboardSettingsChangeNothing(t *testing.T) {
 	}
 	if after := r.rows(); after != before {
 		t.Errorf("a suspended shop's dashboard changed rows: %s -> %s", before, after)
+	}
+}
+
+func TestOpenModeShowsNoFullPhoneNumbers(t *testing.T) {
+	r := newLimitsRig(t)
+	ctx := context.Background()
+	const demoPhone, otherPhone = "919811110001", "919822220002"
+	if err := r.st.AttachPhone(ctx, r.shop, demoPhone); err != nil {
+		t.Fatal(err)
+	}
+	other, err := r.st.CreateShop(ctx, otherPhone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, err := r.st.CreateShop(ctx, "web-abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/api/shops"},
+		{"GET", fmt.Sprintf("/api/shops/%d/state", r.shop)},
+		{"GET", fmt.Sprintf("/api/shops/%d/state", other.ID)},
+		{"POST", fmt.Sprintf("/api/shops/%d/reset", r.shop)},
+	} {
+		code, body := r.do(c.method, c.path, "", nil)
+		if code != http.StatusOK {
+			t.Fatalf("%s %s: %d %.200s", c.method, c.path, code, body)
+		}
+		for _, full := range []string{demoPhone, otherPhone, "web-abc123"} {
+			if strings.Contains(body, full) {
+				t.Errorf("%s %s shows %s", c.method, c.path, full)
+			}
+		}
+	}
+	var list []store.Shop
+	code, body := r.do("GET", "/api/shops", "", nil)
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
+		t.Fatalf("shops: %d %s", code, body)
+	}
+	for _, s := range list {
+		switch s.ID {
+		case other.ID:
+			if s.Phone != store.MaskPhone(otherPhone) {
+				t.Errorf("a WhatsApp shop's number shows as %q, want it masked", s.Phone)
+			}
+		case web.ID:
+			if s.Phone != "" {
+				t.Errorf("a web shop's number shows as %q, want none", s.Phone)
+			}
+		}
 	}
 }
