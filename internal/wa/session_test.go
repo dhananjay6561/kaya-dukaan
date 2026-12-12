@@ -615,7 +615,13 @@ func TestALinkedDeviceKeepsRetryingAFailedFirstConnectionAndSaysSo(t *testing.T)
 	if err := s.ConnectContext(context.Background()); err != nil {
 		t.Fatalf("a linked device's first connection gave up: %v", err)
 	}
-	waitFor(t, "a logged retry", func() bool { return strings.Contains(logs.String(), "whatsapp reconnect failed") })
+	deadline := time.Now().Add(8 * time.Second)
+	for strings.Count(logs.String(), "whatsapp reconnect failed") < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("retrying stopped after %d failed tries", strings.Count(logs.String(), "whatsapp reconnect failed"))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func TestAnUnlinkedDeviceGetsItsConnectionError(t *testing.T) {
