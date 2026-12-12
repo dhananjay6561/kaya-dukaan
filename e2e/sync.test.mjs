@@ -350,6 +350,43 @@ test("the kannada font loads only after kannada is picked", async () => {
   await page.close();
 });
 
+for (const lang of ["ta-IN", "kn-IN"]) {
+  for (const blocked of [false, true]) {
+    test(`${lang} words use one typeface${blocked ? " even when the full font fails" : ""}`, async () => {
+      await freshDemo();
+      const ctx = await browser.createBrowserContext();
+      const page = await ctx.newPage();
+      await page.setViewport({ width: 1440, height: 900 });
+      if (blocked) {
+        await page.setRequestInterception(true);
+        page.on("request", (r) => (/Anek\+(Tamil|Kannada):wght@400;500;600/.test(decodeURIComponent(r.url())) ? r.abort() : r.continue()));
+      }
+      await page.evaluateOnNewDocument((l) => localStorage.setItem("kd.lang", l), lang);
+      await page.goto(BASE, { waitUntil: "load" });
+      await ready(page);
+      await page.evaluate(() => document.fonts.ready);
+      await new Promise((r) => setTimeout(r, 500));
+      const cdp = await page.createCDPSession();
+      await cdp.send("DOM.enable");
+      await cdp.send("CSS.enable");
+      const { root } = await cdp.send("DOM.getDocument");
+      const faces = async (sel) => {
+        const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: sel });
+        const { fonts } = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
+        return [...new Set(fonts.map((f) => f.familyName.replace(/ (Regular|Medium|SemiBold)$/, "")))].filter((f) => f !== "Anek Latin");
+      };
+      const label = await faces("#micLabel");
+      assert.equal(label.length, 1, `the mic label mixes typefaces: ${label}`);
+      if (!blocked) assert.match(label[0], /^Anek (Tamil|Kannada)$/);
+      for (const b of ["kn-IN", "ta-IN"]) {
+        const f = await faces(`#langs [data-lang="${b}"]`);
+        assert.equal(f.length, 1, `the ${b} button mixes typefaces: ${f}`);
+      }
+      await ctx.close();
+    });
+  }
+}
+
 test("a start-up error is shown on a wide screen", async () => {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
