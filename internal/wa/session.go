@@ -83,6 +83,7 @@ type Client struct {
 	waitQR     time.Duration
 
 	life sync.Mutex // serialises starting, restarting and logging out
+	run  context.Context
 
 	mu      sync.RWMutex
 	sess    session
@@ -185,17 +186,24 @@ func (c *Client) Connected() bool {
 	return c.sess != nil && c.state == Connected && c.sess.IsConnected()
 }
 
-// Start connects the stored device, or starts linking a new one.
+// Start connects the stored device, or starts linking a new one. Every session, including the ones
+// Fresh, Repair and PairCode start later, lives as long as ctx.
 func (c *Client) Start(ctx context.Context) error {
 	c.life.Lock()
 	defer c.life.Unlock()
+	c.run = ctx
 	return c.start(ctx)
 }
 
+// start makes a new session; ctx only bounds finding the stored device. Callers hold c.life.
 func (c *Client) start(ctx context.Context) error {
 	s, err := c.newSession(ctx)
 	if err != nil {
 		return err
+	}
+	ctx = c.run
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	s.AddEventHandler(func(evt any) { c.onEvent(ctx, s, evt) })
 	c.mu.Lock()
