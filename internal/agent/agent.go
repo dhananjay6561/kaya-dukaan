@@ -41,6 +41,7 @@ type Agent struct {
 	offAt     map[[2]int64]time.Time
 	tries     map[string][]time.Time
 	shopTries map[int64][]time.Time
+	su        signups
 
 	contactHits map[string][]time.Time
 
@@ -53,8 +54,12 @@ type Agent struct {
 	Translate nlu.ChatJSON
 	Sender    Sender
 	SummaryAt string // when the daily summary goes out, HH:MM IST; "" is 21:00
-	OnChange  func(shopID int64)
-	Log       *slog.Logger
+	SignupURL string // where a number that belongs to no shop is sent to sign up; "" leaves the link out
+	// SignupOnly lets a number with no shop in only with a sign-up code. Off, any number that
+	// messages Kaya starts a shop, as in a demo.
+	SignupOnly bool
+	OnChange   func(shopID int64)
+	Log        *slog.Logger
 }
 
 type Input struct {

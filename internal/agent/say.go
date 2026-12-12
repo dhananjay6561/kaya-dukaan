@@ -15,6 +15,11 @@ type line struct {
 	hi, hiSpeak, en string
 }
 
+// is reports whether r says l, in any language.
+func (r *Reply) is(l line) bool {
+	return r != nil && (r.Text == l.hi || r.Text == l.hiSpeak || r.Text == l.en)
+}
+
 func (l line) f(args ...any) line {
 	return line{fmt.Sprintf(l.hi, args...), fmt.Sprintf(l.hiSpeak, args...), fmt.Sprintf(l.en, args...)}
 }
@@ -113,6 +118,10 @@ var (
 	lBadCode        = line{"Ye code sahi nahi hai ya purana ho gaya. Malik se naya code mangiye.", "ये कोड सही नहीं है या पुराना हो गया। मालिक से नया कोड माँगिए।", "That code is wrong or has expired. Please ask the owner for a new one."}
 	lCodeTaken      = line{"Ye number pehle se ek dukaan se juda hai, isliye helper nahi ban sakta.", "ये नंबर पहले से एक दुकान से जुड़ा है, इसलिए हेल्पर नहीं बन सकता।", "This number already belongs to a shop, so it can't join as a helper."}
 	lCodeWait       = line{"Bahut galat code aaye. Thodi der baad koshish kijiye.", "बहुत गलत कोड आए। थोड़ी देर बाद कोशिश कीजिए।", "Too many wrong codes. Please try again later."}
+	lSignupStale    = line{"Ye code nahi chala: galat hai, purana ho gaya ya pehle hi use ho chuka. App mein naya code lekar phir bhejiye.", "ये कोड नहीं चला: गलत है, पुराना हो गया या पहले ही इस्तेमाल हो चुका। ऐप में नया कोड लेकर फिर भेजिए।", "That code didn't work: it's wrong, expired or already used. Get a new code in the app and send it again."}
+	lSignedIn       = line{"Number verify ho gaya, aap app mein login ho gaye. Ye code sirf aapke apne app ke liye tha. Agar kisi aur ke kehne par bheja hai, to turant Kaya team ko bataiye.", "नंबर वेरिफ़ाई हो गया, आप ऐप में लॉगिन हो गए। ये कोड सिर्फ़ आपके अपने ऐप के लिए था। अगर किसी और के कहने पर भेजा है, तो तुरंत काया टीम को बताइए।", "Your number is verified and you're signed in to the app. This code was only for your own app. If someone else asked you to send it, tell the Kaya team right away."}
+	lNotSignedUp    = line{"Namaste! Kaya Dukaan sirf registered dukaanon ke liye hai. Judne ke liye Kaya app se sign up kijiye.", "नमस्ते! काया दुकान सिर्फ़ रजिस्टर्ड दुकानों के लिए है। जुड़ने के लिए काया ऐप से साइन अप कीजिए।", "Namaste! Kaya Dukaan is only for registered shops. To join, please sign up in the Kaya app."}
+	lSignupAt       = line{"Yahan se: %s", "यहाँ से: %s", "Here: %s"}
 	lNoHelpers      = line{"Abhi koi helper nahi hai. Jodne ke liye 'Helper add karo' boliye.", "अभी कोई हेल्पर नहीं है। जोड़ने के लिए 'हेल्पर ऐड करो' बोलिए।", "You have no helpers yet. Say 'add a helper' to add one."}
 	lHelpers        = line{"Aapke helper: %s.", "आपके हेल्पर: %s।", "Your helpers: %s."}
 	lHelperJoined   = line{"%s ab aapki dukaan mein helper hai.", "%s अब आपकी दुकान में हेल्पर है।", "%s is now a helper in your shop."}
@@ -172,6 +181,10 @@ func sayRich(r rich, lang string) *Reply {
 }
 
 var (
+	rSignedUp = rich{
+		line{"Number verify ho gaya ✅", "नंबर वेरिफ़ाई हो गया ✅", "Your number is verified ✅"},
+		line{"Number verify ho gaya.", "नंबर वेरिफ़ाई हो गया।", "Your number is verified."},
+	}
 	rIntro = rich{
 		line{"Namaste 🙏 Main Kaya hoon, aapki dukaan ki munim.", "नमस्ते 🙏 मैं काया हूँ, आपकी दुकान की मुनीम।", "Namaste 🙏 I'm Kaya, your shop's munim."},
 		line{"Namaste, main Kaya hoon, aapki dukaan ki munim.", "नमस्ते, मैं काया हूँ, आपकी दुकान की मुनीम।", "Namaste, I'm Kaya, your shop's munim."},

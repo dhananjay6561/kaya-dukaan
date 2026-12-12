@@ -55,6 +55,7 @@ type Server struct {
 	adminBusy  bool
 	adminKick  chan struct{}
 	logins     loginLimiter
+	starts     startLimiter
 
 	authMu         sync.Mutex
 	sessionsBefore int64
@@ -97,6 +98,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/whatsapp/repair", s.repair)
 	mux.HandleFunc("POST /api/whatsapp/pair-code", s.pairCode)
 	s.adminRoutes(mux)
+	s.signupRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	return logRequests(s.Log, mux)
 }
