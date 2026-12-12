@@ -194,3 +194,12 @@ BEGIN
         ALTER TABLE messages ADD CONSTRAINT messages_role_check CHECK (role IN ('owner', 'kaya', 'contact'));
     END IF;
 END $$;
+
+CREATE TABLE IF NOT EXISTS contact_state (
+    phone       TEXT NOT NULL,
+    key         TEXT NOT NULL,
+    value       JSONB NOT NULL DEFAULT '{}',
+    expires_at  TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (phone, key)
+);
+CREATE INDEX IF NOT EXISTS contact_state_phone_expires ON contact_state (phone, expires_at);
