@@ -907,10 +907,10 @@ function bindUI() {
   $("#tabs").addEventListener("keydown", (e) => {
     const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
     const i = tabs.indexOf(document.activeElement);
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-    if (!step || i < 0) return;
+    const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined || i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    const next = tabs[(i + step + tabs.length) % tabs.length];
+    const next = tabs[(to + tabs.length) % tabs.length];
     next.focus();
     showTab(next.dataset.tab);
   });
