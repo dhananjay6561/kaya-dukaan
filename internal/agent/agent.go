@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
+	"github.com/dhananjay6561/kaya-dukaan/internal/limits"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 	"github.com/dhananjay6561/kaya-dukaan/internal/store"
 )
@@ -706,6 +707,9 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 			}
 			return t.say(lAskCustomer.f(rupees(amount))).with("ask", nil), nil
 		}
+		if in.TooBig {
+			return t.say(amountTooBig()).with("unsure", nil), nil
+		}
 		return t.say(lNotSure).with("unsure", nil), nil
 	}
 	if in.Confidence > 0 && in.Confidence < minSure {
@@ -716,6 +720,8 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 	switch {
 	case len(ties) > 1:
 		return t.askChoose(ctx, pe, ties)
+	case cust == nil && amount <= 0 && in.TooBig:
+		return t.say(amountTooBig()).with("unsure", nil), nil
 	case cust == nil && (amount <= 0 || !plausibleName(newName)):
 		return t.say(lNotSure).with("unsure", nil), nil
 	case cust == nil:
@@ -725,6 +731,9 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 		pe.CustomerID, pe.Call = cust.ID, call
 		if err := t.setPending(ctx, pendAskAmount, pe); err != nil {
 			return nil, err
+		}
+		if in.TooBig {
+			return t.say(amountTooBig().join(lAskAmount.f(call))).with("ask", nil), nil
 		}
 		return t.say(lAskAmount.f(call)).with("ask", nil), nil
 	}
@@ -893,6 +902,9 @@ func (t *turn) balanceOf(ctx context.Context, id int64, call string) (*Reply, er
 
 func (t *turn) reorder(ctx context.Context) (*Reply, error) {
 	in := t.intent
+	if in.TooBig {
+		return t.say(qtyTooBig()).with("unsure", nil), nil
+	}
 	var orders []pendingOrder
 	if in.Product != "" {
 		var prod *store.Product
@@ -1006,6 +1018,9 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	prod := t.findProduct(in.Product)
 	if prod == nil {
 		return t.say(lWhichProduct).with("ask", nil), nil
+	}
+	if in.Qty <= 0 && in.TooBig {
+		return t.say(qtyTooBig().join(lAskQty.f(prod.Name, prod.Unit))).with("ask", nil), nil
 	}
 	if in.Qty <= 0 {
 		return t.say(lAskQty.f(prod.Name, prod.Unit)).with("ask", nil), nil
@@ -1790,13 +1805,24 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 
 	switch pendingKind(p.Kind) {
 	case pendAskAmount:
-		amount := in.Amount
-		if amount == 0 {
+		amount, tooBig, unclear := in.Amount, in.TooBig, nlu.UnclearNumber(t.text)
+		if amount == 0 && !unclear {
 			for _, n := range nlu.Numbers(nlu.Tokens(t.text)) {
-				amount = n.Int()
+				amount, unclear = n.Int(), n.Unclear
 			}
 		}
-		if amount > 0 && (in.Customer == "" || in.Type == nlu.Unknown || in.Type == nlu.Yes) {
+		if amount > limits.Amount {
+			amount, tooBig = 0, true
+		}
+		answer := in.Customer == "" || in.Type == nlu.Unknown || in.Type == nlu.Yes
+		if answer && (tooBig || unclear) {
+			l := lAskAmount.f(pe.Call)
+			if tooBig {
+				l = amountTooBig().join(l)
+			}
+			return t.say(l).with("ask", nil), nil
+		}
+		if amount > 0 && answer {
 			if err := clear(); err != nil {
 				return nil, err
 			}
