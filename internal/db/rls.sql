@@ -86,4 +86,22 @@ BEGIN
         DROP POLICY IF EXISTS admin_audit_system ON admin_audit;
         EXECUTE format('CREATE POLICY admin_audit_system ON admin_audit TO %I USING (true) WITH CHECK (true)', sys);
     END IF;
+
+    EXECUTE format('REVOKE ALL ON contact_state FROM %I', app);
+    EXECUTE format('REVOKE TRUNCATE, REFERENCES, TRIGGER ON contact_state FROM %I', sys);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON contact_state TO %I', sys);
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = 'contact_state'::regclass AND relrowsecurity AND relforcerowsecurity) THEN
+        ALTER TABLE contact_state ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+    END IF;
+    FOR pol IN
+        SELECT policyname FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'contact_state'
+            AND permissive = 'PERMISSIVE' AND policyname <> 'contact_state_system'
+    LOOP
+        EXECUTE format('DROP POLICY %I ON contact_state', pol);
+    END LOOP;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'contact_state' AND policyname = 'contact_state_system'
+            AND roles = ARRAY[sys]::name[] AND cmd = 'ALL' AND permissive = 'PERMISSIVE' AND qual = 'true' AND with_check = 'true') THEN
+        DROP POLICY IF EXISTS contact_state_system ON contact_state;
+        EXECUTE format('CREATE POLICY contact_state_system ON contact_state TO %I USING (true) WITH CHECK (true)', sys);
+    END IF;
 END $$;
