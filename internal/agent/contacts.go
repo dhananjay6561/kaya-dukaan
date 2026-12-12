@@ -92,6 +92,22 @@ func (a *Agent) Contact(ctx context.Context, in ContactInput) (reply string, han
 	return reply, true, err
 }
 
+// ReminderReply answers a STOP or START from a member of shop own that is meant for another shop
+// that reminded their number in the last store.FreshWindow: it is their opt-out as that shop's
+// customer, never a pause of their own shop. handled is false otherwise.
+func (a *Agent) ReminderReply(ctx context.Context, phone, text string, own int64) (string, bool, error) {
+	if nlu.ReminderWord(text) == "" {
+		return "", false, nil
+	}
+	refs, err := a.Store.ContactsByPhone(ctx, phone)
+	if err != nil || !slices.ContainsFunc(refs, func(r store.ContactRef) bool {
+		return r.ShopID != own && r.Kind == store.KindCustomer && r.Fresh
+	}) {
+		return "", false, err
+	}
+	return a.Contact(ctx, ContactInput{Phone: phone, Text: text})
+}
+
 // routeContact picks the shop a contact's message is for, among the shops that wrote to the number
 // within store.ContactWindow: the one the contact names in answer to an open which-shop question,
 // else the only shop, else the only one that wrote within store.FreshWindow, else the one the
