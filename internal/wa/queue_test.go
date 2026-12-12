@@ -1,10 +1,14 @@
 package wa
 
 import (
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.mau.fi/whatsmeow/types"
 )
 
 func TestOneChatRunsInOrder(t *testing.T) {
@@ -127,6 +131,54 @@ func TestAWaitingWorkerWakesForTheNextMessage(t *testing.T) {
 	case <-second:
 	case <-time.After(time.Second):
 		t.Fatal("the next message waited for the idle timer instead of running at once")
+	}
+}
+
+func TestAFloodIsToldOnceAndANewFloodAgain(t *testing.T) {
+	q := newChatQueue(time.Minute)
+	release, running := make(chan struct{}), make(chan struct{})
+	q.Push("chat-a", func() { close(running); <-release })
+	<-running
+	for i := 0; i < maxWaiting; i++ {
+		q.Push("chat-a", func() {})
+	}
+	firsts := 0
+	for i := 0; i < 10; i++ {
+		if q.Push("chat-a", func() {}) == 1 {
+			firsts++
+		}
+	}
+	if firsts != 1 {
+		t.Fatalf("one flood was told %d times", firsts)
+	}
+	close(release)
+	waitFor(t, "the chat to catch up", func() bool {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		w := q.workers["chat-a"]
+		return w == nil || len(w.jobs) == 0
+	})
+	block := make(chan struct{})
+	defer close(block)
+	started := make(chan struct{})
+	q.Push("chat-a", func() { close(started); <-block })
+	<-started
+	for i := 0; i < maxWaiting; i++ {
+		q.Push("chat-a", func() {})
+	}
+	if n := q.Push("chat-a", func() {}); n != 1 {
+		t.Fatalf("a second flood after catching up was not told (drop %d)", n)
+	}
+}
+
+func TestAFloodNamesTheChatMasked(t *testing.T) {
+	var logs logLines
+	_, c := newRig(t)
+	c.log = slog.New(slog.NewTextHandler(&logs, nil))
+	c.floodWarn(types.JID{User: "919812345678", Server: types.DefaultUserServer})
+	out := logs.String()
+	if !strings.Contains(out, "chat=98xxxx78") || strings.Contains(out, "919812345678") {
+		t.Fatalf("flood warning %q should name the chat masked", out)
 	}
 }
 
