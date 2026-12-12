@@ -33,6 +33,8 @@ type fakeSession struct {
 	pairCalls    []pairCall
 	pairErr      error
 	qrErr        error
+	qrCtx        context.Context
+	connCtx      context.Context
 }
 
 type pairCall struct {
@@ -47,16 +49,20 @@ func (f *fakeSession) AddEventHandler(h whatsmeow.EventHandler) uint32 {
 	return uint32(len(f.handlers))
 }
 
-func (f *fakeSession) GetQRChannel(context.Context) (<-chan whatsmeow.QRChannelItem, error) {
+func (f *fakeSession) GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error) {
+	f.mu.Lock()
+	f.qrCtx = ctx
+	f.mu.Unlock()
 	if f.qrErr != nil {
 		return nil, f.qrErr
 	}
 	return f.qr, nil
 }
 
-func (f *fakeSession) ConnectContext(context.Context) error {
+func (f *fakeSession) ConnectContext(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.connCtx = ctx
 	f.connected = true
 	return nil
 }
@@ -618,6 +624,23 @@ func TestAnUnlinkedDeviceGetsItsConnectionError(t *testing.T) {
 	defer s.Disconnect()
 	if err := s.ConnectContext(context.Background()); err == nil {
 		t.Fatal("an unlinked device swallowed its connection error, and whatsmeow never retries it")
+	}
+}
+
+func TestASessionStartedFromARequestOutlivesIt(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	req, cancel := context.WithCancel(context.Background())
+	if err := c.Fresh(req); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	s := r.session(1)
+	s.mu.Lock()
+	qr, conn := s.qrCtx, s.connCtx
+	s.mu.Unlock()
+	if qr.Err() != nil || conn.Err() != nil {
+		t.Fatal("the link started from the dashboard's request ended with the request, so linking by number could never finish")
 	}
 }
 
