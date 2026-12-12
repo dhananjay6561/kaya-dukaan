@@ -377,11 +377,11 @@ for (const lang of ["ta-IN", "kn-IN"]) {
         return [...new Set(fonts.map((f) => f.familyName.replace(/ (Regular|Medium|SemiBold)$/, "")))].filter((f) => f !== "Anek Latin");
       };
       const label = await faces("#micLabel");
-      assert.ok(label.length <= 1, `the mic label mixes typefaces: ${label}`);
-      if (!blocked) assert.match(String(label[0]), /^Anek (Tamil|Kannada)$/);
+      assert.equal(label.length, 1, `the mic label uses ${label.length} typefaces: ${label}`);
+      if (!blocked) assert.match(label[0], /^Anek (Tamil|Kannada)$/);
       for (const b of ["kn-IN", "ta-IN"]) {
         const f = await faces(`#langs [data-lang="${b}"]`);
-        assert.ok(f.length <= 1, `the ${b} button mixes typefaces: ${f}`);
+        assert.equal(f.length, 1, `the ${b} button uses ${f.length} typefaces: ${f}`);
       }
       await ctx.close();
     });
