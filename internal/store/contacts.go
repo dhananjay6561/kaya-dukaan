@@ -1,0 +1,96 @@
+package store
+
+import (
+	"context"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	KindCustomer    = "customer"
+	KindDistributor = "distributor"
+)
+
+// ContactRef is a shop's customer or distributor found by phone: which shop and which row, nothing
+// more, since the lookup reads across shops.
+type ContactRef struct {
+	ShopID int64
+	Kind   string
+	ID     int64
+	// Sent is whether the shop ever sent this phone a reminder or an order.
+	Sent bool
+}
+
+// Contact is a customer or distributor of one shop, read inside that shop.
+type Contact struct {
+	Kind         string
+	ID           int64
+	Name         string
+	Phone        string
+	RemindersOff bool
+}
+
+// phoneKey is how a saved number is compared: its digits without leading zeros. The indexes on
+// customers and distributors use the same expression.
+func phoneKey(col string) string {
+	return `ltrim(regexp_replace(` + col + `, '[^0-9]', '', 'g'), '0')`
+}
+
+// PhoneKeys are the saved forms that match a WhatsApp number: its digits, and for an Indian number
+// also the ten digits a shop may have saved without 91.
+func PhoneKeys(phone string) []string {
+	var b strings.Builder
+	for _, r := range phone {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	d := strings.TrimLeft(b.String(), "0")
+	if len(d) < 6 {
+		return nil
+	}
+	keys := []string{d}
+	if len(d) == 12 && strings.HasPrefix(d, "91") {
+		keys = append(keys, d[2:])
+	}
+	return keys
+}
+
+// ContactsByPhone finds every shop that saved phone as a customer or distributor, the shop that
+// most recently sent it a reminder or an order first. Like MemberByPhone it reads across shops, so
+// it runs as the system role, and it returns only ids.
+func (s *Store) ContactsByPhone(ctx context.Context, phone string) ([]ContactRef, error) {
+	keys := PhoneKeys(phone)
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	return query(ctx, s.system(), `
+SELECT shop_id, kind, id, last IS NOT NULL FROM (
+  SELECT c.shop_id, 'customer' AS kind, c.id,
+         (SELECT max(r.created_at) FROM reminders r WHERE r.customer_id = c.id AND r.shop_id = c.shop_id AND r.status = 'sent') AS last
+  FROM customers c WHERE `+phoneKey("c.phone")+` = ANY($1)
+  UNION ALL
+  SELECT d.shop_id, 'distributor', d.id,
+         (SELECT max(o.created_at) FROM orders o WHERE o.distributor_id = d.id AND o.shop_id = d.shop_id AND o.status = 'sent')
+  FROM distributors d WHERE `+phoneKey("d.phone")+` = ANY($1)
+) x ORDER BY last DESC NULLS LAST, kind, shop_id, id`, []any{keys}, func(r pgx.CollectableRow) (ContactRef, error) {
+		var c ContactRef
+		err := r.Scan(&c.ShopID, &c.Kind, &c.ID, &c.Sent)
+		return c, err
+	})
+}
+
+// Contact reads one customer or distributor of the shop.
+func (s *Store) Contact(ctx context.Context, shopID int64, kind string, id int64) (*Contact, error) {
+	sql := `SELECT id, name, COALESCE(phone, ''), reminders_off_at IS NOT NULL FROM customers WHERE id = $2 AND shop_id = $1`
+	if kind == KindDistributor {
+		sql = `SELECT id, name, COALESCE(phone, ''), FALSE FROM distributors WHERE id = $2 AND shop_id = $1`
+	}
+	c := Contact{Kind: kind}
+	err := s.shop(shopID).row(ctx, sql, shopID, id).Scan(&c.ID, &c.Name, &c.Phone, &c.RemindersOff)
+	if err != nil {
+		return nil, found(err)
+	}
+	return &c, nil
+}
