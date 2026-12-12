@@ -107,12 +107,8 @@ test("without a shared stream, a hidden tab lets go of its stream and catches up
   const ctx = await browser.createBrowserContext();
   const noLocks = () => Object.defineProperty(Navigator.prototype, "locks", { get: () => undefined });
   const pages = [];
-  for (let i = 0; i < 8; i++) pages.push(await openPage({ ctx, init: noLocks, width: 1024, height: 768, wait: false }));
-  const booted = (p) => p.waitForFunction(() => !document.body.classList.contains("booting") && S.data, { timeout: 15000, polling: 100 }).then(() => true, () => false);
-  const loaded = await Promise.all(pages.map(booted));
-  assert.deepEqual(loaded, Array(8).fill(true), "tabs that finished loading");
+  for (let i = 0; i < 8; i++) pages.push(await openPage({ ctx, init: noLocks, width: 1024, height: 768 }));
   assert.deepEqual(await Promise.all(pages.slice(0, 7).map((p) => p.evaluate(() => es))), Array(7).fill(null), "a hidden tab still holds a stream");
-  await pages[7].waitForFunction(() => opened > 0, { timeout: WAIT });
   await pages[7].evaluate(() => sendText("Sharma ji ne 500 de diye", "tap"));
   await chatHas(pages[7], "Sharma ji के ₹500 जमा कर लिए");
   await say(id, "Pintu ne 120 udhaar liya");
@@ -336,10 +332,15 @@ test("number and kind fields in a chat card are shown as text", async () => {
     }
     return out;
   }, P);
+  const ledger = await page.evaluate((p) => {
+    renderLedger([{ id: 1, kind: p, amount: 5, customer_name: "A", created_at: new Date().toISOString() }]);
+    return document.querySelectorAll("#ledger img, #ledger svg, #ledger [onerror], #ledger [onload]").length;
+  }, P);
   await sleep(300);
   const ran = await page.evaluate(() => window.__xss || 0);
   await close(page);
   assert.deepEqual(per, { "entry.kind": 0, "balance.entries[].kind": 0, "order_confirm[].qty": 0, "order_placed[].qty": 0, "stock.delta": 0, "stock.stock": 0 });
+  assert.equal(ledger, 0, "a ledger row's kind is put in as HTML");
   assert.equal(ran, 0);
 });
 
