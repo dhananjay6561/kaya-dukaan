@@ -309,7 +309,7 @@ function renderCustomers(list, today) {
       const open = S.openCustomer === c.id;
       return `<li>
         <button class="cust ${S.flashCustomer === c.id ? "flash" : ""}" data-cust="${c.id}" aria-expanded="${open}">
-          <span><span class="name">${esc(c.name)}</span> ${c.overdue ? `<span class="chip warn">${esc(t("overdue"))}</span>` : ""}<br><span class="alias">${esc(alias)}</span></span>
+          <span><span class="name">${esc(c.name)}</span> ${c.overdue ? `<span class="chip warn">${esc(t("overdue"))}</span>` : ""}${c.reminders_off ? ` <span class="chip grey">reminders off</span>` : ""}<br><span class="alias">${esc(alias)}</span></span>
           <span><div class="bal ${c.balance <= 0 ? "zero" : ""}">${c.balance > 0 ? rs(c.balance) : c.balance < 0 ? rs(-c.balance) + " " + t("advance") : t("clear")}</div>
           <div class="when">${c.last_entry ? ago(c.last_entry) : ""}</div></span>
         </button>
@@ -365,7 +365,7 @@ function renderStock(products, orders) {
 function renderReminders(list) {
   $("#remindersWrap").hidden = !list.length;
   $("#reminders").innerHTML = list
-    .map((r) => `<li><span>${esc(r.customer_name)} · ${rs(r.amount)}<br><span class="sm">${ago(r.created_at)}</span></span><span class="chip ${r.status === "sent" ? "ok" : r.status === "expired" ? "grey" : "warn"}">${r.status === "sent" ? "sent on WhatsApp" : r.status === "expired" ? "expired" : "ready to send"}</span></li>`)
+    .map((r) => `<li><span>${esc(r.customer_name)} · ${rs(r.amount)}<br><span class="sm">${ago(r.created_at)}</span></span><span class="chip ${r.status === "sent" ? "ok" : r.status === "expired" || r.status === "opted_out" ? "grey" : "warn"}">${r.status === "sent" ? "sent on WhatsApp" : r.status === "expired" ? "expired" : r.status === "opted_out" ? "reminders off" : "ready to send"}</span></li>`)
     .join("");
 }
 
