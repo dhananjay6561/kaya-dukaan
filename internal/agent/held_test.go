@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -61,6 +62,27 @@ func TestStackedEntriesKeepTheOrderSaid(t *testing.T) {
 	data, _ := rep.Card.Data.(map[string]any)
 	if rep.Card.Type != "entry" || data["amount"] != int64(100) || len(rep.Options) != 1 {
 		t.Fatalf("the undo button should belong to the last entry written: %+v %v", rep.Card, rep.Options)
+	}
+}
+
+func TestSetupHoldsAtMostTwentyEntries(t *testing.T) {
+	r := newShopRig(t)
+	want := int64(0)
+	for i := range heldUpTo {
+		r.say(fmt.Sprintf("Ramesh ne %d ka udhaar liya", 101+i))
+		want += int64(101 + i)
+	}
+	rep := r.expect("Suresh ne 500 ka udhaar liya", "20")
+	if strings.Contains(rep.Text, "Suresh") {
+		t.Fatalf("an entry past the limit was promised: %q", rep.Text)
+	}
+	checkSpeakable(t, rep)
+	r.finishSetup("Balaji Stores", "skip")
+	if b, _ := r.balanceOf("Ramesh"); b != want {
+		t.Fatalf("Ramesh %d, want %d", b, want)
+	}
+	if _, ok := r.balanceOf("Suresh"); ok {
+		t.Fatal("an entry past the limit was written")
 	}
 }
 
