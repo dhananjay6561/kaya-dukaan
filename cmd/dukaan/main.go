@@ -170,6 +170,9 @@ func main() {
 				} else if n > 0 {
 					log.Info("queued reminders sent", "count", n)
 				}
+				if _, err := st.DropExpiredContactState(ctx); err != nil {
+					log.Warn("expired contact state", "err", err)
+				}
 			}
 		}
 	}()
