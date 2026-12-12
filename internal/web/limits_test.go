@@ -99,3 +99,35 @@ func TestOversizedJSONBodiesAreRefusedBeforeAnythingIsSaved(t *testing.T) {
 		t.Fatalf("a normal say: %d %s", code, body)
 	}
 }
+
+func TestALongMessageIsKeptOnlyUpToTheLengthLimit(t *testing.T) {
+	r := newLimitsRig(t)
+	ctx := context.Background()
+	off, err := r.st.CreateShop(ctx, "919800000071")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.FinishOnboarding(ctx, off.ID, "Band Kirana", "", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.MakeSuspended(ctx, off.ID); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("ab ", 4000)
+	for _, id := range []int64{r.shop, off.ID} {
+		code, body := r.do("POST", fmt.Sprintf("/api/shops/%d/say", id), "application/json", strings.NewReader(`{"text":"`+long+`"}`))
+		if code != http.StatusOK {
+			t.Fatalf("shop %d: %d %.200s", id, code, body)
+		}
+		if len(body) > 4<<10 {
+			t.Errorf("shop %d: the answer echoed %d bytes back", id, len(body))
+		}
+		var longest int
+		if err := r.pool.QueryRow(ctx, `SELECT COALESCE(max(char_length(text)), 0) FROM messages WHERE shop_id = $1`, id).Scan(&longest); err != nil {
+			t.Fatal(err)
+		}
+		if longest > nlu.MaxInputRunes+1 {
+			t.Errorf("shop %d kept a message of %d characters, want at most %d", id, longest, nlu.MaxInputRunes+1)
+		}
+	}
+}
