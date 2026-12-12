@@ -194,10 +194,10 @@ func (s *Server) adminMAC(issued, nonce string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (s *Server) adminTokenFor(issued time.Time) string {
+func (s *Server) adminTokenFor(issued int64) string {
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw)
-	at, nonce := strconv.FormatInt(issued.UnixMilli(), 10), base64.RawURLEncoding.EncodeToString(raw)
+	at, nonce := strconv.FormatInt(issued, 10), base64.RawURLEncoding.EncodeToString(raw)
 	return at + "." + nonce + "." + s.adminMAC(at, nonce)
 }
 
@@ -228,18 +228,25 @@ func (s *Server) adminAuthed(r *http.Request) bool {
 	if !ok {
 		return false
 	}
+	cutoff, ok := s.sessionsCutoff(r.Context())
+	return ok && issued > cutoff
+}
+
+// sessionsCutoff is the last logout's time, which sessions must be issued after. It is read from the
+// audit log once, then kept in memory.
+func (s *Server) sessionsCutoff(ctx context.Context) (int64, bool) {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
 	if !s.cutoffLoaded && s.Store != nil {
-		before, err := s.Store.AdminSessionsBefore(r.Context())
+		before, err := s.Store.AdminSessionsBefore(ctx)
 		if err != nil {
 			s.Log.Error("admin sessions cutoff", "err", err)
-			return false
+			return 0, false
 		}
 		s.sessionsBefore = max(s.sessionsBefore, before)
 	}
 	s.cutoffLoaded = true
-	return issued > s.sessionsBefore
+	return s.sessionsBefore, true
 }
 
 func secure(r *http.Request) bool {
@@ -290,7 +297,19 @@ func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logins.done(key)
-	http.SetCookie(w, sessionCookie(r, s.adminTokenFor(now), int(adminSession.Seconds())))
+	// A session is stamped after the last logout even when this clock is a little behind the one
+	// that logged out, or the logout was this millisecond; otherwise it would be dead on arrival.
+	cutoff, ok := s.sessionsCutoff(r.Context())
+	if !ok {
+		fail(w, http.StatusInternalServerError, "db", "could not read the last logout")
+		return
+	}
+	issued := max(now.UnixMilli(), cutoff+1)
+	if issued-now.UnixMilli() >= adminSession.Milliseconds() {
+		fail(w, http.StatusServiceUnavailable, "clock_behind", "this server's clock is behind the last logout; fix the clock, then log in")
+		return
+	}
+	http.SetCookie(w, sessionCookie(r, s.adminTokenFor(issued), int(adminSession.Seconds())))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "audited": s.audit(r, "login", nil, nil)})
 }
 
@@ -298,9 +317,9 @@ func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
 // sessions end in memory either way; when the audit line that keeps this across restarts cannot be
 // written, the answer is an error saying so.
 func (s *Server) adminLogout(w http.ResponseWriter, r *http.Request) {
-	before := time.Now().UnixMilli()
 	s.authMu.Lock()
-	s.sessionsBefore = max(s.sessionsBefore, before)
+	before := max(time.Now().UnixMilli(), s.sessionsBefore+1)
+	s.sessionsBefore = before
 	s.authMu.Unlock()
 	s.dropAll(&s.adminSubs)
 	http.SetCookie(w, sessionCookie(r, "", -1))
