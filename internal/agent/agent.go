@@ -1076,6 +1076,7 @@ func (t *turn) placeOrders(ctx context.Context, orders []pendingOrder) (*Reply, 
 	}
 	var sentTo, savedFor []string
 	var placed []map[string]any
+	from := t.a.sentFor(ctx, t.shop)
 	for _, did := range distOrder {
 		list := byDist[did]
 		dist := t.data.distributor(&did)
@@ -1083,7 +1084,7 @@ func (t *turn) placeOrders(ctx context.Context, orders []pendingOrder) (*Reply, 
 		for _, o := range list {
 			lines = append(lines, fmt.Sprintf("• %s: %d %s", o.Product, o.Qty, o.Unit))
 		}
-		msg := fmt.Sprintf("Namaste %s ji, %s se naya order:\n%s\nKripya jaldi bhej dijiye. Dhanyavaad!", dist.Name, t.shop.Name, strings.Join(lines, "\n"))
+		msg := orderText(from, dist.Name, lines)
 		sent := false
 		if t.a.Sender != nil && t.a.Sender.Connected() && dist.Phone != "" {
 			if err := t.a.Sender.SendText(ctx, dist.Phone, msg); err != nil {
@@ -1208,12 +1209,17 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 	sent, queued := 0, 0
 	var noPhone []string
 	var out []map[string]any
+	from := t.a.sentFor(ctx, t.shop)
 	for _, id := range ids {
 		c := t.data.customer(id)
 		if c == nil || c.Balance <= 0 {
 			continue
 		}
-		msg := fmt.Sprintf("Namaste %s, %s se ek chhoti si yaad: aapka %s baaki hai. Jab suvidha ho, chuka dijiye. Dhanyavaad!", c.Name, t.shop.Name, rupees(c.Balance))
+		recent, err := t.a.Store.CustomerEntries(ctx, t.shop.ID, c.ID, recentLines+1)
+		if err != nil {
+			return nil, err
+		}
+		msg := reminderText(from, c, recent)
 		status := "approved"
 		switch {
 		case c.Phone == "":
@@ -1271,7 +1277,7 @@ func (t *turn) undo(ctx context.Context) (*Reply, error) {
 	// An order that already reached the distributor needs a cancel message, not just a khata change.
 	if act.RefTable == "orders" {
 		if o, err := t.a.Store.OrderInfo(ctx, t.shop.ID, act.RefID); err == nil && o.Status == "sent" {
-			msg := fmt.Sprintf("Namaste %s ji, %s ka pichla order cancel hai: %s, %d %s. Kripya na bhejein. Dhanyavaad!", o.Distributor, t.shop.Name, o.Product, o.Qty, o.Unit)
+			msg := cancelText(t.a.sentFor(ctx, t.shop), o)
 			if t.a.Sender != nil && t.a.Sender.Connected() && o.Phone != "" && t.a.Sender.SendText(ctx, o.Phone, msg) == nil {
 				l = l.join(lCancelSent.f(o.Distributor))
 			} else {
