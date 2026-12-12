@@ -15,7 +15,12 @@ import (
 	"github.com/dhananjay6561/kaya-dukaan/internal/web"
 )
 
-const summaryWorkers = 16
+// summaryWorkers make summaries at once; only summaryVoices of them speak at once, since ElevenLabs
+// limits requests in flight per key (5 on Creator) and live replies need room too.
+const (
+	summaryWorkers = 16
+	summaryVoices  = 3
+)
 
 var ist = time.FixedZone("IST", 19800)
 
@@ -66,12 +71,13 @@ func (s *summaries) run(ctx context.Context, now time.Time) {
 		s.log.Warn("daily summary: listing shops failed, trying again", "err", err)
 		return
 	}
+	voices := make(chan struct{}, summaryVoices)
 	jobs := make(chan store.Shop)
 	var wg sync.WaitGroup
 	for range min(summaryWorkers, len(shops)) {
 		wg.Go(func() {
 			for shop := range jobs {
-				s.sendSummary(ctx, shop, day)
+				s.sendSummary(ctx, shop, day, voices)
 			}
 		})
 	}
@@ -85,7 +91,7 @@ func (s *summaries) run(ctx context.Context, now time.Time) {
 	wg.Wait()
 }
 
-func (s *summaries) sendSummary(ctx context.Context, shop store.Shop, day string) {
+func (s *summaries) sendSummary(ctx context.Context, shop store.Shop, day string, voices chan struct{}) {
 	claimed, err := s.st.ClaimSummary(ctx, shop.ID, day)
 	if err != nil {
 		s.log.Warn("daily summary", "shop", shop.ID, "err", err)
@@ -105,11 +111,17 @@ func (s *summaries) sendSummary(ctx context.Context, shop store.Shop, day string
 		}
 		return
 	}
-	if s.srv.WA == nil || !s.srv.WA.Connected() || shop.Phone == "" || strings.HasPrefix(shop.Phone, "web-") {
+	if s.srv.WA == nil || shop.Phone == "" || strings.HasPrefix(shop.Phone, "web-") {
+		return
+	}
+	if !s.srv.WA.Connected() {
+		s.log.Warn("daily summary kept on the dashboard only: whatsapp is not connected", "shop", shop.ID)
 		return
 	}
 	out := &wa.Outgoing{Text: reply.Text}
+	voices <- struct{}{}
 	out.Voice, out.Seconds = s.speak(ctx, reply.Speak)
+	<-voices
 	err = s.srv.WA.SendVoice(ctx, shop.Phone, out)
 	if err != nil && len(out.Voice) > 0 {
 		err = s.srv.WA.SendVoice(ctx, shop.Phone, &wa.Outgoing{Text: out.Text})
