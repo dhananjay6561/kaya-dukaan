@@ -1137,37 +1137,55 @@ func (t *turn) placeOrders(ctx context.Context, orders []pendingOrder) (*Reply, 
 		}
 		byDist[o.DistributorID] = append(byDist[o.DistributorID], o)
 	}
-	var sentTo, savedFor []string
-	var placed []map[string]any
 	from := newSentFor(t.shop)
+	msgs := map[int64]string{}
 	for _, did := range distOrder {
-		list := byDist[did]
 		dist := t.data.distributor(&did)
 		var lines []string
-		for _, o := range list {
+		for _, o := range byDist[did] {
 			lines = append(lines, fmt.Sprintf("• %s: %d %s", o.Product, o.Qty, o.Unit))
 		}
-		msg := orderText(from, dist.Name, lines, dist.Phone == "" || t.a.repliesReach(ctx, dist.Phone))
+		msgs[did] = orderText(from, dist.Name, lines, dist.Phone == "" || t.a.repliesReach(ctx, dist.Phone))
+	}
+	ids := map[int64][]int64{}
+	err := t.a.Store.Atomic(ctx, t.shop.ID, func(ctx context.Context) error {
+		for _, did := range distOrder {
+			dist := t.data.distributor(&did)
+			for _, o := range byDist[did] {
+				pid := o.ProductID
+				id, err := t.a.Store.CreateOrder(ctx, t.shop.ID, did, &pid, o.Qty, o.Unit, msgs[did])
+				if err != nil {
+					return err
+				}
+				if err := t.record(ctx, "order", fmt.Sprintf("Order: %d %s %s → %s", o.Qty, o.Unit, o.Product, dist.Name), "orders", id); err != nil {
+					return err
+				}
+				ids[did] = append(ids[did], id)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var sentTo, savedFor []string
+	var placed []map[string]any
+	for _, did := range distOrder {
+		dist := t.data.distributor(&did)
 		sent := false
 		if t.a.Sender != nil && t.a.Sender.Connected() && dist.Phone != "" {
-			if err := t.a.Sender.SendText(ctx, dist.Phone, msg); err != nil {
+			if err := t.a.Sender.SendText(ctx, dist.Phone, msgs[did]); err != nil {
 				t.a.Log.Warn("order send failed", "err", err)
 			} else {
 				sent = true
 			}
 		}
-		for _, o := range list {
-			pid := o.ProductID
-			id, err := t.a.Store.CreateOrder(ctx, t.shop.ID, did, &pid, o.Qty, o.Unit, msg)
-			if err != nil {
-				return nil, err
-			}
+		for i, o := range byDist[did] {
+			id := ids[did][i]
 			if sent {
-				_ = t.a.Store.SetOrderStatus(ctx, t.shop.ID, id, "sent")
-			}
-			summary := fmt.Sprintf("Order: %d %s %s → %s", o.Qty, o.Unit, o.Product, dist.Name)
-			if err := t.record(ctx, "order", summary, "orders", id); err != nil {
-				return nil, err
+				if err := t.a.Store.SetOrderStatus(ctx, t.shop.ID, id, store.OrderSent); err != nil {
+					t.a.Log.Warn("order sent but not marked", "order", id, "err", err)
+				}
 			}
 			placed = append(placed, map[string]any{"id": id, "product": o.Product, "qty": o.Qty, "unit": o.Unit, "distributor": dist.Name, "sent": sent})
 		}
