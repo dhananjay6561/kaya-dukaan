@@ -26,6 +26,9 @@ func TestADemoResetKeepsTheStagePhones(t *testing.T) {
 	if err := st.SetCustomersPhone(ctx, demo.ID, "919800000002"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.SetRemindersOff(ctx, demo.ID, "919800000002", true); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.ResetDemo(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +50,8 @@ func TestADemoResetKeepsTheStagePhones(t *testing.T) {
 		t.Fatalf("customers after a reset: %v (err %v)", custs, err)
 	}
 	for _, c := range custs {
-		if c.Phone != "919800000002" || !c.Replied {
-			t.Fatalf("after a reset %s has phone %q, replied %v", c.Name, c.Phone, c.Replied)
+		if c.Phone != "919800000002" || !c.Replied || !c.RemindersOff {
+			t.Fatalf("after a reset %s has phone %q, replied %v, reminders off %v", c.Name, c.Phone, c.Replied, c.RemindersOff)
 		}
 	}
 }
