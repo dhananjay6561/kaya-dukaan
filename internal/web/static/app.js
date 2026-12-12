@@ -291,7 +291,10 @@ function live() {
       if (data.join && es && es.readyState === EventSource.OPEN && opened > 0) channel.postMessage({ live: data.join });
       return;
     }
-    if (data.live === me && !opened) opened = 1;
+    if (data.live === me && !opened) {
+      opened = 1;
+      streamBroke = false;
+    }
     if (data.event) onEvent(data.event);
   };
   const lead = () => {
@@ -302,6 +305,7 @@ function live() {
   };
   navigator.locks.request("kd.events", { ifAvailable: true }, (lock) => {
     if (lock) return lead();
+    streamBroke = true;
     channel.postMessage({ join: me });
     navigator.locks.request("kd.events", () => {
       streamBroke = true;
