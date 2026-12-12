@@ -15,12 +15,18 @@ import (
 	kdstore "github.com/dhananjay6561/kaya-dukaan/internal/store"
 )
 
+// MaxAudioBytes is the biggest voice note Kaya downloads; a minute of a WhatsApp voice note is
+// about 100 KB.
+const MaxAudioBytes = 2 << 20
+
 type Incoming struct {
 	Phone     string
 	Name      string
 	Text      string
 	Audio     []byte
 	AudioMime string
+	// TooBig is a voice note over MaxAudioBytes, which is not downloaded.
+	TooBig bool
 }
 
 type Outgoing struct {
@@ -48,6 +54,10 @@ func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	switch {
 	case msg.GetAudioMessage() != nil:
 		a := msg.GetAudioMessage()
+		if a.GetFileLength() > MaxAudioBytes {
+			in.TooBig, in.AudioMime = true, a.GetMimetype()
+			break
+		}
 		data, err := cli.Download(ctx, a)
 		if err != nil {
 			c.log.Warn("voice note download failed", "err", err)
