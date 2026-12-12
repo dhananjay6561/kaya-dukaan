@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kaya Dukaan admin</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2316211B'/%3E%3Ctext x='17' y='45' font-family='Arial' font-weight='700' font-size='34' fill='%23F2F4F0'%3EA%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600&family=Anek+Devanagari:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body class="booting">
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="login-card" autocomplete="on">
+    <div class="mark" aria-hidden="true">K</div>
+    <h1>Kaya Dukaan admin</h1>
+    <p class="muted">Every shop, live.</p>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button class="btn primary" type="submit">Log in</button>
+    <p id="loginError" class="error" role="alert"></p>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">K</div>
+      <div>
+        <div class="title">Kaya Dukaan</div>
+        <div class="muted small">Super admin</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="live" class="live" title="Live updates"><span class="dot"></span><span id="liveText">Connecting</span></span>
+      <button id="logout" class="btn" type="button">Log out</button>
+    </div>
+  </header>
+
+  <section class="kpis" aria-label="Summary">
+    <div class="kpi"><div class="label">Shops</div><div class="figure" id="kShops">0</div><div class="sub" id="kShopsSub">demo not counted</div></div>
+    <div class="kpi"><div class="label">In trial</div><div class="figure" id="kTrial">0</div><div class="sub" id="kSetup">0 still in setup</div></div>
+    <div class="kpi"><div class="label">Due</div><div class="figure" id="kDue">0</div><div class="sub">plan ended, in grace</div></div>
+    <div class="kpi"><div class="label">Suspended</div><div class="figure" id="kSuspended">0</div><div class="sub">incl. paused by admin</div></div>
+    <div class="kpi"><div class="label">Active today</div><div class="figure accent" id="kToday">0</div><div class="sub">wrote since midnight IST</div></div>
+  </section>
+
+  <section class="panel" aria-labelledby="shopsTitle">
+    <div class="panel-head">
+      <h2 id="shopsTitle">Shops</h2>
+      <div class="filters" id="filters" role="group" aria-label="Filter by status"></div>
+    </div>
+    <table class="shops" id="shops">
+      <thead>
+        <tr>
+          <th><button type="button" data-sort="name">Shop</button></th>
+          <th>Phone</th>
+          <th><button type="button" data-sort="joined">Joined</button></th>
+          <th><button type="button" data-sort="active">Last active</button></th>
+          <th class="num"><button type="button" data-sort="entries">Entries 7d</button></th>
+          <th><button type="button" data-sort="status">Billing</button></th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="empty" hidden>No shops match this filter.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="auditTitle">
+    <div class="panel-head">
+      <h2 id="auditTitle">Audit log</h2>
+      <span class="muted small">last 50 admin actions and logins</span>
+    </div>
+    <ol class="audit" id="audit"></ol>
+  </section>
+</div>
+<script src="/admin/admin.js"></script>
+</body>
+</html>

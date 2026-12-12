@@ -24,7 +24,7 @@ BEGIN
         UNION ALL
         (SELECT c.table_name, 'shop_id' FROM information_schema.columns c
          JOIN information_schema.tables tb ON tb.table_schema = c.table_schema AND tb.table_name = c.table_name
-         WHERE c.table_schema = current_schema() AND c.column_name = 'shop_id' AND tb.table_type = 'BASE TABLE'
+         WHERE c.table_schema = current_schema() AND c.column_name = 'shop_id' AND tb.table_type = 'BASE TABLE' AND c.table_name <> 'admin_audit'
          ORDER BY 1)
     LOOP
         IF t <> 'shops' THEN
@@ -60,4 +60,23 @@ BEGIN
             EXECUTE format('CREATE POLICY system_access ON %I TO %I USING (true) WITH CHECK (true)', t, sys);
         END IF;
     END LOOP;
+
+    EXECUTE format('REVOKE ALL ON admin_audit FROM %I', app);
+    EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON admin_audit FROM %I', sys);
+    EXECUTE format('GRANT SELECT, INSERT ON admin_audit TO %I', sys);
+    EXECUTE format('GRANT USAGE ON SEQUENCE %s TO %I', pg_get_serial_sequence('admin_audit', 'id'), sys);
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = 'admin_audit'::regclass AND relrowsecurity AND relforcerowsecurity) THEN
+        ALTER TABLE admin_audit ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+    END IF;
+    FOR pol IN
+        SELECT policyname FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'admin_audit'
+            AND permissive = 'PERMISSIVE' AND policyname <> 'admin_audit_system'
+    LOOP
+        EXECUTE format('DROP POLICY %I ON admin_audit', pol);
+    END LOOP;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'admin_audit' AND policyname = 'admin_audit_system'
+            AND roles = ARRAY[sys]::name[] AND cmd = 'ALL' AND permissive = 'PERMISSIVE' AND qual = 'true' AND with_check = 'true') THEN
+        DROP POLICY IF EXISTS admin_audit_system ON admin_audit;
+        EXECUTE format('CREATE POLICY admin_audit_system ON admin_audit TO %I USING (true) WITH CHECK (true)', sys);
+    END IF;
 END $$;

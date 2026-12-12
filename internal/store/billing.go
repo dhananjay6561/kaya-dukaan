@@ -30,8 +30,9 @@ func (s *Store) updateShop(ctx context.Context, shopID int64, sql string, args .
 	})
 }
 
-// MarkPaid extends the shop's paid time by d. Until the grace runs out it counts on from
-// paid_until, so the grace days are not free; once suspended (or with no paid_until) from now.
+// MarkPaid extends the shop's paid time by d. A trial is free access, so paying during one starts
+// from now. A paid shop paying early and a due shop in its grace count on from paid_until, so the
+// grace days are not free; once suspended (or with no paid_until) it counts from now.
 // Reminders held by the suspension are expired, so no old balance goes out weeks later.
 func (s *Store) MarkPaid(ctx context.Context, shopID int64, d time.Duration) error {
 	if d <= 0 {
@@ -39,6 +40,13 @@ func (s *Store) MarkPaid(ctx context.Context, shopID int64, d time.Duration) err
 	}
 	grace := s.Periods.Grace.Seconds()
 	return s.inShop(ctx, shopID, func(tx pgx.Tx) error {
+		var demo bool
+		if err := tx.QueryRow(ctx, `SELECT is_demo FROM shops WHERE id = $1`, shopID).Scan(&demo); err != nil {
+			return found(err)
+		}
+		if demo {
+			return ErrDemoShop
+		}
 		if _, err := tx.Exec(ctx, `
 UPDATE reminders SET status = 'expired' WHERE shop_id = $1 AND status = 'approved'
   AND EXISTS (SELECT 1 FROM shops WHERE id = $1 AND paid_until + make_interval(secs => $2) <= now())`, shopID, grace); err != nil {
@@ -46,7 +54,7 @@ UPDATE reminders SET status = 'expired' WHERE shop_id = $1 AND status = 'approve
 		}
 		return changed(tx.Exec(ctx, `
 UPDATE shops SET plan = 'paid', paid_until = make_interval(secs => $2) +
-  CASE WHEN paid_until + make_interval(secs => $3) > now() THEN paid_until ELSE now() END
+  CASE WHEN paid_until + make_interval(secs => $3) > now() AND (plan = 'paid' OR paid_until <= now()) THEN paid_until ELSE now() END
 WHERE id = $1`, shopID, d.Seconds(), grace))
 	})
 }

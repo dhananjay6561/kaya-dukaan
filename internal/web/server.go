@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,10 +38,27 @@ type Server struct {
 	Log    *slog.Logger
 	WAWant bool
 
-	watchEvery time.Duration
+	// AdminPassword turns on /admin; AdminKey signs its session cookie (random per start when empty).
+	AdminPassword string
+	AdminKey      []byte
+	// TrustProxy lists the proxies (like a local ngrok or cloudflared) whose X-Forwarded-For names
+	// the client. Empty: the connection's own address is the client.
+	TrustProxy []netip.Prefix
 
-	mu   sync.Mutex
-	subs map[chan string]bool
+	watchEvery time.Duration
+	pingEvery  time.Duration
+
+	mu         sync.Mutex
+	subs       map[chan string]bool
+	adminSubs  map[chan string]bool
+	adminDirty map[int64]bool
+	adminBusy  bool
+	adminKick  chan struct{}
+	logins     loginLimiter
+
+	authMu         sync.Mutex
+	sessionsBefore int64
+	cutoffLoaded   bool
 }
 
 // WhatsApp is the linked WhatsApp device as the server and the daily summary use it.
@@ -76,6 +94,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/whatsapp/qr.png", s.qr)
 	mux.HandleFunc("POST /api/whatsapp/repair", s.repair)
 	mux.HandleFunc("POST /api/whatsapp/pair-code", s.pairCode)
+	s.adminRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	return logRequests(s.Log, mux)
 }
@@ -93,6 +112,7 @@ func logRequests(log *slog.Logger, h http.Handler) http.Handler {
 // Notify tells every open dashboard that a shop changed.
 func (s *Server) Notify(shopID int64) {
 	s.broadcast(fmt.Sprintf(`{"type":"shop","shop_id":%d}`, shopID))
+	s.adminChanged(shopID)
 }
 
 func (s *Server) broadcast(msg string) {
@@ -480,6 +500,18 @@ func (s *Server) tts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	var first []string
+	if s.WA != nil {
+		raw, _ := json.Marshal(map[string]any{"type": "whatsapp", "status": s.WA.Status()})
+		first = append(first, string(raw))
+	}
+	s.stream(w, r, s.subs, first, nil, nil)
+}
+
+// stream sends server-sent events from one set of subscribers: first, then a hello, then every
+// broadcast until the page goes away, kick is closed, or alive (checked on every message and ping)
+// says the page may no longer listen.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, subs map[chan string]bool, first []string, alive func() bool, kick <-chan struct{}) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -490,30 +522,41 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	ch := make(chan string, 16)
 	s.mu.Lock()
-	s.subs[ch] = true
+	subs[ch] = true
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		delete(s.subs, ch)
+		delete(subs, ch)
 		s.mu.Unlock()
 	}()
 	fmt.Fprint(w, "retry: 2000\n\n")
-	if s.WA != nil {
-		raw, _ := json.Marshal(map[string]any{"type": "whatsapp", "status": s.WA.Status()})
-		fmt.Fprintf(w, "data: %s\n\n", raw)
+	for _, m := range first {
+		fmt.Fprintf(w, "data: %s\n\n", m)
 	}
 	fmt.Fprint(w, "data: {\"type\":\"hello\"}\n\n")
 	flusher.Flush()
-	tick := time.NewTicker(20 * time.Second)
+	every := s.pingEvery
+	if every <= 0 {
+		every = 20 * time.Second
+	}
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-kick:
+			return
 		case msg := <-ch:
+			if alive != nil && !alive() {
+				return
+			}
 			fmt.Fprintf(w, "data: %s\n\n", msg)
 			flusher.Flush()
 		case <-tick.C:
+			if alive != nil && !alive() {
+				return
+			}
 			fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
 		}

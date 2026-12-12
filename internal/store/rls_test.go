@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/dhananjay6561/kaya-dukaan/internal/db"
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
 )
 
@@ -86,7 +87,7 @@ SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
           (p.policyname = 'system_access' AND p.roles = ARRAY[$2]::name[]))) = 2
         FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname AND p.permissive = 'PERMISSIVE')
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = current_schema() AND c.relkind = 'r' ORDER BY 1`, app, system)
+WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname <> 'admin_audit' ORDER BY 1`, app, system)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,5 +331,68 @@ func TestPooledConnectionsKeepNoShop(t *testing.T) {
 	}
 	for _, c := range conns {
 		c.Release()
+	}
+}
+
+// TestAdminAuditIsSystemOnly keeps the admin audit log out of every shop's reach: the app role has no
+// grant on it, and the system role can only add and read lines.
+func TestAdminAuditIsSystemOnly(t *testing.T) {
+	st, pool, a, _ := twoShops(t)
+	ctx := context.Background()
+	_, system := roles(t, st)
+	if _, err := st.system().exec(ctx, `INSERT INTO admin_audit (action, shop_id, actor) VALUES ('mark_paid', $1, 'admin')`, a); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := st.system().row(ctx, `SELECT count(*) FROM admin_audit`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the system role sees %d audit lines (err %v)", n, err)
+	}
+	for _, sql := range []string{
+		`SELECT count(*) FROM admin_audit`,
+		`INSERT INTO admin_audit (action, shop_id) VALUES ('mark_paid', ` + fmt.Sprint(a) + `)`,
+		`UPDATE admin_audit SET actor = 'x'`,
+		`DELETE FROM admin_audit`,
+	} {
+		if _, err := st.shop(a).exec(ctx, sql); !rlsDenied(err) {
+			t.Errorf("the app role in shop %d ran %q: %v", a, sql, err)
+		}
+	}
+	for _, sql := range []string{`UPDATE admin_audit SET actor = 'x'`, `DELETE FROM admin_audit`, `TRUNCATE admin_audit`} {
+		if _, err := st.system().exec(ctx, sql); !rlsDenied(err) {
+			t.Errorf("the system role ran %q: %v", sql, err)
+		}
+	}
+
+	var enabled, forced bool
+	if err := pool.QueryRow(ctx, `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'admin_audit'::regclass`).Scan(&enabled, &forced); err != nil {
+		t.Fatal(err)
+	}
+	if !enabled || !forced {
+		t.Errorf("admin_audit rls enabled %v, forced %v", enabled, forced)
+	}
+	policies := func() []string {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT policyname || ' ' || array_to_string(roles, ',') FROM pg_policies WHERE tablename = 'admin_audit' ORDER BY 1`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	want := []string{"admin_audit_system " + system}
+	if got := policies(); !slices.Equal(got, want) {
+		t.Fatalf("admin_audit policies %v, want %v", got, want)
+	}
+	if _, err := pool.Exec(ctx, `CREATE POLICY leak ON admin_audit USING (true)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if got := policies(); !slices.Equal(got, want) {
+		t.Fatalf("after migrate with an extra policy, admin_audit policies %v, want %v", got, want)
 	}
 }

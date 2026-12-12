@@ -78,8 +78,16 @@ type stream struct {
 
 func openStream(t *testing.T, ts *httptest.Server) *stream {
 	t.Helper()
+	return openStreamAt(t, ts.URL+"/api/events", nil)
+}
+
+func openStreamAt(t *testing.T, url string, cookie *http.Cookie) *stream {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/events", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		cancel()

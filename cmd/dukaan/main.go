@@ -102,8 +102,20 @@ func main() {
 		log.Warn("SUMMARY_TIME is not HH:MM, using 21:00", "value", env("SUMMARY_TIME", ""))
 	}
 	ag := &agent.Agent{Store: st, Fallback: nlu.Rules{}, SummaryAt: summaryAt, Log: log}
-	srv := &web.Server{Store: st, Agent: ag, Log: log}
+	srv := &web.Server{Store: st, Agent: ag, Log: log, AdminPassword: env("ADMIN_PASSWORD", ""), AdminKey: []byte(env("ADMIN_SESSION_KEY", ""))}
 	ag.OnChange = srv.Notify
+	if srv.TrustProxy, err = web.ParseTrustProxy(env("TRUST_PROXY", "")); err != nil {
+		log.Error("settings", "err", err)
+		os.Exit(1)
+	}
+	if srv.AdminPassword != "" {
+		log.Info("super admin page on /admin")
+		if n := len(srv.AdminKey); n > 0 && n < 32 {
+			log.Warn("ADMIN_SESSION_KEY is shorter than 32 bytes; use a long random value", "bytes", n)
+		}
+	} else {
+		log.Info("ADMIN_PASSWORD not set: the super admin page is off")
+	}
 
 	if key := env("GROQ_API_KEY", ""); key != "" {
 		models := append([]string{env("GROQ_LLM_MODEL", "openai/gpt-oss-120b")}, strings.Split(env("GROQ_LLM_FALLBACK", "openai/gpt-oss-20b,llama-3.3-70b-versatile"), ",")...)
@@ -210,7 +222,9 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		}
 		shop = demo
 	} else if shop == nil {
-		shop, err = st.CreateShop(ctx, in.Phone)
+		if shop, err = st.CreateShop(ctx, in.Phone); err == nil {
+			srv.Notify(shop.ID)
+		}
 	}
 	if err != nil {
 		return nil, err

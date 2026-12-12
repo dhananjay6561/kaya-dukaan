@@ -15,7 +15,7 @@ How to work in this repo. Read all of it before your first change, and follow it
 5. **Wait for CI.** All five checks must pass: Lint, Go tests, Govulncheck, Docker compose, Browser e2e.
 6. **Run the review agent** on your PR (see [Review](#review)), post its review, and fix what it finds.
 7. **Keep the branch up to date** when `main` moves: `git fetch origin && git merge origin/main` (a merge commit). Do not rebase a pushed branch and never force-push.
-8. **Merge** only when CI is green and every review finding is fixed or answered. Use "Create a merge commit" so the small commits stay in history.
+8. **Do not merge.** Only dhananjay6561 merges pull requests. When CI is green and every review finding is fixed or answered, leave a comment on the PR saying it is ready, and he merges it with a merge commit so the small commits stay in history.
 
 ## Commits
 
@@ -153,7 +153,7 @@ Browser tests (`e2e/`) run against a live app; see the README's Tests section. C
 ## Things not to do
 
 - Commit to or force-push `main`, or force-push any branch others use.
-- Merge with red CI or open review findings.
+- Merge any pull request, yours or anyone else's. Only dhananjay6561 merges.
 - Squash a PR (it loses the small commits).
 - Add files that are not part of the change (scratch scripts, screenshots, binaries, `node_modules`).
 - Touch another project's files, containers or ports while testing.

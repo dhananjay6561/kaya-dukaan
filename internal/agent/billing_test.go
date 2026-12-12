@@ -319,12 +319,81 @@ func TestLiftingAnAdminPauseExpiresTheRemindersItHeld(t *testing.T) {
 	}
 }
 
+// paidUntil reads the shop's paid_until and plan, and the database clock before and after.
+func (r *rig) paidUntil() (time.Time, string) {
+	r.t.Helper()
+	var at time.Time
+	var plan string
+	r.must(r.pool.QueryRow(context.Background(), `SELECT paid_until, plan FROM shops WHERE id = $1`, r.shop).Scan(&at, &plan))
+	return at, plan
+}
+
+func (r *rig) dbNow() time.Time {
+	r.t.Helper()
+	var now time.Time
+	r.must(r.pool.QueryRow(context.Background(), `SELECT now()`).Scan(&now))
+	return now
+}
+
+func TestMarkPaidDuringATrialStartsFromNow(t *testing.T) {
+	r := newBillingRig(t)
+	ctx := context.Background()
+	if b := r.billing(); b.Status != billing.Trial || b.DaysLeft != 30 {
+		t.Fatalf("billing %+v, want a trial with 30 days left", b)
+	}
+	from := r.dbNow()
+	r.must(r.st.MarkPaid(ctx, r.shop, 30*24*time.Hour))
+	to := r.dbNow()
+	at, plan := r.paidUntil()
+	if at.Before(from.Add(30*24*time.Hour)) || at.After(to.Add(30*24*time.Hour)) || plan != "paid" {
+		t.Fatalf("paying during a trial set paid_until %s on plan %s, want 30 days from now (%s to %s) on paid", at, plan, from, to)
+	}
+	if b := r.billing(); b.Status != billing.Active || b.DaysLeft != 30 {
+		t.Fatalf("billing %+v, want active with 30 days: the rest of the trial is not added", b)
+	}
+}
+
+func TestMarkPaidEarlyOnAPaidShopExtendsFromPaidUntil(t *testing.T) {
+	r := newBillingRig(t)
+	ctx := context.Background()
+	r.must(r.st.MarkPaid(ctx, r.shop, 30*24*time.Hour))
+	before, _ := r.paidUntil()
+	r.must(r.st.MarkPaid(ctx, r.shop, 30*24*time.Hour))
+	after, plan := r.paidUntil()
+	if got := after.Sub(before); got != 30*24*time.Hour || plan != "paid" {
+		t.Fatalf("paying early moved paid_until by %s on plan %s, want exactly 30 days on paid", got, plan)
+	}
+	if b := r.billing(); b.Status != billing.Active || b.DaysLeft != 60 {
+		t.Fatalf("billing %+v, want active with 60 days", b)
+	}
+}
+
+func TestMarkPaidOnADueTrialExtendsFromPaidUntil(t *testing.T) {
+	r := newBillingRig(t)
+	ctx := context.Background()
+	r.must(r.st.MakeOverdue(ctx, r.shop))
+	_, err := r.pool.Exec(ctx, `UPDATE shops SET paid_until = now() - interval '3 days' WHERE id = $1`, r.shop)
+	r.must(err)
+	if b := r.billing(); b.Status != billing.Due || b.Plan != "trial" {
+		t.Fatalf("billing %+v, want a due trial", b)
+	}
+	before, _ := r.paidUntil()
+	r.must(r.st.MarkPaid(ctx, r.shop, 30*24*time.Hour))
+	after, plan := r.paidUntil()
+	if got := after.Sub(before); got != 30*24*time.Hour || plan != "paid" {
+		t.Fatalf("paying a due trial moved paid_until by %s on plan %s, want exactly 30 days on paid", got, plan)
+	}
+	if b := r.billing(); b.Status != billing.Active || b.DaysLeft != 27 {
+		t.Fatalf("billing %+v, want 27 days: the grace is not free", b)
+	}
+}
+
 func TestMarkPaidExtendsFromTheEndOfPaidTime(t *testing.T) {
 	r := newBillingRig(t)
 	ctx := context.Background()
 	r.must(r.st.MarkPaid(ctx, r.shop, 30*24*time.Hour))
-	if b := r.billing(); b.DaysLeft != 60 {
-		t.Fatalf("paying during a 30 day trial gave %d days, want 60", b.DaysLeft)
+	if b := r.billing(); b.DaysLeft != 30 {
+		t.Fatalf("paying during a 30 day trial gave %d days, want 30 from now", b.DaysLeft)
 	}
 	_, err := r.pool.Exec(ctx, `UPDATE shops SET paid_until = now() - interval '3 days' WHERE id = $1`, r.shop)
 	r.must(err)
@@ -342,7 +411,12 @@ func TestMarkPaidExtendsFromTheEndOfPaidTime(t *testing.T) {
 		t.Fatalf("paying in the grace moved paid_until by %s, want exactly 30 days", got)
 	}
 	r.must(r.st.MakeSuspended(ctx, r.shop))
+	from := r.dbNow()
 	r.must(r.st.MarkPaid(ctx, r.shop, 10*24*time.Hour))
+	to := r.dbNow()
+	if at, _ := r.paidUntil(); at.Before(from.Add(10*24*time.Hour)) || at.After(to.Add(10*24*time.Hour)) {
+		t.Fatalf("paying when suspended set paid_until %s, want 10 days from now (%s to %s)", at, from, to)
+	}
 	if b := r.billing(); b.Status != billing.Active || b.DaysLeft != 10 {
 		t.Fatalf("paying when suspended gave %+v, want 10 days from now", b)
 	}
@@ -367,6 +441,7 @@ func TestTheDemoShopIsNeverBilled(t *testing.T) {
 		"MakeSuspended":  r.st.MakeSuspended(ctx, r.shop),
 		"MakeOverdue":    r.st.MakeOverdue(ctx, r.shop),
 		"SetAdminPaused": r.st.SetAdminPaused(ctx, r.shop, true),
+		"MarkPaid":       r.st.MarkPaid(ctx, r.shop, 30*24*time.Hour),
 	} {
 		if !errors.Is(err, store.ErrDemoShop) {
 			t.Errorf("%s on the demo shop: %v, want ErrDemoShop", name, err)
