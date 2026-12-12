@@ -73,6 +73,7 @@ const T = {
     writing: "काया लिख रही है…", moment: "एक पल", listening: "सुन रही हूँ…", sub: "वैसे ही बोलिए जैसे काउंटर पर हेल्पर से बोलते हैं।",
     tabKhata: "खाता", tabLedger: "लेजर", tabStock: "स्टॉक", total: "कुल बाकी", owe: "लोगों पर बाकी", today: "आज उधार", paid: "आज जमा",
     entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।", logoutAsk: "लॉग आउट करें? दोबारा लॉगिन के लिए WhatsApp पर कोड भेजना होगा।",
+    micDenied: "काया से बोलने के लिए माइक की अनुमति चाहिए।", noSpeech: "इस ब्राउज़र में आवाज़ पहचानने की सुविधा नहीं है। Chrome या Edge इस्तेमाल कीजिए, GROQ_API_KEY सेट कीजिए, या नीचे लिखिए।", holdLonger: "बोलते समय माइक दबाए रखिए, फिर छोड़िए।", noAudio: "कोई आवाज़ रिकॉर्ड नहीं हुई। माइक जाँचिए।",
   },
   "en-IN": {
     lblCredit: "Credit written", lblPaid: "Payment", baaki: "due", reorderAt: "reorder at {n} or less", chipCredit: "credit", chipPaid: "paid", low: "low", out: "out", overdue: "14+ days", stockNote: "Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.", ledgerNote: "Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.", reminders: "Reminders", orders: "Orders", summaryBtn: "Today’s summary", orderDraft: "Order draft · waiting for your “yes”", tapCustomer: "tap a customer for their entries", unpaid: "{n} unpaid for 14+ days", clear: "clear", advance: "advance",
@@ -81,6 +82,7 @@ const T = {
     writing: "Kaya is writing…", moment: "one moment", listening: "Listening…", sub: "Speak the way you'd tell a helper at the counter.",
     tabKhata: "Khata", tabLedger: "Ledger", tabStock: "Stock", total: "Total due", owe: "customers owe", today: "Credit today", paid: "Paid today",
     entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.", logoutAsk: "Log out? To sign in again, you'll send a code on WhatsApp.",
+    micDenied: "Microphone permission is needed to speak to Kaya.", noSpeech: "This browser has no built-in speech recognition. Use Chrome or Edge, set GROQ_API_KEY, or type below.", holdLonger: "Hold the mic while you speak, then let go.", noAudio: "No audio was recorded. Check the microphone.",
   },
   "kn-IN": {
     lblCredit: "ಸಾಲ ಬರೆಯಲಾಗಿದೆ", lblPaid: "ಜಮಾ", baaki: "ಬಾಕಿ", reorderAt: "{n} ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್", chipCredit: "ಸಾಲ", chipPaid: "ಜಮಾ", low: "ಕಡಿಮೆ", out: "ಖಾಲಿ", overdue: "14+ ದಿನ", stockNote: "ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.", ledgerNote: "ಪ್ರತಿ ನಮೂದು ತನ್ನ ಧ್ವನಿಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತದೆ. ಕೇಳಲು ▶ ಒತ್ತಿ.", reminders: "ನೆನಪಿನ ಸಂದೇಶಗಳು", orders: "ಆರ್ಡರ್\u200cಗಳು", summaryBtn: "ಇಂದಿನ ಲೆಕ್ಕ", orderDraft: "ಆರ್ಡರ್ ಸಿದ್ಧ · ನಿಮ್ಮ ಒಪ್ಪಿಗೆಗಾಗಿ", tapCustomer: "ನಮೂದುಗಳಿಗಾಗಿ ಗ್ರಾಹಕರ ಮೇಲೆ ಒತ್ತಿ", unpaid: "{n} ಜನ 14+ ದಿನಗಳಿಂದ ಪಾವತಿಸಿಲ್ಲ", clear: "ಚುಕ್ತಾ", advance: "ಮುಂಗಡ",
@@ -89,6 +91,7 @@ const T = {
     writing: "ಕಾಯಾ ಬರೆಯುತ್ತಿದ್ದಾಳೆ…", moment: "ಒಂದು ಕ್ಷಣ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ…", sub: "ಅಂಗಡಿ ಸಹಾಯಕನಿಗೆ ಹೇಳುವಂತೆ ಮಾತನಾಡಿ.",
     tabKhata: "ಖಾತೆ", tabLedger: "ಲೆಡ್ಜರ್", tabStock: "ಸ್ಟಾಕ್", total: "ಒಟ್ಟು ಬಾಕಿ", owe: "ಗ್ರಾಹಕರು", today: "ಇಂದಿನ ಸಾಲ", paid: "ಇಂದಿನ ಜಮಾ",
     entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.", logoutAsk: "ಲಾಗ್ ಔಟ್ ಮಾಡಬೇಕೆ? ಮತ್ತೆ ಲಾಗಿನ್ ಆಗಲು WhatsApp ನಲ್ಲಿ ಕೋಡ್ ಕಳುಹಿಸಬೇಕು.",
+    micDenied: "ಕಾಯಾ ಜೊತೆ ಮಾತನಾಡಲು ಮೈಕ್ ಅನುಮತಿ ಬೇಕು.", noSpeech: "ಈ ಬ್ರೌಸರ್\u200cನಲ್ಲಿ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಇಲ್ಲ. Chrome ಅಥವಾ Edge ಬಳಸಿ, GROQ_API_KEY ಹೊಂದಿಸಿ, ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.", holdLonger: "ಮಾತನಾಡುವಾಗ ಮೈಕ್ ಒತ್ತಿ ಹಿಡಿಯಿರಿ, ನಂತರ ಬಿಡಿ.", noAudio: "ಯಾವುದೇ ಧ್ವನಿ ರೆಕಾರ್ಡ್ ಆಗಿಲ್ಲ. ಮೈಕ್ ಪರಿಶೀಲಿಸಿ.",
   },
   "ta-IN": {
     lblCredit: "கடன் எழுதப்பட்டது", lblPaid: "வரவு", baaki: "பாக்கி", reorderAt: "{n} அல்லது குறைவானால் மீண்டும் ஆர்டர்", chipCredit: "கடன்", chipPaid: "வரவு", low: "குறைவு", out: "காலி", overdue: "14+ நாள்", stockNote: "சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.", ledgerNote: "ஒவ்வொரு பதிவும் அதன் குரலைச் சேமிக்கிறது. கேட்க ▶ அழுத்தவும்.", reminders: "நினைவூட்டல்கள்", orders: "ஆர்டர்கள்", summaryBtn: "இன்றைய கணக்கு", orderDraft: "ஆர்டர் தயார் · உங்கள் சம்மதத்திற்காக", tapCustomer: "பதிவுகளுக்கு வாடிக்கையாளரை அழுத்தவும்", unpaid: "{n} பேர் 14+ நாட்களாக செலுத்தவில்லை", clear: "தீர்ந்தது", advance: "முன்பணம்",
@@ -97,6 +100,7 @@ const T = {
     writing: "காயா எழுதுகிறாள்…", moment: "ஒரு நொடி", listening: "கேட்கிறேன்…", sub: "கடை உதவியாளரிடம் சொல்வது போல் பேசுங்கள்.",
     tabKhata: "கணக்கு", tabLedger: "லெட்ஜர்", tabStock: "சரக்கு", total: "மொத்த பாக்கி", owe: "வாடிக்கையாளர்கள்", today: "இன்றைய கடன்", paid: "இன்றைய வரவு",
     entries: "பதிவுகள்", payments: "வரவுகள்", tapSend: "அனுப்ப மீண்டும் அழுத்தவும்", switched: "இப்போது தமிழில் பேசுங்கள்.", logoutAsk: "வெளியேற வேண்டுமா? மீண்டும் உள்நுழைய WhatsApp-ல் குறியீடு அனுப்ப வேண்டும்.",
+    micDenied: "காயாவிடம் பேச மைக் அனுமதி தேவை.", noSpeech: "இந்த உலாவியில் குரல் அறிதல் இல்லை. Chrome அல்லது Edge பயன்படுத்துங்கள், GROQ_API_KEY அமைக்கவும், அல்லது கீழே தட்டச்சு செய்யவும்.", holdLonger: "பேசும்போது மைக்கை அழுத்திப் பிடித்து, பிறகு விடுங்கள்.", noAudio: "எந்த ஒலியும் பதிவாகவில்லை. மைக்கைச் சரிபார்க்கவும்.",
   },
 };
 const t = (k, n) => String((T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k).replace("{n}", n ?? "");
@@ -858,7 +862,7 @@ function pickMime() {
 async function startRec() {
   if (R.phase !== "idle" || S.busy) return;
   if (!S.cfg.keys.groq && !SR) {
-    toast("This browser has no built-in speech recognition. Use Chrome or Edge, set GROQ_API_KEY, or type below.", 6000);
+    toast(t("noSpeech"), 6000);
     $("#typeForm").hidden = false;
     return;
   }
@@ -880,7 +884,7 @@ async function startRec() {
     if (take !== R.take) return;
     R.phase = "idle";
     stopUI();
-    toast("Microphone permission is needed to speak to Kaya.");
+    toast(t("micDenied"));
     return;
   }
   if (take !== R.take || R.phase !== "recording") { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -948,11 +952,11 @@ async function finishRec() {
   R.sr = null;
   stopUI();
   if (held < 450 && !text) {
-    toast("Hold the mic while you speak, then let go.");
+    toast(t("holdLonger"));
     return;
   }
   if (S.cfg.keys.groq) {
-    if (!blob.size) return toast("No audio was recorded. Check the microphone.");
+    if (!blob.size) return toast(t("noAudio"));
     $("#liveText").textContent = "";
     await sendVoice(blob);
   } else {
