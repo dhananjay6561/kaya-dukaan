@@ -47,7 +47,9 @@ func TestThePagesHandleWhatTheServerSends(t *testing.T) {
 			t.Errorf("admin/admin.js never handles the %q event", typ)
 		}
 	}
-	key := func(k, then string) *regexp.Regexp { return regexp.MustCompile(`[{,\s]` + regexp.QuoteMeta(k) + `: ` + then) }
+	key := func(k, then string) *regexp.Regexp {
+		return regexp.MustCompile(`[{,\s]` + regexp.QuoteMeta(k) + `: ` + then)
+	}
 	audits := []string{"login", "login_failed", "logout"}
 	for name, act := range adminActions {
 		if !key(name, `\{ label:`).MatchString(admin) {
