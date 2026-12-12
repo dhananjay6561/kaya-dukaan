@@ -44,19 +44,19 @@ type SignupStart struct {
 // SignupState is how a sign-up stands: waiting for the code on WhatsApp, verified (with the shop
 // and the member it signed in as, and whether that shop was just made), or expired.
 type SignupState struct {
-	Status   SignupStatus `json:"status"`
-	ShopID   int64        `json:"shop_id,omitempty"`
-	MemberID int64        `json:"member_id,omitempty"`
-	Role     string       `json:"role,omitempty"`
-	New      bool         `json:"new,omitempty"`
+	Status   SignupStage `json:"status"`
+	ShopID   int64       `json:"shop_id,omitempty"`
+	MemberID int64       `json:"member_id,omitempty"`
+	Role     string      `json:"role,omitempty"`
+	New      bool        `json:"new,omitempty"`
 }
 
-type SignupStatus string
+type SignupStage string
 
 const (
-	SignupWaiting  SignupStatus = "waiting"
-	SignupVerified SignupStatus = "verified"
-	SignupExpired  SignupStatus = "expired"
+	SignupWaiting  SignupStage = "waiting"
+	SignupVerified SignupStage = "verified"
+	SignupExpired  SignupStage = "expired"
 )
 
 // signup waits with doneAt zero, is claimed by the one message that verifies it while its shop is
