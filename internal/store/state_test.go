@@ -118,3 +118,12 @@ func TestTwoDemoResetsAtOnceLeaveOneDemoShop(t *testing.T) {
 		}
 	}
 }
+
+func TestAMissingOrderHasNoInfo(t *testing.T) {
+	st := New(dbtest.New(t))
+	shop, _ := newShop(t, st, "919800000104")
+	o, err := st.OrderInfo(context.Background(), shop.ID, 999999)
+	if o != nil || !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a missing order gave %+v (err %v), want nil and ErrNotFound", o, err)
+	}
+}
