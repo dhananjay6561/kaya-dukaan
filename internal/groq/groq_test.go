@@ -202,6 +202,35 @@ func TestRateLimitsPassButServerErrorsRest(t *testing.T) {
 	}
 }
 
+func TestAHungWhisperIsCappedAndRestsWithTheChat(t *testing.T) {
+	if c := New("k", "w", "a"); c.stt > 20*time.Second {
+		t.Fatalf("a hung Whisper holds a voice note for %s", c.stt)
+	}
+	var hang atomic.Bool
+	hang.Store(true)
+	calls := hungGroq(t, &hang)
+	c := New("k", "w", "only")
+	c.stt, c.budget, c.attempt = 50*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond
+	for i := 0; i < restAfter; i++ {
+		start := time.Now()
+		if _, err := c.Transcribe(context.Background(), []byte("OggS"), "note.ogg", "hi", ""); err == nil || errors.Is(err, ErrResting) {
+			t.Fatalf("note %d: err %v, want the hang", i+1, err)
+		}
+		if took := time.Since(start); took > 500*time.Millisecond {
+			t.Fatalf("a hung Whisper took %s", took)
+		}
+	}
+	if _, err := c.Transcribe(context.Background(), []byte("OggS"), "note.ogg", "hi", ""); !errors.Is(err, ErrResting) {
+		t.Fatalf("after %d hung voice notes: %v, want Groq skipped", restAfter, err)
+	}
+	if _, err := c.ChatJSON(context.Background(), "s", "u"); !errors.Is(err, ErrResting) {
+		t.Fatalf("chat during a Whisper outage: %v, want it skipped too", err)
+	}
+	if calls.Load() != restAfter {
+		t.Fatalf("%d calls reached Groq while it rested", calls.Load())
+	}
+}
+
 func TestACallerThatGivesUpIsNotAnOutage(t *testing.T) {
 	var hang atomic.Bool
 	hang.Store(true)
