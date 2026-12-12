@@ -118,6 +118,34 @@ test("without a shared stream, a hidden tab lets go of its stream and catches up
   await ctx.close();
 });
 
+// Answers the holder's live stream with a 502 while refuse() is on, as a proxy does during a deploy.
+function refusingStream() {
+  let on = false;
+  const routes = (r, url) => {
+    if (!on || url.pathname !== "/api/events") return false;
+    r.respond({ status: 502, contentType: "text/plain", body: "deploying" });
+    return true;
+  };
+  return { routes, refuse: (v) => (on = v) };
+}
+
+test("a tab opened while the shared stream is down catches up once it is back", async () => {
+  const id = await freshDemo();
+  const ctx = await browser.createBrowserContext();
+  const stream = refusingStream();
+  const holder = await openPage({ ctx, routes: stream.routes });
+  stream.refuse(true);
+  await holder.evaluate(() => listen());
+  await holder.waitForFunction(() => es.readyState === EventSource.CLOSED, { timeout: WAIT, polling: 100 });
+  const late = await openPage({ ctx, wait: false });
+  await late.waitForFunction(() => !document.body.classList.contains("booting") && S.data, { timeout: WAIT, polling: 100 });
+  await say(id, "Pintu ne 120 udhaar liya");
+  await sleep(300);
+  stream.refuse(false);
+  await chatHas(late, "Pintu Singh के खाते में ₹120 लिख दिए", 20000);
+  await ctx.close();
+});
+
 /* ---------- a flaky network ---------- */
 
 test("a khata load that fails while the live stream stays up is tried again", async () => {
