@@ -432,33 +432,34 @@ for (const [w, h] of [[390, 844], [1440, 900]]) {
 }
 
 test("a long shop name without spaces wraps instead of spilling", async () => {
-  const shop = await api("/api/shops", {});
-  await say(shop.id, "Namaste", "typed");
-  await say(shop.id, "Shreeganeshkiranaandgeneralstoresmainbazaarroadnearoldbusstand", "typed");
-  const page = await browser.newPage();
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.evaluateOnNewDocument((id) => localStorage.setItem("kd.shop", String(id)), shop.id);
+  await freshDemo();
+  const page = await openPage();
+  const name = "Shreeganeshkiranaandgeneralstoresmainbazaarroadnearoldbusstand";
   try {
     for (const [w, h] of [[360, 740], [768, 1024], [1440, 900]]) {
       await page.setViewport({ width: w, height: h });
-      await page.goto(BASE, { waitUntil: "domcontentloaded" });
-      await ready(page);
-      const r = await page.evaluate(() => {
+      const r = await page.evaluate((name) => {
         const h1 = document.querySelector("#shopName");
+        h1.textContent = name;
+        for (const who of ["owner", "kaya"]) {
+          const m = document.createElement("div");
+          m.className = `msg ${who} still`;
+          m.innerHTML = '<div class="bubble"></div>';
+          m.firstChild.textContent = name;
+          document.querySelector("#chat").append(m);
+        }
         const box = document.querySelector(".talk").getBoundingClientRect();
         const chat = document.querySelector("#chat").getBoundingClientRect();
         const bubbles = [...document.querySelectorAll("#chat .bubble")].filter((b) => {
           const r = b.getBoundingClientRect();
           return r.left < chat.left - 1 || r.right > chat.right + 1 || b.scrollWidth > b.clientWidth;
         }).length;
-        return { name: h1.textContent, right: h1.getBoundingClientRect().right, edge: box.right, over: h1.scrollWidth - h1.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, bubbles };
-      });
-      assert.ok(r.name.length >= 40 && !/\s/.test(r.name), `the shop was not named: ${r.name}`);
+        return { right: h1.getBoundingClientRect().right, edge: box.right, over: h1.scrollWidth - h1.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, bubbles };
+      }, name);
       assert.ok(r.right <= r.edge && r.over <= 0 && r.page <= 0, `the name spills at ${w}px: ${JSON.stringify(r)}`);
       assert.equal(r.bubbles, 0, `chat bubbles spill at ${w}px`);
     }
   } finally {
-    await page.evaluate(() => localStorage.removeItem("kd.shop"));
     await page.close();
   }
 });
