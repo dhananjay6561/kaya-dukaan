@@ -2,7 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
+	"github.com/dhananjay6561/kaya-dukaan/internal/wa"
 )
 
 func (h *hub) live(shop int64, amount int64) bool {
@@ -38,4 +43,86 @@ func TestTheOwnersUndoTakesBackTheirOwnEntry(t *testing.T) {
 
 	h.expect(helperA, "Ramesh ne 200 udhaar liya", "₹200")
 	h.expect(ownerA, "helper wali entry hata do", "हटा दिया: ₹200 udhaar · Ramesh Yadav")
+}
+
+func (h *hub) voice(phone string, audio []byte) string {
+	h.t.Helper()
+	out, err := handleWhatsApp(context.Background(), h.srv, h.ag, h.st, "", wa.Incoming{Phone: phone, Audio: audio, AudioMime: "audio/ogg"})
+	if err != nil {
+		h.t.Fatalf("%s: voice note: %v", phone, err)
+	}
+	if out == nil {
+		return ""
+	}
+	return out.Text
+}
+
+func (h *hub) audioRows(shop int64) int {
+	h.t.Helper()
+	var n int
+	if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM audio WHERE shop_id = $1`, shop).Scan(&n); err != nil {
+		h.t.Fatal(err)
+	}
+	return n
+}
+
+func TestAFloodGetsOneSlowDownAndIsNotKept(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Flood Kirana")
+	h.ag.RateLimit = 5
+	before := len(h.chat(shop))
+	replies, slow := 0, 0
+	for i := range 30 {
+		got := h.send(ownerA, fmt.Sprintf("Ramesh %d udhaar", 100+i))
+		if got != "" {
+			replies++
+		}
+		if strings.Contains(got, "थोड़ा रुककर बोलिए") {
+			slow++
+		}
+	}
+	if slow != 1 || replies > 6 {
+		t.Fatalf("30 messages got %d replies, %d of them slow-down lines; want one slow-down", replies, slow)
+	}
+	if kept := len(h.chat(shop)) - before; kept > 10 {
+		t.Fatalf("the flood kept %d messages", kept)
+	}
+}
+
+func TestALongMessageIsKeptCut(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Lamba Kirana")
+	h.expect(ownerA, strings.Repeat("Ramesh ne 200 udhaar liya ", 2600), "लंबा")
+	var longest int
+	if err := h.pool.QueryRow(context.Background(), `SELECT max(char_length(text)) FROM messages WHERE shop_id = $1`, shop).Scan(&longest); err != nil {
+		t.Fatal(err)
+	}
+	if longest > nlu.MaxInputRunes+2 {
+		t.Fatalf("a %d character message was kept whole", longest)
+	}
+}
+
+func TestVoiceNotesPastTheLimitAreNeitherHeardNorKept(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Awaaz Kirana")
+	f := &fakeGroq{heard: "Ramesh ka kitna baaki hai", said: `{"intent":"unknown","confidence":0.1}`}
+	h.withGroq(f)
+	h.ag.RateLimit = 5
+	for range 20 {
+		h.voice(ownerA, []byte("OggS fake"))
+	}
+	if f.stt > 5 || h.audioRows(shop) > 5 {
+		t.Fatalf("20 voice notes past a limit of 5 made %d speech to text calls and kept %d notes", f.stt, h.audioRows(shop))
+	}
+}
+
+func TestAVoiceNoteNothingCanHearIsNotKept(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Awaaz Kirana")
+	if got := h.voice(ownerA, []byte("OggS fake")); !strings.Contains(got, "GROQ_API_KEY") {
+		t.Fatalf("a voice note with no speech to text got %q", got)
+	}
+	if n := h.audioRows(shop); n != 0 {
+		t.Fatalf("%d voice notes were kept that nothing can hear", n)
+	}
 }
