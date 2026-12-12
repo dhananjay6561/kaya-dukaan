@@ -467,6 +467,39 @@ INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_i
 	}
 }
 
+func TestTwoOldDemoShopsDoNotStopAStart(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	index := func() bool {
+		var ok bool
+		if err := pool.QueryRow(ctx, `SELECT to_regclass('shops_one_demo') IS NOT NULL`).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if _, err := pool.Exec(ctx, `DROP INDEX shops_one_demo; INSERT INTO shops (name, is_demo) VALUES ('A', TRUE), ('B', TRUE)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("two old demo shops stopped the start: %v", err)
+	}
+	if index() {
+		t.Fatal("the one demo shop index exists over two demo shops")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM shops WHERE name = 'B'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if !index() {
+		t.Fatal("the one demo shop index was not made once one demo shop was left")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO shops (name, is_demo) VALUES ('C', TRUE)`); err == nil {
+		t.Fatal("a second demo shop was added")
+	}
+}
+
 func TestMigrateFillsSentAtUnderRowSecurity(t *testing.T) {
 	ctx := context.Background()
 	o := newOwner(t, "CREATEROLE")

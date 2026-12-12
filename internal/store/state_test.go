@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,6 +89,32 @@ func TestOnlyValidBillingIsStored(t *testing.T) {
 	} {
 		if _, err := st.system().exec(ctx, set, shop.ID); !checkFailed(err) {
 			t.Errorf("%s: %v", set, err)
+		}
+	}
+}
+
+func TestTwoDemoResetsAtOnceLeaveOneDemoShop(t *testing.T) {
+	ctx := context.Background()
+	st := New(dbtest.New(t))
+	if err := st.SeedDemo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		var wg sync.WaitGroup
+		errs := make(chan error, 6)
+		for range 6 {
+			wg.Go(func() { errs <- st.ResetDemo(ctx) })
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("reset: %v", err)
+			}
+		}
+		var n int
+		if err := st.system().row(ctx, `SELECT count(*) FROM shops WHERE is_demo`).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("%d demo shops after resets at once (err %v)", n, err)
 		}
 	}
 }
