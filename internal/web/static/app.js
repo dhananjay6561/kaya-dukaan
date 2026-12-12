@@ -329,6 +329,7 @@ function onEvent(m) {
 // A phone code asked for under one QR session is dead once that session ends, even if it arrives later.
 let pairSeq = 0;
 let pairBusy = false;
+let repairBusy = false;
 function onWhatsApp(status) {
   if (!S.cfg.whatsapp) S.cfg.whatsapp = {};
   const was = S.cfg.whatsapp.status?.state;
@@ -1230,8 +1231,9 @@ function bindUI() {
       renderCustomers(S.data.customers, S.data.today);
       return;
     }
-    if (e.target.id === "waRepair") {
-      try { await api("/api/whatsapp/repair", { method: "POST" }); } catch (err) { toast(err.message); }
+    if (e.target.id === "waRepair" && !repairBusy) {
+      repairBusy = true;
+      try { await api("/api/whatsapp/repair", { method: "POST" }); } catch (err) { toast(err.message); } finally { repairBusy = false; }
     }
   });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") closePops(); });
