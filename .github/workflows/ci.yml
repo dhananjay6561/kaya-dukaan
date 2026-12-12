@@ -129,6 +129,8 @@ jobs:
         run: |
           docker compose up -d --build --wait --wait-timeout 180
           echo "KD_CONTAINER=$(docker compose ps -q app)" >> "$GITHUB_ENV"
+      - name: Kannada and Tamil system fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-lohit-knda fonts-lohit-taml
       - name: Install
         working-directory: e2e
         run: npm ci
