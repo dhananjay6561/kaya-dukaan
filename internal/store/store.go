@@ -713,6 +713,10 @@ func (s *Store) LastKayaAt(ctx context.Context, shopID int64) (*time.Time, error
 }
 
 func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data []byte) (int64, error) {
+	mime, ok := AudioType(mime)
+	if !ok {
+		return 0, ErrNotAudio
+	}
 	var id int64
 	err := s.shop(shopID).row(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, $2, $3) RETURNING id`, shopID, mime, data).Scan(&id)
 	return id, err

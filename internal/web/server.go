@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/http"
 	"net/netip"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -386,7 +387,10 @@ func (s *Server) Transcribe(ctx context.Context, shopID int64, audio []byte, fil
 // maxAudio is the biggest recording taken: minutes of speech, far more than one khata line needs.
 const maxAudio = 4 << 20
 
-var errAudioTooLarge = errors.New("recording is too large")
+var (
+	errAudioTooLarge = errors.New("recording is too large")
+	errNotAudio      = errors.New("recording is not audio")
+)
 
 // readForm parses a body of one recording and a few fields. On an error it answers, 413 past the
 // limit, and reports false.
@@ -403,11 +407,15 @@ func readForm(w http.ResponseWriter, r *http.Request) bool {
 
 // audioRefused answers a recording that cannot be taken and reports whether it did.
 func audioRefused(w http.ResponseWriter, err error) bool {
-	if errors.Is(err, errAudioTooLarge) {
+	switch {
+	case errors.Is(err, errAudioTooLarge):
 		fail(w, http.StatusRequestEntityTooLarge, "too_large", "the recording is too long")
-		return true
+	case errors.Is(err, errNotAudio):
+		fail(w, http.StatusUnsupportedMediaType, "not_audio", "send the recording as audio")
+	default:
+		return false
 	}
-	return false
+	return true
 }
 
 func readAudio(r *http.Request) ([]byte, string, string, error) {
@@ -423,15 +431,34 @@ func readAudio(r *http.Request) ([]byte, string, string, error) {
 	if len(data) > maxAudio {
 		return nil, "", "", errAudioTooLarge
 	}
-	mime := hdr.Header.Get("Content-Type")
-	if mime == "" {
-		mime = "audio/webm"
-	}
 	name := hdr.Filename
+	mime := hdr.Header.Get("Content-Type")
+	if base, _, _ := strings.Cut(mime, ";"); strings.TrimSpace(base) == "" || strings.EqualFold(strings.TrimSpace(base), "application/octet-stream") {
+		mime = typeFor(name)
+	}
+	mime, ok := store.AudioType(mime)
+	if !ok {
+		return nil, "", "", errNotAudio
+	}
 	if name == "" || !strings.Contains(name, ".") {
 		name = "note" + extFor(mime)
 	}
 	return data, mime, name, nil
+}
+
+// typeFor is the audio type a file name says, for a recording sent without one.
+func typeFor(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".ogg", ".opus":
+		return "audio/ogg"
+	case ".m4a", ".mp4":
+		return "audio/mp4"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	}
+	return "audio/webm"
 }
 
 func extFor(mime string) string {
