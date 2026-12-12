@@ -343,6 +343,27 @@ test("number and kind fields in a chat card are shown as text", async () => {
   assert.equal(ran, 0);
 });
 
+/* ---------- the mic in other languages ---------- */
+
+const script = { "hi-IN": /[ऀ-ॿ]/, "kn-IN": /[ಀ-೿]/, "ta-IN": /[஀-௿]/ };
+for (const lang of Object.keys(script)) {
+  test(`a refused microphone is explained in the page's language (${lang})`, async () => {
+    const ctx = await browser.createBrowserContext();
+    await ctx.overridePermissions(BASE, []);
+    const page = await openPage({ ctx, lang, width: 1024, height: 768 });
+    const box = await (await page.$("#micBtn")).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await sleep(600);
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector("#toast").hidden, { timeout: WAIT });
+    const r = await page.evaluate(() => ({ toast: document.querySelector("#toast").textContent, phase: R.phase, rec: document.querySelector("#micBtn").classList.contains("rec") }));
+    await ctx.close();
+    assert.match(r.toast, script[lang], `"${r.toast}" is not in ${lang}`);
+    assert.deepEqual({ phase: r.phase, rec: r.rec }, { phase: "idle", rec: false });
+  });
+}
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
