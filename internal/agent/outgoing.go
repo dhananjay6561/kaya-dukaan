@@ -65,12 +65,12 @@ func (f sentFor) footer(replyHere bool) string {
 // repliesReach reports whether a reply from phone to Kaya's number would reach the shop: not when
 // phone is a member of a shop, whose messages are always that shop's.
 func (a *Agent) repliesReach(ctx context.Context, phone string) bool {
-	_, m, err := a.Store.MemberByPhone(ctx, phone)
+	member, err := a.Store.IsMember(ctx, phone)
 	if err != nil {
 		a.Log.Warn("is the recipient a member", "err", err)
 		return false
 	}
-	return m == nil
+	return !member
 }
 
 // showPhone writes 919811110001 as +91 98111 10001.
