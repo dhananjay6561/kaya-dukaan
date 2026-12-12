@@ -50,9 +50,9 @@ func (h *hub) savedOnly(shop int64, kind, name, phone string, owes int64) int64 
 // wrote records a reminder (or an order) the shop sent the contact that long ago.
 func (h *hub) wrote(shop int64, kind string, id int64, ago string) {
 	h.t.Helper()
-	sql := `INSERT INTO reminders (shop_id, customer_id, amount, message, status, created_at) VALUES ($1, $2, 1, 'x', 'sent', now() - $3::interval)`
+	sql := `INSERT INTO reminders (shop_id, customer_id, amount, message, status, created_at, sent_at) VALUES ($1, $2, 1, 'x', 'sent', now() - $3::interval, now() - $3::interval)`
 	if kind == "distributor" {
-		sql = `INSERT INTO orders (shop_id, distributor_id, qty, message, status, created_at) VALUES ($1, $2, 1, 'x', 'sent', now() - $3::interval)`
+		sql = `INSERT INTO orders (shop_id, distributor_id, qty, message, status, created_at, sent_at) VALUES ($1, $2, 1, 'x', 'sent', now() - $3::interval, now() - $3::interval)`
 	}
 	if _, err := h.pool.Exec(context.Background(), sql, shop, id, ago); err != nil {
 		h.t.Fatal(err)

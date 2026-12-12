@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,23 +55,23 @@ func TestContactsByPhoneMatchesShopsThatWroteWithin30Days(t *testing.T) {
 	if refs := lookup(); len(refs) != 0 {
 		t.Fatalf("a number no shop wrote to is nobody's contact: %+v", refs)
 	}
-	exec(`UPDATE orders SET status = 'sent', created_at = now() - interval '31 days' WHERE shop_id = $1`, b)
+	exec(`UPDATE orders SET status = 'sent', sent_at = now() - interval '31 days' WHERE shop_id = $1`, b)
 	if refs := lookup(); len(refs) != 0 {
 		t.Fatalf("an order 31 days ago no longer makes it a contact: %+v", refs)
 	}
 
-	exec(`UPDATE orders SET created_at = now() - interval '10 days' WHERE shop_id = $1`, b)
+	exec(`UPDATE orders SET sent_at = now() - interval '10 days' WHERE shop_id = $1`, b)
 	refs := lookup()
 	if len(refs) != 1 || refs[0].ShopID != b || refs[0].Kind != KindDistributor || refs[0].Fresh {
 		t.Fatalf("an order 10 days ago: want shop %d's distributor, not fresh, got %+v", b, refs)
 	}
 
-	exec(`UPDATE reminders SET status = 'sent', created_at = now() - interval '1 day' WHERE shop_id = $1`, a)
+	exec(`UPDATE reminders SET status = 'sent', sent_at = now() - interval '1 day' WHERE shop_id = $1`, a)
 	refs = lookup()
 	if len(refs) != 2 || refs[0].ShopID != a || !refs[0].Fresh || refs[1].ShopID != b || refs[1].Fresh {
 		t.Fatalf("the reminder a day ago comes first and is fresh: %+v", refs)
 	}
-	exec(`UPDATE orders SET created_at = now() WHERE shop_id = $1`, b)
+	exec(`UPDATE orders SET sent_at = now() WHERE shop_id = $1`, b)
 	if refs = lookup(); refs[0].ShopID != b || !refs[0].Fresh || !refs[1].Fresh {
 		t.Fatalf("the newest send comes first: %+v", refs)
 	}
@@ -132,6 +133,94 @@ func TestContactStateExpiresAndIsClaimedOnce(t *testing.T) {
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM contact_state WHERE phone = '919800000002' AND expires_at <= now()`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("expired rows left after a write: %d (%v)", n, err)
+	}
+}
+
+func TestExpiredContactStateIsClearedForEveryNumber(t *testing.T) {
+	pool := dbtest.New(t)
+	st := New(pool)
+	ctx := context.Background()
+	for _, phone := range []string{"919800000002", "919800000003"} {
+		if err := st.SetContactState(ctx, phone, "ask", map[string]string{"held": "kal dunga"}, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE contact_state SET expires_at = now() - interval '30 days' WHERE phone = '919800000003'`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.DropExpiredContactState(ctx); err != nil || n != 1 {
+		t.Fatalf("dropped %d (%v), want the one backdated row", n, err)
+	}
+	var phones []string
+	rows, _ := pool.Query(ctx, `SELECT phone FROM contact_state`)
+	for rows.Next() {
+		var p string
+		_ = rows.Scan(&p)
+		phones = append(phones, p)
+	}
+	if !slices.Equal(phones, []string{"919800000002"}) {
+		t.Fatalf("left %v, want only the live row", phones)
+	}
+	var indexed bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE tablename = 'contact_state' AND indexname = 'contact_state_expires')`).Scan(&indexed); err != nil || !indexed {
+		t.Fatalf("contact_state has no expires_at index (%v)", err)
+	}
+}
+
+func TestTakeContactStateHandsHeldMessagesOutOnce(t *testing.T) {
+	pool := dbtest.New(t)
+	st := New(pool)
+	ctx := context.Background()
+	if err := st.SetContactState(ctx, "919800000002", "ask", map[string]string{"held": "kal dunga"}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	took := 0
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var v map[string]string
+			ok, err := st.TakeContactState(ctx, "919800000002", "ask", &v, "pick", map[string]int{"shop": 1}, time.Hour)
+			if err != nil {
+				t.Error(err)
+			}
+			if ok {
+				mu.Lock()
+				took++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if took != 1 {
+		t.Fatalf("held messages were taken %d times, want once", took)
+	}
+	var pick map[string]int
+	if ok, _ := st.ContactState(ctx, "919800000002", "pick", &pick); !ok || pick["shop"] != 1 {
+		t.Fatalf("the pick was not kept with the take: %v %v", ok, pick)
+	}
+}
+
+func TestARecentlySentQueuedReminderCountsFromItsSend(t *testing.T) {
+	st, pool, a, _ := twoShops(t)
+	ctx := context.Background()
+	var rem int64
+	if err := pool.QueryRow(ctx, `UPDATE customers SET phone = '919800000002' WHERE shop_id = $1 RETURNING id`, a).Scan(new(int64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `UPDATE reminders SET created_at = now() - interval '40 days' WHERE shop_id = $1 RETURNING id`, a).Scan(&rem); err != nil {
+		t.Fatal(err)
+	}
+	if refs, _ := st.ContactsByPhone(ctx, "919800000002"); len(refs) != 0 {
+		t.Fatalf("an approved but unsent reminder is no send: %+v", refs)
+	}
+	if err := st.SetReminderStatus(ctx, a, rem, "sent"); err != nil {
+		t.Fatal(err)
+	}
+	if refs, _ := st.ContactsByPhone(ctx, "919800000002"); len(refs) != 1 || !refs[0].Fresh {
+		t.Fatalf("a reminder approved 40 days ago and sent now is a fresh send: %+v", refs)
 	}
 }
 
