@@ -316,6 +316,16 @@ var (
 	moneyWords  = set("udhar udhaar credit rupaye rupees rs")
 )
 
+// MentionsHelper reports whether text talks about a helper, as in "helper wali entry hata do".
+func MentionsHelper(text string) bool {
+	for _, t := range Tokens(text) {
+		if helperWords[Canon(t)] {
+			return true
+		}
+	}
+	return false
+}
+
 // helperIntent reads "Helper add karo", "Helpers dikhao", "helper hatao" and "98xxxx12 ko hatao".
 // A number alone only removes, so "hata do" after an entry is still an undo. A sentence about an
 // entry ("helper ne galat likha, hata do"), money or a customer is never about managing helpers.

@@ -51,7 +51,7 @@ reorder = order stock from a distributor, or stock is running out and should be 
 summary = today's summary / "aaj ka hisaab".
 dues = who all owe money.
 remind = send payment reminders.
-undo = the last entry was wrong, remove it ("galat hai, hata do").
+undo = the last entry was wrong, remove it ("galat hai, hata do"). When the owner names whose entry to remove ("Ramesh wali entry hata do"), set customer to that name; otherwise leave customer empty.
 pause = stop for now ("ruk jao"). resume = start again. status = what did you do recently.
 add_helper = add a helper (a worker or family member) who can write entries from their own phone ("helper add karo", "mere bete ko helper banao").
 list_helpers = show the shop's helpers ("helpers dikhao").
