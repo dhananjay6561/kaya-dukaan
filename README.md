@@ -221,6 +221,7 @@ Every shop lives in one shared Postgres database, and every row belongs to a sho
 erDiagram
     shops ||--o{ shop_members : "owner and helpers"
     shops ||--o| join_codes : "invites with"
+    shop_members ||--o{ sessions : "signed in on"
     shop_members |o--o{ shop_members : "added"
     shop_members |o--o{ entries : wrote
     shop_members |o--o{ actions : did
@@ -521,6 +522,25 @@ Indexes `contact_state_phone_expires` on `(phone, expires_at)` and `contact_stat
 </details>
 
 <details>
+<summary><b>sessions</b>: a signed-in website or app</summary>
+
+| Column | Type | Key / constraint | Meaning |
+| --- | --- | --- | --- |
+| `id` | `BIGSERIAL` | primary key | |
+| `shop_id` | `BIGINT` | not null, FK `shops`, cascade | The shop it sees. |
+| `member_id` | `BIGINT` | not null, FK `shop_members`, cascade | Who signed in: the owner or a helper. A removed helper's sessions stop working at once. |
+| `token_hash` | `TEXT` | not null, `UNIQUE` | SHA-256 of the token. The token itself is only in the website's cookie or the app's storage. |
+| `client` | `TEXT` | not null, `web` or `app` | |
+| `device` | `TEXT` | not null, default `''` | What the browser or app says it runs on, like "Chrome on Mac", for the devices list. |
+| `created_at`, `last_seen` | `TIMESTAMPTZ` | not null, default `now()` | `last_seen` is updated at most every 10 minutes. |
+| `expires_at` | `TIMESTAMPTZ` | not null | 60 days after it was last used. |
+| `ended_at` | `TIMESTAMPTZ` | | Set on logout or when signed out from another device. |
+
+Indexes `sessions_member` on `(member_id)` for live sessions and `sessions_shop` on `(shop_id)`.
+
+</details>
+
+<details>
 <summary><b>admin_audit</b>: what the super admin did (not a shop table)</summary>
 
 | Column | Type | Key / constraint | Meaning |
@@ -588,14 +608,38 @@ The prototype links through WhatsApp's linked-devices protocol. A production rol
 
 A new owner proves their number with a code sent from their own WhatsApp instead of an SMS, so sign-up costs nothing and links WhatsApp in the same step. Codes work in both modes; with `WHATSAPP_SIGNUP=code` they are the only way in for a new number.
 
-1. The app or website sends the number: `POST /api/auth/whatsapp/start` with `{"phone": "9812345678", "lang": "hi"}` (`lang` is optional, `hi` or `en`, and is the language the new shop starts in). Only Indian mobiles sign up: ten digits starting 6 to 9, with or without `+91`. The answer has a 6-digit `code`, a `token`, `expires_at` (10 minutes), and a `wa_link` (`https://wa.me/<Kaya's number>?text=KAYA%20<code>`) that opens Kaya's chat with the message filled in. It needs Kaya's WhatsApp to be linked (`503 whatsapp_off` otherwise). A number keeps its last 5 codes and any of them works, which makes it harder for someone starting sign-ups for another person's number to cancel the code that person is about to send. One client gets 20 codes an hour (`429 too_many` after that), and at most 10,000 sign-ups wait at once. Behind a proxy, set `TRUST_PROXY` so clients are told apart. These limits stop one client, not many: a few hundred addresses together can still fill the waiting list for a while, and stronger limits (or a captcha) can follow if that happens.
+1. The app or website sends the number: `POST /api/auth/whatsapp/start` with `{"phone": "9812345678", "lang": "hi"}` (`lang` is optional, `hi`, `en`, `kn` or `ta`, and is the language the new shop starts in; Kaya's Kannada and Tamil replies are translated with `GROQ_API_KEY` and are Hindi without it). Only Indian mobiles sign up: ten digits starting 6 to 9, with or without `+91`. The answer has a 6-digit `code`, a `token`, `expires_at` (10 minutes), and a `wa_link` (`https://wa.me/<Kaya's number>?text=KAYA%20<code>`) that opens Kaya's chat with the message filled in. It needs Kaya's WhatsApp to be linked (`503 whatsapp_off` otherwise). A number keeps its last 5 codes and any of them works, which makes it harder for someone starting sign-ups for another person's number to cancel the code that person is about to send. One client gets 20 codes an hour (`429 too_many` after that), and at most 10,000 sign-ups wait at once. Behind a proxy, set `TRUST_PROXY` so clients are told apart. These limits stop one client, not many: a few hundred addresses together can still fill the waiting list for a while, and stronger limits (or a captcha) can follow if that happens.
 2. The owner taps Send. The code only counts from the number it was made for, so typing someone else's number never reaches their shop. "KAYA 482913", "kaya: 482 913", the code alone and Devanagari digits all work. A message that starts with "KAYA" but holds no live code for that number (wrong, expired, already used, or sent after a restart) gets "ये कोड नहीं चला … ऐप में नया कोड लेकर फिर भेजिए" and nothing is saved; after 5 of those in an hour the number is told to try later. A 6-digit message that is not the number's code goes on as before, so a helper code still joins ("Kaya, code 268271" too) and an owner's own message still reaches Kaya while a sign-up waits.
 3. A number with no shop gets a new shop, and setup starts at once with the shop's name. A number that already has a shop, as owner or helper, is signed in to it, and the reply warns that the code was only for their own app.
-4. Meanwhile the app or website asks `POST /api/auth/whatsapp/status` with `{"token": "..."}` and gets `waiting`, `verified` (with `shop_id`, `member_id`, `role` (`owner` or `helper`), and `new` for a shop just made) or `expired`. A verified answer is kept for 30 minutes. Only whoever started has the token.
+4. Meanwhile the app or website asks `POST /api/auth/whatsapp/status` with `{"token": "...", "client": "app" or "web", "device": "Pixel 7"}` and gets `waiting`, `verified` (with `shop_id`, `member_id`, `role` (`owner` or `helper`), and `new` for a shop just made) or `expired`. The first answer that says `verified` also signs in (see below). A verified answer is kept for 30 minutes. Only whoever started has the token.
 
 Sign-ups are kept in memory, not in the database: a code lives 10 minutes, so after a restart the owner gets a new code with one more tap, and a number that never sends its code leaves nothing behind.
 
-This closes WhatsApp only. Until there is a login, the dashboard's **New shop** (`POST /api/shops`) still makes a shop for anyone, and every `/api/shops/{id}/…` route is open by shop id. Like any one-time code, sign-up can be phished: someone who starts a sign-up with your number and talks you into sending their "KAYA" code gets your shop's id on their side, which gives nothing extra while the dashboard is open by id. The sign-in reply warns about this. Sessions for the app and website come next, with a list of signed-in devices and logout.
+Like any one-time code, sign-up can be phished: someone who starts a sign-up with your number and talks you into sending their "KAYA" code is signed in to your shop. The sign-in reply warns about this, and the owner can see every signed-in device and sign any of them out.
+
+### Staying signed in
+
+The website at `/login.html` does all of this: the number, a **Send on WhatsApp** button (and, on a laptop, a QR code of the same link to scan with the phone), then a countdown while it waits, in Hindi, English, Kannada or Tamil.
+
+- **Sessions.** The first `verified` status for a token signs in once: the app gets `"session": "<token>"` to keep and send as `Authorization: Bearer <token>`; the website gets an HttpOnly `kd_session` cookie (`__Host-kd_session` over https, `SameSite=Lax`), and only when the request comes from Kaya's own page. A session lasts 60 days from its last use. Only a hash of the token is stored (see `sessions` above).
+- **Who is signed in.** `GET /api/me` gives `shop_id`, `member_id`, `role`, `session_id`, `shop_name`, `owner_name`, `lang` and `onboarded`, or `401 login`.
+- **Devices.** `GET /api/auth/sessions` lists live sessions, the current one marked: the owner sees every device in the shop, helpers' included (`role` says whose), and a helper sees their own. `DELETE /api/auth/sessions/{id}` signs one out (the owner any in the shop, a helper only their own) and `POST /api/auth/logout` signs out this one. The website's cookie is sent again whenever the session is used, so it too lasts 60 days from the last use. The dashboard's menu has both. A changing request carried by the cookie must come from Kaya's own pages (`403 cross_site` otherwise); the app's bearer token needs no such check.
+- **Helpers.** Entries written from a helper's session say the helper wrote them. As on WhatsApp, only the owner can hear the daily summary (`POST /api/shops/{id}/summary`), list the helpers and remove one (`403 owner_only` for a helper), and a removed helper's sessions stop at once.
+
+With `WEB_LOGIN=required` the website and the app see only the shop they signed in to:
+
+| Route | `open` (default) | `required` |
+| --- | --- | --- |
+| `/api/shops/{id}/…` | any shop, as before | `401 login` without a session, `403 not_your_shop` for another shop |
+| `GET /api/shops` | every shop | only your own |
+| `POST /api/shops` (New shop) | makes a shop | `403 sign_up`: new shops sign up on WhatsApp |
+| `GET /api/events` | every shop's changes and Kaya's WhatsApp status | a session needed; only your shop's changes, and the status without the QR code |
+| `POST /api/tts` | open | a session needed |
+| `/api/whatsapp/qr.png`, `/repair`, `/pair-code` | open | the super admin only (`ADMIN_PASSWORD`), so no shop can link Kaya's number to their own phone |
+
+The dashboard sends a signed-out page to `/login.html`, hides New shop, the demo reset and the WhatsApp link tab, and shows **Signed-in devices** and **Log out** in its menu. For a live demo leave it `open`; for real shops set `WEB_LOGIN=required` together with `WHATSAPP_SIGNUP=code`.
+
+To link or re-link Kaya's own number with `WEB_LOGIN=required`, the super admin signs in at `/admin` and, in the same browser, opens `/api/whatsapp/qr.png`, then scans it from Kaya's phone (WhatsApp → Linked devices). The code changes every few seconds, so reload the image if it doesn't scan; an empty answer means Kaya is already linked. Shops only see whether Kaya's WhatsApp is linked, never its QR code.
 
 ## 👥 Owner and helpers
 
@@ -676,6 +720,7 @@ All optional. See [.env.example](.env.example).
 | `WHATSAPP_ENABLED` | `false` | Link WhatsApp from the dashboard |
 | `WHATSAPP_OWNER_PHONE` | not set | Owner number that maps to the demo shop |
 | `WHATSAPP_SIGNUP` | `open` | `open`: any number that messages Kaya starts a shop. `code`: only a sign-up code or a helper code lets a new number in |
+| `WEB_LOGIN` | `open` | `open`: the dashboard can open any shop. `required`: the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)) |
 | `SIGNUP_URL` | not set | Where a number that belongs to no shop is sent to sign up (the app's download page) with `WHATSAPP_SIGNUP=code`; left out of the reply when empty |
 | `DEMO_DISTRIBUTOR_PHONE` | not set | Real number that receives Gupta Traders' orders |
 | `DEMO_CUSTOMER_PHONE` | not set | Real number that receives payment reminders |
@@ -710,7 +755,7 @@ Setup notes:
 
 ### What this does not cover
 
-- **Who is asking.** The shopkeeper dashboard has no login yet (the [super admin page](#️-super-admin) has its own). The web API takes the shop id from the URL and `GET /api/shops` lists every shop, so anyone who can reach the dashboard can open any shop. Row-level security only stops a query that forgets its shop filter from reading or writing another shop.
+- **Who is asking.** With `WEB_LOGIN=open` (the default, for the demo) the web API takes the shop id from the URL and `GET /api/shops` lists every shop, so anyone who can reach the dashboard can open any shop. With `WEB_LOGIN=required` the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)); the [super admin page](#️-super-admin) has its own login. Row-level security only stops a query that forgets its shop filter from reading or writing another shop.
 - **SQL injection.** The app's login can leave the app role with `RESET ROLE`, so row-level security is no defence against injected SQL. Every query is parameterised.
 - **Links between shops.** A row can still point at another shop's customer or product by id. The store checks this on every write, and composite foreign keys will make Postgres check it too (a separate change).
 
@@ -761,6 +806,7 @@ gofmt -l . && go vet ./... && golangci-lint run && govulncheck ./...
 - `internal/web` (with `KD_TEST_DB` for the database parts): the admin page off without `ADMIN_PASSWORD`, login with a good and a wrong password, the cookie's flags and `__Host-` name, logout ending every session across a restart, a login needed on every admin route (forged, expired and re-signed cookies too), cross-site changes refused, escaped `/admin%2F…` paths never served, each action reaching the right billing change and the audit log (and saying so when the audit write fails), the demo shop refused, a new shop reaching the admin stream but not the shopkeeper one, the stream closing on logout and on expiry (and refused when a logout lands while it opens), a login when the clock is behind the last logout, a session stamped ahead of the clock ended by logout, the login refused when the last logout cannot be read, and the 12-hour stamp boundary. The login delay: 200 parallel wrong tries get exactly five checks, the delay doubling to a minute, the right password after the wait, loopback and IPv6 /64 grouping, the cap on clients and on audit lines, and `TRUST_PROXY` reading only the trusted hop.
 - `internal/agent` signing up: Indian mobiles only, reading "KAYA 482913" in its forms, a number's last five codes, expiry, the waiting-list cap, the 30-minute verified window, and the stranger line once a day (with and without `SIGNUP_URL`, and its cap).
 - `internal/web`: the sign-up endpoints (Kaya's WhatsApp missing or not linked, the code and wa.me link, status, bad input, bodies over 1 KiB, 20 codes an hour per client), live updates (every page gets the WhatsApp status and a hello on connect, slow pages never block others, a page that falls behind is dropped so it reloads, closed pages are dropped, `Notify` racing server start, and every event type, admin action, audit line and error code the pages read still being handled by `app.js` and `admin.js`), a said message's origin kept to `web`, `typed`, `tap` or `whatsapp`, the WhatsApp endpoints, and listing and removing members.
+- `internal/store` and `internal/web` sessions (with `KD_TEST_DB`): a session only for a member of its own shop, expiry and staying signed in while used, ending one and never another shop's, a removed helper signed out; one session per verified sign-up, the app's token and the website's cookie (only from Kaya's own page), `/api/me` and logout, shops kept apart with `WEB_LOGIN=required` (state, members, writing, the shop list, New shop, text to speech), cookie changes from other sites refused, a helper's session writing as the helper and unable to remove helpers, signing out another device, and Kaya's QR code kept from shops in the config, the routes and live updates.
 
 The browser tests drive the real dashboard in Chrome against a running app:
 

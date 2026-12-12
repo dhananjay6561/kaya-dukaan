@@ -296,6 +296,21 @@ func TestANewShopStartsInTheAppsLanguage(t *testing.T) {
 	h.expect(ownerB, "KAYA "+st.Code, "नंबर वेरिफ़ाई हो गया")
 }
 
+func TestANewShopCanStartInKannadaOrTamil(t *testing.T) {
+	h := newCodeHub(t)
+	for phone, lang := range map[string]string{ownerA: "kn", ownerB: "ta"} {
+		st, err := h.ag.StartSignupIn(phone, lang, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// No translator in tests, so the welcome falls back to Hindi, as every other reply does.
+		h.expect(phone, "KAYA "+st.Code, "नंबर वेरिफ़ाई हो गया")
+		if shop, _ := h.whoIs(phone); shop == nil || shop.Lang != lang {
+			t.Fatalf("the new shop: %+v, want %s", shop, lang)
+		}
+	}
+}
+
 func TestAHelperWhoCallsKayaByNameStillJoins(t *testing.T) {
 	for _, h := range []*hub{newHub(t), newCodeHub(t)} {
 		shopA := h.openShopByCode(ownerA, "Shree Ganesh Kirana")

@@ -72,7 +72,7 @@ const T = {
     speakIn: "बोलने की भाषा", hold: "बोलने के लिए दबाए रखें", hint: "या स्पेस बार दबाए रखें", ideas: "क्या बोल सकते हैं?",
     writing: "काया लिख रही है…", moment: "एक पल", listening: "सुन रही हूँ…", sub: "वैसे ही बोलिए जैसे काउंटर पर हेल्पर से बोलते हैं।",
     tabKhata: "खाता", tabLedger: "लेजर", tabStock: "स्टॉक", total: "कुल बाकी", owe: "लोगों पर बाकी", today: "आज उधार", paid: "आज जमा",
-    entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।",
+    entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।", logoutAsk: "लॉग आउट करें? दोबारा लॉगिन के लिए WhatsApp पर कोड भेजना होगा।",
   },
   "en-IN": {
     lblCredit: "Credit written", lblPaid: "Payment", baaki: "due", reorderAt: "reorder at {n} or less", chipCredit: "credit", chipPaid: "paid", low: "low", out: "out", overdue: "14+ days", stockNote: "Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.", ledgerNote: "Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.", reminders: "Reminders", orders: "Orders", summaryBtn: "Today’s summary", orderDraft: "Order draft · waiting for your “yes”", tapCustomer: "tap a customer for their entries", unpaid: "{n} unpaid for 14+ days", clear: "clear", advance: "advance",
@@ -80,7 +80,7 @@ const T = {
     speakIn: "You speak", hold: "Hold to speak", hint: "or hold the space bar", ideas: "What can I say?",
     writing: "Kaya is writing…", moment: "one moment", listening: "Listening…", sub: "Speak the way you'd tell a helper at the counter.",
     tabKhata: "Khata", tabLedger: "Ledger", tabStock: "Stock", total: "Total due", owe: "customers owe", today: "Credit today", paid: "Paid today",
-    entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.",
+    entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.", logoutAsk: "Log out? To sign in again, you'll send a code on WhatsApp.",
   },
   "kn-IN": {
     lblCredit: "ಸಾಲ ಬರೆಯಲಾಗಿದೆ", lblPaid: "ಜಮಾ", baaki: "ಬಾಕಿ", reorderAt: "{n} ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್", chipCredit: "ಸಾಲ", chipPaid: "ಜಮಾ", low: "ಕಡಿಮೆ", out: "ಖಾಲಿ", overdue: "14+ ದಿನ", stockNote: "ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.", ledgerNote: "ಪ್ರತಿ ನಮೂದು ತನ್ನ ಧ್ವನಿಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತದೆ. ಕೇಳಲು ▶ ಒತ್ತಿ.", reminders: "ನೆನಪಿನ ಸಂದೇಶಗಳು", orders: "ಆರ್ಡರ್\u200cಗಳು", summaryBtn: "ಇಂದಿನ ಲೆಕ್ಕ", orderDraft: "ಆರ್ಡರ್ ಸಿದ್ಧ · ನಿಮ್ಮ ಒಪ್ಪಿಗೆಗಾಗಿ", tapCustomer: "ನಮೂದುಗಳಿಗಾಗಿ ಗ್ರಾಹಕರ ಮೇಲೆ ಒತ್ತಿ", unpaid: "{n} ಜನ 14+ ದಿನಗಳಿಂದ ಪಾವತಿಸಿಲ್ಲ", clear: "ಚುಕ್ತಾ", advance: "ಮುಂಗಡ",
@@ -88,7 +88,7 @@ const T = {
     speakIn: "ಮಾತನಾಡುವ ಭಾಷೆ", hold: "ಮಾತನಾಡಲು ಒತ್ತಿ ಹಿಡಿಯಿರಿ", hint: "ಅಥವಾ ಸ್ಪೇಸ್ ಬಾರ್ ಒತ್ತಿ ಹಿಡಿಯಿರಿ", ideas: "ಏನು ಹೇಳಬಹುದು?",
     writing: "ಕಾಯಾ ಬರೆಯುತ್ತಿದ್ದಾಳೆ…", moment: "ಒಂದು ಕ್ಷಣ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ…", sub: "ಅಂಗಡಿ ಸಹಾಯಕನಿಗೆ ಹೇಳುವಂತೆ ಮಾತನಾಡಿ.",
     tabKhata: "ಖಾತೆ", tabLedger: "ಲೆಡ್ಜರ್", tabStock: "ಸ್ಟಾಕ್", total: "ಒಟ್ಟು ಬಾಕಿ", owe: "ಗ್ರಾಹಕರು", today: "ಇಂದಿನ ಸಾಲ", paid: "ಇಂದಿನ ಜಮಾ",
-    entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.",
+    entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.", logoutAsk: "ಲಾಗ್ ಔಟ್ ಮಾಡಬೇಕೆ? ಮತ್ತೆ ಲಾಗಿನ್ ಆಗಲು WhatsApp ನಲ್ಲಿ ಕೋಡ್ ಕಳುಹಿಸಬೇಕು.",
   },
   "ta-IN": {
     lblCredit: "கடன் எழுதப்பட்டது", lblPaid: "வரவு", baaki: "பாக்கி", reorderAt: "{n} அல்லது குறைவானால் மீண்டும் ஆர்டர்", chipCredit: "கடன்", chipPaid: "வரவு", low: "குறைவு", out: "காலி", overdue: "14+ நாள்", stockNote: "சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.", ledgerNote: "ஒவ்வொரு பதிவும் அதன் குரலைச் சேமிக்கிறது. கேட்க ▶ அழுத்தவும்.", reminders: "நினைவூட்டல்கள்", orders: "ஆர்டர்கள்", summaryBtn: "இன்றைய கணக்கு", orderDraft: "ஆர்டர் தயார் · உங்கள் சம்மதத்திற்காக", tapCustomer: "பதிவுகளுக்கு வாடிக்கையாளரை அழுத்தவும்", unpaid: "{n} பேர் 14+ நாட்களாக செலுத்தவில்லை", clear: "தீர்ந்தது", advance: "முன்பணம்",
@@ -96,7 +96,7 @@ const T = {
     speakIn: "பேசும் மொழி", hold: "பேச அழுத்திப் பிடிக்கவும்", hint: "அல்லது ஸ்பேஸ் பாரை அழுத்திப் பிடிக்கவும்", ideas: "என்ன சொல்லலாம்?",
     writing: "காயா எழுதுகிறாள்…", moment: "ஒரு நொடி", listening: "கேட்கிறேன்…", sub: "கடை உதவியாளரிடம் சொல்வது போல் பேசுங்கள்.",
     tabKhata: "கணக்கு", tabLedger: "லெட்ஜர்", tabStock: "சரக்கு", total: "மொத்த பாக்கி", owe: "வாடிக்கையாளர்கள்", today: "இன்றைய கடன்", paid: "இன்றைய வரவு",
-    entries: "பதிவுகள்", payments: "வரவுகள்", tapSend: "அனுப்ப மீண்டும் அழுத்தவும்", switched: "இப்போது தமிழில் பேசுங்கள்.",
+    entries: "பதிவுகள்", payments: "வரவுகள்", tapSend: "அனுப்ப மீண்டும் அழுத்தவும்", switched: "இப்போது தமிழில் பேசுங்கள்.", logoutAsk: "வெளியேற வேண்டுமா? மீண்டும் உள்நுழைய WhatsApp-ல் குறியீடு அனுப்ப வேண்டும்.",
   },
 };
 const t = (k, n) => String((T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k).replace("{n}", n ?? "");
@@ -114,21 +114,57 @@ function applyLang() {
 async function boot() {
   loadLabelFonts();
   S.cfg = await api("/api/config");
+  // Only ask who is signed in when someone may be: a signed-out page would log a 401 for nothing.
+  S.me = S.cfg.login === "required" || store.get("kd.signedIn") ? await api("/api/me").catch(() => null) : null;
+  if (!S.me) store.set("kd.signedIn", "");
+  if (S.cfg.login === "required" && !S.me) {
+    location.replace("/login.html");
+    return;
+  }
+  applyLogin();
   renderStatus();
   setLang(S.lang);
   await loadShops();
   const remembered = Number(store.get("kd.shop"));
   const demo = S.shops.find((s) => s.is_demo);
-  S.shopId = S.shops.some((s) => s.id === remembered) ? remembered : demo ? demo.id : S.shops[0]?.id;
+  S.shopId = S.me ? S.me.shop_id : S.shops.some((s) => s.id === remembered) ? remembered : demo ? demo.id : S.shops[0]?.id;
   $("#shopSelect").value = String(S.shopId);
   await loadState(true);
-  if (needsLink()) showTab("whatsapp");
+  if (needsLink() && S.cfg.login !== "required") showTab("whatsapp");
   listen();
   bindMic();
   bindUI();
   await Promise.race([document.fonts ? document.fonts.ready : null, new Promise((r) => setTimeout(r, 1500))]);
   document.body.classList.remove("booting");
   new ResizeObserver(measureMic).observe(document.querySelector(".mic-zone"));
+}
+
+// applyLogin fits the menu to who is signed in. With WEB_LOGIN=required a shop sees only itself:
+// no new shops, no demo reset and no linking of Kaya's own WhatsApp.
+function applyLogin() {
+  const required = S.cfg.login === "required";
+  $("#signinItem").hidden = !!S.me;
+  $("#devicesItem").hidden = !S.me;
+  $("#logoutItem").hidden = !S.me;
+  for (const id of ["#newItem", "#resetItem"]) if (required) $(id).hidden = true;
+  // A helper's session can't hear the daily summary, as on WhatsApp.
+  $('[data-act="summary"]').hidden = !!S.me && S.me.role !== "owner";
+  if (required) {
+    $("#tab-whatsapp").hidden = true;
+    $("#shopSelect").disabled = true;
+  }
+}
+
+async function showDevices() {
+  const list = await api("/api/auth/sessions");
+  const pop = $("#devicesPop");
+  pop.innerHTML = `<h2>Signed-in devices</h2>` + list.map((d) => `
+    <div class="device">
+      <div><b>${esc(d.device || (d.client === "app" ? "Kaya app" : "Browser"))}</b>${d.current ? ` <span class="count">this one</span>` : ""}
+      <div class="sub">${d.role === "helper" ? "Helper · " : ""}${d.client === "app" ? "App" : "Website"} · last used ${ago(d.last_seen)}</div></div>
+      ${d.current ? "" : `<button data-end="${d.id}">Sign out</button>`}
+    </div>`).join("") + `<button class="close" data-close>Close</button>`;
+  pop.hidden = false;
 }
 
 function measureMic() {
@@ -298,7 +334,8 @@ function renderStatus() {
     `<div class="hint">${full ? "All keys set." : "Everything works without keys. Add GROQ_API_KEY and ELEVENLABS_API_KEY in .env for Whisper, the LLM and a natural voice."}</div>`;
   const led = $("#tabWa");
   led.className = "led " + (!wa.enabled ? "off" : linked ? "" : "wait");
-  $("#waBanner").hidden = !(wa.enabled && !linked);
+  // With login required only the super admin links Kaya's number, so shops get no QR banner.
+  $("#waBanner").hidden = !(wa.enabled && !linked) || S.cfg.login === "required";
 }
 
 function render(first) {
@@ -1053,6 +1090,15 @@ function bindUI() {
         await loadShops();
         await switchShop(shop.id);
         toast("New shop created. Say “namaste” to set it up.");
+      } else if (act === "signin") {
+        location.href = "/login.html";
+      } else if (act === "devices") {
+        await showDevices();
+      } else if (act === "logout") {
+        if (!confirm(t("logoutAsk"))) return;
+        await api("/api/auth/logout", { method: "POST" });
+        store.set("kd.signedIn", "");
+        location.replace(S.cfg.login === "required" ? "/login.html" : "/");
       } else if (act === "reset") {
         if (!confirm("Reset the demo shop to its starting khata?")) return;
         const demo = await api(`/api/shops/${S.shopId}/reset`, { method: "POST" });
@@ -1076,6 +1122,19 @@ function bindUI() {
       const res = await api("/api/whatsapp/pair-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: $("#pairPhone").value.replace(/\D/g, "") }) });
       S.pairCode = res.code;
       renderWhatsApp();
+    } catch (err) { toast(err.message); }
+  });
+  $("#devicesPop").addEventListener("click", async (e) => {
+    if (e.target.closest("[data-close]")) {
+      $("#devicesPop").hidden = true;
+      return;
+    }
+    const end = e.target.closest("[data-end]");
+    if (!end) return;
+    try {
+      await api(`/api/auth/sessions/${end.dataset.end}`, { method: "DELETE" });
+      await showDevices();
+      toast("Signed out of that device.");
     } catch (err) { toast(err.message); }
   });
   document.addEventListener("click", async (e) => {

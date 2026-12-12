@@ -62,6 +62,7 @@ type signup struct {
 	isNew    bool
 	doneAt   time.Time
 	claimed  bool
+	signedIn bool
 }
 
 // signups is kept in memory: a code lives ten minutes, so a restart costs at most one more tap,
@@ -140,10 +141,14 @@ func (a *Agent) StartSignup(phone string, now time.Time) (*SignupStart, error) {
 	return a.StartSignupIn(phone, "", now)
 }
 
-// StartSignupIn is StartSignup with the language the app was set to, "hi" or "en", which a new
-// shop then starts in. Anything else leaves the shop's language to setup.
+// signupLangs are the languages the app and the website offer. Kaya's own lines are written in
+// Hindi and English; Kannada and Tamil replies are translated, and are Hindi without a translator.
+var signupLangs = map[string]bool{"hi": true, "en": true, "kn": true, "ta": true}
+
+// StartSignupIn is StartSignup with the language the app was set to, which a new shop then starts
+// in. Anything not in signupLangs leaves the shop's language to setup.
 func (a *Agent) StartSignupIn(phone, lang string, now time.Time) (*SignupStart, error) {
-	if lang != "hi" && lang != "en" {
+	if !signupLangs[lang] {
 		lang = ""
 	}
 	p, ok := SignupPhone(phone)
@@ -194,6 +199,36 @@ func (a *Agent) SignupStatus(token string, now time.Time) SignupState {
 		return SignupState{Status: "waiting"}
 	}
 	return SignupState{Status: "verified", ShopID: su.shopID, MemberID: su.memberID, Role: su.role, New: su.isNew}
+}
+
+// SignupSession is SignupStatus for the one caller that may sign in with it: first is true only
+// for the first call that finds the sign-up verified, so a token gives one session, however often
+// it is asked about.
+func (a *Agent) SignupSession(token string, now time.Time) (st SignupState, first bool) {
+	st = a.SignupStatus(token, now)
+	if st.Status != "verified" {
+		return st, false
+	}
+	s := &a.su
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	su, ok := s.byToken[hashOf(token)]
+	if !ok || su.signedIn {
+		return st, false
+	}
+	su.signedIn = true
+	return st, true
+}
+
+// SignupSessionFailed gives a verified sign-up back its one session when saving it failed, so the
+// app's or website's next status call can try again instead of finding it used up.
+func (a *Agent) SignupSessionFailed(token string) {
+	s := &a.su
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if su, ok := s.byToken[hashOf(token)]; ok {
+		su.signedIn = false
+	}
 }
 
 var kayaWord = regexp.MustCompile(`(?i)^\s*kaa?yaa?\b[\s:,.-]*`)

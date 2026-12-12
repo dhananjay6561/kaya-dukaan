@@ -241,3 +241,18 @@ BEGIN
 EXCEPTION WHEN unique_violation THEN
     RAISE WARNING 'there is more than one demo shop, so another one is not refused yet';
 END $$;
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id          BIGSERIAL PRIMARY KEY,
+    shop_id     BIGINT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    member_id   BIGINT NOT NULL REFERENCES shop_members(id) ON DELETE CASCADE,
+    token_hash  TEXT NOT NULL UNIQUE,
+    client      TEXT NOT NULL CHECK (client IN ('web', 'app')),
+    device      TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at  TIMESTAMPTZ NOT NULL,
+    ended_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS sessions_member ON sessions (member_id) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS sessions_shop ON sessions (shop_id);
