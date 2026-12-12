@@ -569,6 +569,35 @@ test("an answer that arrives after logging out neither shows in nor ends the nex
   await page.browserContext().close();
 });
 
+test("a session check that answers after logging in again does not end the new session", { skip: !PASSWORD && "set KD_ADMIN_PASSWORD" }, async () => {
+  const page = await openAdmin();
+  await logIn(page);
+  let refuseStream = false;
+  let holdCheck = false;
+  await route(page, async (r, url) => {
+    if (refuseStream && url.pathname === "/api/admin/events") {
+      refuseStream = false;
+      r.respond({ status: 503, contentType: "text/plain", body: "deploying" });
+      return true;
+    }
+    if (holdCheck && url.pathname === "/api/admin/session") {
+      holdCheck = false;
+      await sleep(1500);
+      r.respond({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "unauthorized", message: "log in again" }) });
+      return true;
+    }
+    return false;
+  });
+  refuseStream = holdCheck = true;
+  await page.evaluate(() => listen());
+  await sleep(300);
+  await page.click("#logout");
+  await logIn(page);
+  await sleep(2000);
+  assert.equal(await page.evaluate(() => !document.querySelector("#app").hidden), true, "a late session check ended the new session");
+  await page.browserContext().close();
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
