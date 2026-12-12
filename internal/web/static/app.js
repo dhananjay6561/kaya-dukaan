@@ -165,8 +165,11 @@ async function loadState(first) {
     if (seq !== loadSeq) return;
     if (e.status === 404 && !loadState.retried) {
       loadState.retried = true;
-      await resync();
-      loadState.retried = false;
+      try {
+        await resync();
+      } finally {
+        loadState.retried = false;
+      }
       return;
     }
     toast("Couldn't load the khata: " + e.message);
@@ -198,7 +201,7 @@ function listen() {
         loadShops().then(() => {
           if (!S.shops.some((s) => s.id === S.shopId)) return resync();
           $("#shopSelect").value = String(S.shopId);
-        });
+        }, () => {});
       }
     }
     if (m.type === "whatsapp") onWhatsApp(m.status);
@@ -214,7 +217,7 @@ function onWhatsApp(status) {
     if (was && was !== "connected") {
       toast("WhatsApp linked. Send a voice note to +" + status.phone);
       showTab("khata");
-      loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
+      loadShops().then(() => ($("#shopSelect").value = String(S.shopId)), () => {});
     }
   }
   renderStatus();
@@ -226,7 +229,9 @@ async function resync() {
     S.cfg = await api("/api/config");
   } catch { return; }
   renderStatus();
-  await loadShops();
+  try {
+    await loadShops();
+  } catch { return; }
   if (!S.shops.some((s) => s.id === S.shopId)) {
     const demo = S.shops.find((s) => s.is_demo) || S.shops[0];
     if (demo) S.shopId = demo.id;
