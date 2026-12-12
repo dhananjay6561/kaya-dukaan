@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 	"github.com/dhananjay6561/kaya-dukaan/internal/wa"
@@ -245,6 +247,87 @@ func TestAMembersStopToAnotherShopsReminderIsTheirOptOut(t *testing.T) {
 		t.Fatal("an owner's own pause word stopped pausing their shop")
 	}
 	h.expect(ownerB, "STOP", "paused")
+}
+
+func TestAContactsSixDigitReplyReachesTheShop(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	for _, text := range []string{"100000", "250 000", "100001", "100002", "100003", "100004"} {
+		if got := h.send(ramesh, text); strings.Contains(got, "कोड") {
+			t.Fatalf("%q from a customer was taken for a helper code: %q", text, got)
+		}
+	}
+	if n := len(h.fromContacts(shop)); n != 6 {
+		t.Fatalf("%d of the customer's 6 replies reached the shop", n)
+	}
+}
+
+func TestTypedAmountsNeverLockTheOwnerOutOfSignIn(t *testing.T) {
+	h := newHub(t)
+	h.openShop(ownerB, "Lakh Kirana")
+	for range 6 {
+		h.send(ownerB, "150000")
+	}
+	st, err := h.ag.StartSignup(ownerB, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.expect(ownerB, "KAYA "+st.Code, "लॉगिन हो गए")
+}
+
+func TestFirstMessagesAtOnceMakeOneShopAndAllAreAnswered(t *testing.T) {
+	h := newHub(t)
+	const phone = "917200000000"
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out, err := handleWhatsApp(context.Background(), h.srv, h.ag, h.st, "", wa.Incoming{Phone: phone, Text: "namaste"})
+			if err == nil && (out == nil || out.Text == "") {
+				err = errors.New("no reply")
+			}
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("a first message was dropped: %v", err)
+		}
+	}
+	if n := h.shops(); n != 1 {
+		t.Fatalf("%d shops for one number", n)
+	}
+}
+
+func TestAHelperCodeCannotJoinASuspendedShop(t *testing.T) {
+	for _, how := range []string{"suspended", "paused by the admin"} {
+		h := newHub(t)
+		shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+		code := h.code(ownerA)
+		var err error
+		if how == "suspended" {
+			err = h.st.MakeSuspended(context.Background(), shop)
+		} else {
+			_, err = h.pool.Exec(context.Background(), `UPDATE shops SET admin_paused = true WHERE id = $1`, shop)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := h.khata()
+		h.expect(helperA, code, "सर्विस अभी बंद है")
+		h.expect(helperA, "Kaya, code "+code, "सर्विस अभी बंद है")
+		if after := h.khata(); after != before {
+			t.Fatalf("a %s shop changed when a helper used its code:\n%s\n%s", how, before, after)
+		}
+		if got := h.wa.to(ownerA); len(got) != 0 {
+			t.Fatalf("a %s shop's owner was told %q", how, got)
+		}
+	}
 }
 
 func TestAZeroWidthSpaceNeverMakesANewKhata(t *testing.T) {
