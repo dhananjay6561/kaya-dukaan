@@ -94,3 +94,38 @@ func (s *Store) Contact(ctx context.Context, shopID int64, kind string, id int64
 	}
 	return &c, nil
 }
+
+// SetRemindersOff stops (off) or restarts reminders from the shop to every customer saved with
+// phone, and returns the customers whose setting changed. Stopping also drops their reminders still
+// waiting for WhatsApp, so a START later does not send an old balance.
+func (s *Store) SetRemindersOff(ctx context.Context, shopID int64, phone string, off bool) ([]string, error) {
+	keys := PhoneKeys(phone)
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var names []string
+	err := s.inShop(ctx, shopID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+UPDATE customers SET reminders_off_at = CASE WHEN $3 THEN now() END
+WHERE shop_id = $1 AND `+phoneKey("phone")+` = ANY($2) AND (reminders_off_at IS NULL) = $3
+RETURNING id, name`, shopID, keys, off)
+		if err != nil {
+			return err
+		}
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			var name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return err
+			}
+			ids, names = append(ids, id), append(names, name)
+		}
+		if err := rows.Err(); err != nil || !off || len(ids) == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE reminders SET status = 'opted_out' WHERE shop_id = $1 AND status = 'approved' AND customer_id = ANY($2)`, shopID, ids)
+		return err
+	})
+	return names, err
+}
