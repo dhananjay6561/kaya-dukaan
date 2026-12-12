@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -67,5 +68,26 @@ func TestAnActionPointsAtAKnownTable(t *testing.T) {
 	}
 	if err := st.RecordAction(ctx, shop.ID, "entry", "x", "entry", 1, nil); !checkFailed(err) {
 		t.Fatalf("an action pointing at a table that does not exist was stored: %v", err)
+	}
+}
+
+func TestOnlyValidBillingIsStored(t *testing.T) {
+	ctx := context.Background()
+	st := New(dbtest.New(t))
+	shop, _ := newShop(t, st, "919800000103")
+	if err := st.SeedDemo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkPaid(ctx, shop.ID, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range []string{
+		`UPDATE shops SET plan = 'gold' WHERE id = $1`,
+		`UPDATE shops SET paid_until = NULL WHERE id = $1`,
+		`UPDATE shops SET plan = 'paid' WHERE is_demo AND $1 > 0`,
+	} {
+		if _, err := st.system().exec(ctx, set, shop.ID); !checkFailed(err) {
+			t.Errorf("%s: %v", set, err)
+		}
 	}
 }
