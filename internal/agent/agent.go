@@ -22,6 +22,7 @@ const (
 	undoWindow = 10 * time.Minute
 	setupPause = 15 * time.Minute
 	heldFor    = 24 * time.Hour
+	heldUpTo   = 20 // entries kept until setup is done; past these the owner is asked to finish it
 )
 
 // Sender delivers messages to other people (distributors, customers) over WhatsApp.
@@ -1544,6 +1545,9 @@ func (t *turn) setupStep(ctx context.Context, s setupState) (*Reply, error) {
 func (t *turn) hold(ctx context.Context, s setupState, q string) (*Reply, error) {
 	in := t.intent
 	if h := t.heldNow(); !s.holds(h) {
+		if len(s.Held) >= heldUpTo {
+			return sayRich(rHeldFull.f(heldUpTo).then(rAskShop), t.lang).with("ask", nil), nil
+		}
 		s.Held = append(s.Held, h)
 		if err := t.setPending(ctx, pendOnboard, s); err != nil {
 			return nil, err

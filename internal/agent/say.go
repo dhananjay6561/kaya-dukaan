@@ -239,6 +239,7 @@ var (
 		line{"%s abhi likhne baaki hain.", "%s अभी लिखने बाकी हैं।", "Still to write: %s."},
 	}
 	rDropHeld = plain(line{"Theek hai, wo nahi likhungi.", "ठीक है, वो नहीं लिखूँगी।", "Okay, I won't write that."})
+	rHeldFull = plain(line{"Setup se pehle %d entry tak rakh sakti hoon. Pehle dukaan ka naam bata dijiye, phir baaki boliye.", "सेटअप से पहले %d एंट्री तक रख सकती हूँ। पहले दुकान का नाम बता दीजिए, फिर बाकी बोलिए।", "I can keep up to %d entries before setup. First tell me your shop's name, then say the rest."})
 	rSwitched = rich{
 		line{"Theek hai 🙂", "ठीक है 🙂", "Sure 🙂"},
 		line{"Theek hai.", "ठीक है।", "Sure."},
