@@ -126,3 +126,30 @@ func TestAVoiceNoteNothingCanHearIsNotKept(t *testing.T) {
 		t.Fatalf("%d voice notes were kept that nothing can hear", n)
 	}
 }
+
+func TestOversizedVoiceNotesAndOnesPastTheDaysQuotaAreNotHeard(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Awaaz Kirana")
+	f := &fakeGroq{heard: "Ramesh ka kitna baaki hai", said: `{"intent":"unknown","confidence":0.1}`}
+	h.withGroq(f)
+	if got := h.voice(ownerA, make([]byte, wa.MaxAudioBytes+1)); !strings.Contains(got, "वॉइस नोट बहुत लंबा है") || f.stt != 0 || h.audioRows(shop) != 0 {
+		t.Fatalf("an oversized voice note got %q, %d speech to text calls, %d kept", got, f.stt, h.audioRows(shop))
+	}
+	out, err := handleWhatsApp(context.Background(), h.srv, h.ag, h.st, "", wa.Incoming{Phone: ownerA, TooBig: true, AudioMime: "audio/ogg"})
+	if err != nil || out == nil || !strings.Contains(out.Text, "वॉइस नोट बहुत लंबा है") {
+		t.Fatalf("a voice note too big to download got %+v (%v)", out, err)
+	}
+	if _, err := h.pool.Exec(context.Background(), `INSERT INTO audio (shop_id, mime, data) VALUES ($1, 'audio/ogg', convert_to(repeat('x', $2), 'UTF8'))`, shop, audioPerDay); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.voice(ownerA, []byte("OggS fake")); !strings.Contains(got, "सीमा पूरी हो गई") || f.stt != 0 || h.audioRows(shop) != 1 {
+		t.Fatalf("a voice note past the day's quota got %q, %d speech to text calls, %d kept", got, f.stt, h.audioRows(shop))
+	}
+	if _, err := h.pool.Exec(context.Background(), `UPDATE audio SET created_at = now() - interval '25 hours' WHERE shop_id = $1`, shop); err != nil {
+		t.Fatal(err)
+	}
+	h.voice(ownerA, []byte("OggS fake"))
+	if f.stt != 1 || h.audioRows(shop) != 2 {
+		t.Fatalf("a day later the voice note made %d speech to text calls and %d are kept", f.stt, h.audioRows(shop))
+	}
+}
