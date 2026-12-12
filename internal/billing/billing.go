@@ -16,6 +16,12 @@ const (
 	Suspended Status = "suspended"
 )
 
+// The plans a shop is stored with. The database refuses any other, and a paid shop always has a paid_until.
+const (
+	PlanTrial = "trial"
+	PlanPaid  = "paid"
+)
+
 const (
 	DefaultTrial = 30 * 24 * time.Hour
 	DefaultGrace = 7 * 24 * time.Hour
@@ -62,11 +68,11 @@ type State struct {
 // next change: the end of the paid time, or the suspension once due.
 func Derive(now time.Time, paidUntil *time.Time, plan string, adminPaused, demo bool, grace time.Duration) State {
 	s := State{Plan: plan, AdminPaused: adminPaused, Status: Trial}
-	if plan == "paid" {
+	if plan == PlanPaid {
 		s.Status = Active
 	}
 	if demo {
-		return State{Status: Active, Plan: "paid"}
+		return State{Status: Active, Plan: PlanPaid}
 	}
 	if paidUntil != nil {
 		end := paidUntil.Add(grace)

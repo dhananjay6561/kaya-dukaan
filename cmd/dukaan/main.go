@@ -113,6 +113,13 @@ func main() {
 		log.Warn("WHATSAPP_SIGNUP is open or code, using open", "value", mode)
 	}
 	srv := &web.Server{Store: st, Agent: ag, Log: log, AdminPassword: env("ADMIN_PASSWORD", ""), AdminKey: []byte(env("ADMIN_SESSION_KEY", ""))}
+	switch mode := env("WEB_LOGIN", "open"); mode {
+	case "required":
+		srv.LoginRequired = true
+	case "open":
+	default:
+		log.Warn("WEB_LOGIN is open or required, using open", "value", mode)
+	}
 	ag.OnChange = srv.Notify
 	if srv.TrustProxy, err = web.ParseTrustProxy(env("TRUST_PROXY", "")); err != nil {
 		log.Error("settings", "err", err)

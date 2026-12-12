@@ -44,24 +44,37 @@ type SignupStart struct {
 // SignupState is how a sign-up stands: waiting for the code on WhatsApp, verified (with the shop
 // and the member it signed in as, and whether that shop was just made), or expired.
 type SignupState struct {
-	Status   string `json:"status"`
-	ShopID   int64  `json:"shop_id,omitempty"`
-	MemberID int64  `json:"member_id,omitempty"`
-	Role     string `json:"role,omitempty"`
-	New      bool   `json:"new,omitempty"`
+	Status   SignupStage `json:"status"`
+	ShopID   int64       `json:"shop_id,omitempty"`
+	MemberID int64       `json:"member_id,omitempty"`
+	Role     string      `json:"role,omitempty"`
+	New      bool        `json:"new,omitempty"`
 }
 
+type SignupStage string
+
+const (
+	SignupWaiting  SignupStage = "waiting"
+	SignupVerified SignupStage = "verified"
+	SignupExpired  SignupStage = "expired"
+)
+
+// signup waits with doneAt zero, is claimed by the one message that verifies it while its shop is
+// made, and is verified once doneAt is set. A claim that fails is let go, keeping in made the shop
+// it got as far as making, so the code sent again finishes that shop as a new one.
 type signup struct {
 	phone    string
 	codeHash string
 	lang     string
 	expires  time.Time
+	made     int64
 	shopID   int64
 	memberID int64
 	role     string
 	isNew    bool
 	doneAt   time.Time
 	claimed  bool
+	signedIn bool
 }
 
 // signups is kept in memory: a code lives ten minutes, so a restart costs at most one more tap,
@@ -140,10 +153,14 @@ func (a *Agent) StartSignup(phone string, now time.Time) (*SignupStart, error) {
 	return a.StartSignupIn(phone, "", now)
 }
 
-// StartSignupIn is StartSignup with the language the app was set to, "hi" or "en", which a new
-// shop then starts in. Anything else leaves the shop's language to setup.
+// signupLangs are the languages the app and the website offer. Kaya's own lines are written in
+// Hindi and English; Kannada and Tamil replies are translated, and are Hindi without a translator.
+var signupLangs = map[string]bool{"hi": true, "en": true, "kn": true, "ta": true}
+
+// StartSignupIn is StartSignup with the language the app was set to, which a new shop then starts
+// in. Anything not in signupLangs leaves the shop's language to setup.
 func (a *Agent) StartSignupIn(phone, lang string, now time.Time) (*SignupStart, error) {
-	if lang != "hi" && lang != "en" {
+	if !signupLangs[lang] {
 		lang = ""
 	}
 	p, ok := SignupPhone(phone)
@@ -189,11 +206,41 @@ func (a *Agent) SignupStatus(token string, now time.Time) SignupState {
 	su, ok := s.byToken[hashOf(token)]
 	switch {
 	case !ok:
-		return SignupState{Status: "expired"}
+		return SignupState{Status: SignupExpired}
 	case su.doneAt.IsZero():
-		return SignupState{Status: "waiting"}
+		return SignupState{Status: SignupWaiting}
 	}
-	return SignupState{Status: "verified", ShopID: su.shopID, MemberID: su.memberID, Role: su.role, New: su.isNew}
+	return SignupState{Status: SignupVerified, ShopID: su.shopID, MemberID: su.memberID, Role: su.role, New: su.isNew}
+}
+
+// SignupSession is SignupStatus for the one caller that may sign in with it: first is true only
+// for the first call that finds the sign-up verified, so a token gives one session, however often
+// it is asked about.
+func (a *Agent) SignupSession(token string, now time.Time) (st SignupState, first bool) {
+	st = a.SignupStatus(token, now)
+	if st.Status != "verified" {
+		return st, false
+	}
+	s := &a.su
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	su, ok := s.byToken[hashOf(token)]
+	if !ok || su.signedIn {
+		return st, false
+	}
+	su.signedIn = true
+	return st, true
+}
+
+// SignupSessionFailed gives a verified sign-up back its one session when saving it failed, so the
+// app's or website's next status call can try again instead of finding it used up.
+func (a *Agent) SignupSessionFailed(token string) {
+	s := &a.su
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if su, ok := s.byToken[hashOf(token)]; ok {
+		su.signedIn = false
+	}
 }
 
 var kayaWord = regexp.MustCompile(`(?i)^\s*kaa?yaa?\b[\s:,.-]*`)
@@ -274,25 +321,23 @@ func (a *Agent) VerifySignup(ctx context.Context, phone, text string, shop *stor
 	if claimed {
 		su.claimed = true
 	}
+	made := su.made
 	s.mu.Unlock()
 	if !claimed {
 		return nil, true, nil
 	}
-	isNew := shop == nil
+	isNew := shop == nil || shop.ID == made
 	if isNew {
-		if shop, err = a.Store.CreateShop(ctx, phone); err != nil {
+		if shop, member, err = a.signupShop(ctx, phone, su.lang, shop); err != nil {
 			s.mu.Lock()
 			su.claimed = false
+			if shop != nil {
+				su.made = shop.ID
+			}
 			s.mu.Unlock()
 			return nil, false, err
 		}
-		if member, err = a.Store.Owner(ctx, shop.ID); err != nil {
-			return nil, false, err
-		}
 		if su.lang != "" {
-			if err := a.Store.SetLang(ctx, shop.ID, su.lang); err != nil {
-				return nil, false, err
-			}
 			lang = su.lang
 		}
 	}
@@ -321,6 +366,27 @@ func (a *Agent) VerifySignup(ctx context.Context, phone, text string, shop *stor
 	}
 	a.changed(shop.ID)
 	return r, true, nil
+}
+
+// signupShop makes a signed-up number's shop and its owner, in lang ("" leaves it to setup), or
+// finishes shop, made by an earlier try. The shop is returned once it exists, even with an error.
+func (a *Agent) signupShop(ctx context.Context, phone, lang string, shop *store.Shop) (*store.Shop, *store.Member, error) {
+	if shop == nil {
+		var err error
+		if shop, err = a.Store.CreateShop(ctx, phone); err != nil {
+			return nil, nil, err
+		}
+	}
+	owner, err := a.Store.Owner(ctx, shop.ID)
+	if err != nil {
+		return shop, nil, err
+	}
+	if lang != "" {
+		if err := a.Store.SetLang(ctx, shop.ID, lang); err != nil {
+			return shop, nil, err
+		}
+	}
+	return shop, owner, nil
 }
 
 // Stranger answers a number that belongs to no shop: where to sign up, once a day. nil means stay

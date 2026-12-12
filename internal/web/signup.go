@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,7 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/skip2/go-qrcode"
+
 	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
+	"github.com/dhananjay6561/kaya-dukaan/internal/store"
 )
 
 const (
@@ -94,25 +98,73 @@ func (s *Server) signupStart(w http.ResponseWriter, r *http.Request) {
 	}
 	kaya := s.WA.Status().Phone
 	text := "KAYA " + st.Code
-	writeJSON(w, http.StatusOK, map[string]any{
+	link := "https://wa.me/" + kaya + "?text=" + strings.ReplaceAll(url.QueryEscape(text), "+", "%20")
+	out := map[string]any{
 		"token":       st.Token,
 		"code":        st.Code,
 		"phone":       st.Phone,
 		"expires_at":  st.Expires,
 		"kaya_number": kaya,
 		"message":     text,
-		"wa_link":     "https://wa.me/" + kaya + "?text=" + strings.ReplaceAll(url.QueryEscape(text), "+", "%20"),
-	})
+		"wa_link":     link,
+	}
+	// On a laptop the owner scans this with their phone to open the chat with the code filled in.
+	if png, err := qrcode.Encode(link, qrcode.Medium, 320); err == nil {
+		out["wa_qr"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // signupStatus tells the page that started a sign-up whether the code has arrived on WhatsApp.
 func (s *Server) signupStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var body struct {
-		Token string `json:"token"`
+		Token  string `json:"token"`
+		Client string `json:"client"`
+		Device string `json:"device"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil || body.Token == "" {
 		fail(w, http.StatusBadRequest, "bad_token", "send the token from start as JSON")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.Agent.SignupStatus(body.Token, time.Now()))
+	if body.Client != "" && body.Client != "app" && body.Client != "web" {
+		fail(w, http.StatusBadRequest, "bad_client", "client is app or web")
+		return
+	}
+	// The website's cookie may only be set for Kaya's own sign-up page.
+	if body.Client == "web" && !sameOrigin(r) {
+		fail(w, http.StatusForbidden, "cross_site", "sign in from Kaya's own page")
+		return
+	}
+	now := time.Now()
+	if body.Client == "" {
+		writeJSON(w, http.StatusOK, s.Agent.SignupStatus(body.Token, now))
+		return
+	}
+	st, first := s.Agent.SignupSession(body.Token, now)
+	out := map[string]any{"status": st.Status}
+	if st.Status == "verified" {
+		out["shop_id"], out["member_id"], out["role"] = st.ShopID, st.MemberID, st.Role
+		if st.New {
+			out["new"] = true
+		}
+	}
+	if first {
+		token, err := s.startSession(w, r, st.ShopID, st.MemberID, body.Client, deviceName(body.Device))
+		if errors.Is(err, store.ErrNotFound) {
+			// The member left the shop between sending the code and this call: there is nothing to sign in to.
+			writeJSON(w, http.StatusOK, map[string]any{"status": "expired"})
+			return
+		}
+		if err != nil {
+			s.Agent.SignupSessionFailed(body.Token)
+			fail(w, http.StatusInternalServerError, "db", err.Error())
+			return
+		}
+		if token != "" {
+			out["session"] = token
+		}
+		out["signed_in"] = true
+	}
+	writeJSON(w, http.StatusOK, out)
 }

@@ -119,7 +119,7 @@ var (
 	lCodeTaken      = line{"Ye number pehle se ek dukaan se juda hai, isliye helper nahi ban sakta.", "ये नंबर पहले से एक दुकान से जुड़ा है, इसलिए हेल्पर नहीं बन सकता।", "This number already belongs to a shop, so it can't join as a helper."}
 	lCodeWait       = line{"Bahut galat code aaye. Thodi der baad koshish kijiye.", "बहुत गलत कोड आए। थोड़ी देर बाद कोशिश कीजिए।", "Too many wrong codes. Please try again later."}
 	lSignupStale    = line{"Ye code nahi chala: galat hai, purana ho gaya ya pehle hi use ho chuka. App mein naya code lekar phir bhejiye.", "ये कोड नहीं चला: गलत है, पुराना हो गया या पहले ही इस्तेमाल हो चुका। ऐप में नया कोड लेकर फिर भेजिए।", "That code didn't work: it's wrong, expired or already used. Get a new code in the app and send it again."}
-	lSignedIn       = line{"Number verify ho gaya, aap app mein login ho gaye. Ye code sirf aapke apne app ke liye tha. Agar kisi aur ke kehne par bheja hai, to turant Kaya team ko bataiye.", "नंबर वेरिफ़ाई हो गया, आप ऐप में लॉगिन हो गए। ये कोड सिर्फ़ आपके अपने ऐप के लिए था। अगर किसी और के कहने पर भेजा है, तो तुरंत काया टीम को बताइए।", "Your number is verified and you're signed in to the app. This code was only for your own app. If someone else asked you to send it, tell the Kaya team right away."}
+	lSignedIn       = line{"Number verify ho gaya, aap app ya website mein login ho gaye. Ye code sirf aapke apne phone ya computer ke liye tha. Agar kisi aur ke kehne par bheja hai, to Kaya mein ⋯ → Signed-in devices kholkar us device ko turant sign out kijiye.", "नंबर वेरिफ़ाई हो गया, आप ऐप या वेबसाइट में लॉगिन हो गए। ये कोड सिर्फ़ आपके अपने फ़ोन या कंप्यूटर के लिए था। अगर किसी और के कहने पर भेजा है, तो काया में ⋯ → Signed-in devices खोलकर उस डिवाइस को तुरंत साइन आउट कीजिए।", "Your number is verified and you're signed in on the app or the website. This code was only for your own phone or computer. If someone else asked you to send it, open ⋯ → Signed-in devices in Kaya and sign that device out right away."}
 	lNotSignedUp    = line{"Namaste! Kaya Dukaan sirf registered dukaanon ke liye hai. Judne ke liye Kaya app se sign up kijiye.", "नमस्ते! काया दुकान सिर्फ़ रजिस्टर्ड दुकानों के लिए है। जुड़ने के लिए काया ऐप से साइन अप कीजिए।", "Namaste! Kaya Dukaan is only for registered shops. To join, please sign up in the Kaya app."}
 	lSignupAt       = line{"Yahan se: %s", "यहाँ से: %s", "Here: %s"}
 	lNoHelpers      = line{"Abhi koi helper nahi hai. Jodne ke liye 'Helper add karo' boliye.", "अभी कोई हेल्पर नहीं है। जोड़ने के लिए 'हेल्पर ऐड करो' बोलिए।", "You have no helpers yet. Say 'add a helper' to add one."}
@@ -239,6 +239,7 @@ var (
 		line{"%s abhi likhne baaki hain.", "%s अभी लिखने बाकी हैं।", "Still to write: %s."},
 	}
 	rDropHeld = plain(line{"Theek hai, wo nahi likhungi.", "ठीक है, वो नहीं लिखूँगी।", "Okay, I won't write that."})
+	rHeldFull = plain(line{"Setup se pehle %d entry tak rakh sakti hoon. Pehle dukaan ka naam bata dijiye, phir baaki boliye.", "सेटअप से पहले %d एंट्री तक रख सकती हूँ। पहले दुकान का नाम बता दीजिए, फिर बाकी बोलिए।", "I can keep up to %d entries before setup. First tell me your shop's name, then say the rest."})
 	rSwitched = rich{
 		line{"Theek hai 🙂", "ठीक है 🙂", "Sure 🙂"},
 		line{"Theek hai.", "ठीक है।", "Sure."},

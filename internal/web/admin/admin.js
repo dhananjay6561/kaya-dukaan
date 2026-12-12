@@ -30,6 +30,7 @@ let confirming = null;
 let fresh = new Set();
 let events = null;
 let loaded = false;
+let session = 0;
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -47,9 +48,10 @@ function h(tag, props, ...kids) {
 }
 
 async function api(path, method = "GET") {
+  const asked = session;
   const res = await fetch(path, { method, credentials: "same-origin", headers: method === "GET" ? {} : { "Content-Type": "application/json" } });
   const body = await res.json().catch(() => ({}));
-  if (res.status === 401) showLogin();
+  if (res.status === 401 && asked === session) showLogin();
   if (!res.ok) throw Object.assign(new Error(body.message || res.statusText), { status: res.status, code: body.error });
   return body;
 }
@@ -260,26 +262,59 @@ async function run(id, action) {
   confirming = null;
   results.set(id, { kind: "", text: "Saving…" });
   render();
+  const asked = session;
   try {
     const out = await api(`/api/admin/shops/${id}/${action}`, "POST");
+    if (asked !== session) return;
     shops.set(out.shop.id, out.shop);
     const [status, , sub] = billingText(out.shop);
     const done = `Done: ${status}${sub ? ", " + sub : ""}`;
     results.set(id, out.audited ? { kind: "ok", text: done } : { kind: "bad", text: `${done}. Not written to the audit log.` });
   } catch (err) {
-    if (err.status === 401) return;
+    if (err.status === 401 || asked !== session) return;
     results.set(id, { kind: "bad", text: err.code === "demo_shop" ? "The demo shop is never billed." : `Not done: ${err.message}` });
   }
   render();
 }
 
+// A snapshot can be older than the live events that arrive while it loads, so those events are
+// kept and applied again on top of it. Only the newest load is used.
+let loadSeq = 0;
+let missed = null;
+
 async function load() {
-  const [overview, log] = await Promise.all([api("/api/admin/shops"), api("/api/admin/audit")]);
+  const seq = ++loadSeq;
+  missed = [];
+  let overview, log;
+  try {
+    [overview, log] = await Promise.all([api("/api/admin/shops"), api("/api/admin/audit")]);
+  } catch (err) {
+    if (seq === loadSeq) missed = null;
+    throw err;
+  }
+  if (seq !== loadSeq) return;
   skew = Date.parse(overview.now) - Date.now();
   shops.clear();
   for (const s of overview.shops) shops.set(s.id, s);
   audit = log;
+  const again = missed;
+  missed = null;
+  for (const m of again) apply(m);
   loaded = true;
+  render();
+}
+
+function apply(m) {
+  if (m.type === "admin_shop") {
+    if (!shops.has(m.shop.id)) fresh.add(m.shop.id);
+    if (m.shop.is_demo) for (const s of shops.values()) if (s.is_demo && s.id !== m.shop.id) shops.delete(s.id);
+    shops.set(m.shop.id, m.shop);
+  } else if (m.type === "admin_shop_gone") {
+    shops.delete(m.shop_id);
+  } else if (m.type === "admin_audit") {
+    if (!audit.some((a) => a.id === m.entry.id)) audit = [m.entry, ...audit].slice(0, 50);
+  } else return;
+  if (missed) missed.push(m);
   render();
 }
 
@@ -309,23 +344,14 @@ function listen() {
       backoff = 1000;
       if (!first) load().catch(() => {});
       first = false;
-    } else if (m.type === "admin_shop") {
-      if (!shops.has(m.shop.id)) fresh.add(m.shop.id);
-      if (m.shop.is_demo) for (const s of shops.values()) if (s.is_demo && s.id !== m.shop.id) shops.delete(s.id);
-      shops.set(m.shop.id, m.shop);
-      render();
-    } else if (m.type === "admin_shop_gone") {
-      shops.delete(m.shop_id);
-      render();
-    } else if (m.type === "admin_audit") {
-      if (!audit.some((a) => a.id === m.entry.id)) audit = [m.entry, ...audit].slice(0, 50);
-      render();
-    }
+    } else apply(m);
   };
   events.onerror = async () => {
     setLive(false);
     if (events.readyState !== EventSource.CLOSED) return;
+    const asked = session;
     const res = await fetch("/api/admin/session", { credentials: "same-origin" }).catch(() => null);
+    if (asked !== session) return;
     if (res && res.status === 401) showLogin();
     else retry();
   };
@@ -335,6 +361,12 @@ function showLogin() {
   if (events) { events.close(); events = null; }
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
   loaded = false;
+  session++;
+  loadSeq++;
+  missed = null;
+  confirming = null;
+  results.clear();
+  revealed.clear();
   $("#app").hidden = true;
   $("#login").hidden = false;
   document.body.classList.remove("booting");

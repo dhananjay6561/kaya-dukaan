@@ -36,8 +36,8 @@ func memberID(m *store.Member) *int64 {
 
 func (t *turn) memberID() *int64 { return memberID(t.member) }
 
-func (t *turn) setPending(ctx context.Context, kind string, payload any) error {
-	return t.a.Store.SetPending(ctx, t.shop.ID, kind, payload, t.memberID())
+func (t *turn) setPending(ctx context.Context, kind pendingKind, payload any) error {
+	return t.a.Store.SetPending(ctx, t.shop.ID, string(kind), payload, t.memberID())
 }
 
 func (t *turn) record(ctx context.Context, kind, summary, refTable string, refID int64) error {
@@ -191,7 +191,7 @@ func (t *turn) removeHelper(ctx context.Context) (*Reply, error) {
 	pe := pendingEntry{Said: t.text}
 	if len(pick) == 1 {
 		pe.Options = []pendingOpt{{ID: pick[0].ID, Call: store.MaskPhone(pick[0].Phone)}}
-		if err := t.setPending(ctx, "confirm_helper", pe); err != nil {
+		if err := t.setPending(ctx, pendConfirmHelper, pe); err != nil {
 			return nil, err
 		}
 		return sayRich(numbers(lConfirmHelper, masked(pick)), t.lang).with("confirm", helperCards(pick), "Haan", "Nahi"), nil
@@ -199,7 +199,7 @@ func (t *turn) removeHelper(ctx context.Context) (*Reply, error) {
 	for _, h := range pick {
 		pe.Options = append(pe.Options, pendingOpt{ID: h.ID, Call: store.MaskPhone(h.Phone)})
 	}
-	if err := t.setPending(ctx, "choose_helper", pe); err != nil {
+	if err := t.setPending(ctx, pendChooseHelper, pe); err != nil {
 		return nil, err
 	}
 	return sayRich(numbers(lWhichHelper, masked(pick)), t.lang).with("choose", helperCards(pick), masked(pick)...), nil
@@ -352,7 +352,7 @@ func (a *Agent) startedBeforeJoining(ctx context.Context, phone string) (shopID 
 		return 0, 0, err
 	}
 	p, err := a.Store.GetPending(ctx, shop.ID)
-	if err != nil || p == nil || p.Kind != "onboard" {
+	if err != nil || p == nil || pendingKind(p.Kind) != pendOnboard {
 		return shop.ID, 0, err
 	}
 	var s setupState

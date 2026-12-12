@@ -2,6 +2,8 @@ package nlu
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -61,6 +63,9 @@ type Intent struct {
 	Engine     string  `json:"engine"`
 }
 
+// AskChoose is Context.Asking while Kaya waits for the owner to pick one of the options she offered.
+const AskChoose = "choose"
+
 // Context is what the parser knows about the shop.
 type Context struct {
 	Customers    []Candidate
@@ -75,10 +80,19 @@ type Context struct {
 	PrevReply    string
 }
 
+// The parsers, as Intent.Engine names them.
+const (
+	EngineLLM   = "groq-llm"
+	EngineRules = "built-in"
+)
+
 type Parser interface {
 	Parse(ctx context.Context, text, langHint string, c Context) (Intent, error)
 	Name() string
 }
+
+// Intents is every intent a parser may return.
+func Intents() []string { return slices.Sorted(maps.Keys(validIntents)) }
 
 // What a customer's reply to Kaya's number can ask for. Anything else is passed on to the shop as it is.
 const (
@@ -138,22 +152,58 @@ func EnglishSentence(text string) bool {
 	return n >= 2
 }
 
+// languages are the languages Kaya answers in: hi and en from written replies, the rest translated
+// by the model. Each Indian script is read as the first language written in it.
+var languages = []struct {
+	code, name string
+	from, to   rune
+}{
+	{"hi", "Hindi", 0x0900, 0x097F},
+	{"en", "English", 0, 0},
+	{"kn", "Kannada", 0x0C80, 0x0CFF},
+	{"ta", "Tamil", 0x0B80, 0x0BFF},
+	{"te", "Telugu", 0x0C00, 0x0C7F},
+	{"bn", "Bengali", 0x0980, 0x09FF},
+	{"gu", "Gujarati", 0x0A80, 0x0AFF},
+	{"pa", "Punjabi", 0x0A00, 0x0A7F},
+	{"ml", "Malayalam", 0x0D00, 0x0D7F},
+	{"mr", "Marathi", 0x0900, 0x097F},
+}
+
+// LangName is the language's name in English, "" for a code Kaya does not answer in.
+func LangName(code string) string {
+	for _, l := range languages {
+		if l.code == code {
+			return l.name
+		}
+	}
+	return ""
+}
+
+// OwnScript reports a language whose script no other language here is written in, so text in that
+// script is surely that language.
+func OwnScript(code string) bool {
+	n, own := 0, false
+	for _, l := range languages {
+		if l.code == code && l.from != 0 {
+			own = true
+			for _, o := range languages {
+				if o.from == l.from {
+					n++
+				}
+			}
+		}
+	}
+	return own && n == 1
+}
+
 // ScriptLang names the language of an Indian script in the text, or "" for Roman text.
 func ScriptLang(text string) string {
 	for _, r := range text {
-		switch {
-		case r >= 0x0900 && r <= 0x097F:
-			return "hi"
-		case r >= 0x0C80 && r <= 0x0CFF:
-			return "kn"
-		case r >= 0x0B80 && r <= 0x0BFF:
-			return "ta"
-		case r >= 0x0C00 && r <= 0x0C7F:
-			return "te"
-		case r >= 0x0980 && r <= 0x09FF:
-			return "bn"
-		case r >= 0x0A80 && r <= 0x0AFF:
-			return "gu"
+		for _, l := range languages {
+			if l.from != 0 && r >= l.from && r <= l.to {
+				return l.code
+			}
 		}
 	}
 	return ""

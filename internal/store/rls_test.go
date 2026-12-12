@@ -17,7 +17,7 @@ import (
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
 )
 
-var shopTables = []string{"actions", "audio", "customers", "distributors", "entries", "join_codes", "messages", "orders", "pending", "products", "reminders", "shop_members", "stock_moves"}
+var shopTables = []string{"actions", "audio", "customers", "distributors", "entries", "join_codes", "messages", "orders", "pending", "products", "reminders", "sessions", "shop_members", "stock_moves"}
 
 // fill makes a shop with a row in every shop table.
 func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
@@ -39,6 +39,8 @@ func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
 	_, helper, err := st.Join(ctx, phone+"9", code)
 	ok(err)
 	_, err = st.NewJoinCode(ctx, shop, &owner.ID, time.Minute)
+	ok(err)
+	_, err = st.CreateSession(ctx, shop, helper.ID, "session-"+phone, "app", "", time.Now().Add(time.Hour))
 	ok(err)
 	cust, err := st.CreateCustomer(ctx, shop, "Ramesh", []string{"ramesh"})
 	ok(err)

@@ -25,9 +25,18 @@ var roles string
 var rls string
 
 func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
+		if n.SeverityUnlocalized == "WARNING" {
+			log.Warn("postgres", "message", n.Message)
+		}
+	}
 	var lastErr error
 	for attempt := 1; attempt <= 30; attempt++ {
-		pool, err := pgxpool.New(ctx, url)
+		pool, err := pgxpool.NewWithConfig(ctx, cfg)
 		if err == nil {
 			if err = pool.Ping(ctx); err == nil {
 				return pool, nil
@@ -62,50 +71,75 @@ func Roles(database string) (app, system string) {
 	return base + "_app", base + "_system"
 }
 
+// migrateLock is the advisory lock that lets one start migrate at a time; Postgres scopes it to the database.
+const migrateLock = 0x6b647567
+
 // Migrate creates the tables, the two roles and the row-level security policies. It refuses to
-// finish when the roles cannot be set up, so the app never runs without them.
+// finish when the roles cannot be set up, so the app never runs without them. Starts that run at
+// once take turns, because concurrent DDL on the same objects fails with "tuple concurrently updated".
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrateLock); err != nil {
+		return err
+	}
+	defer func() {
+		unlock, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlock, `SELECT pg_advisory_unlock($1)`, migrateLock); err != nil {
+			_ = conn.Conn().Close(unlock)
+		}
+	}()
+	return migrate(ctx, conn)
+}
+
+func migrate(ctx context.Context, conn *pgxpool.Conn) error {
 	var version int
 	var shown string
-	if err := pool.QueryRow(ctx, `SELECT current_setting('server_version_num')::int, current_setting('server_version')`).Scan(&version, &shown); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT current_setting('server_version_num')::int, current_setting('server_version')`).Scan(&version, &shown); err != nil {
 		return err
 	}
 	if err := checkVersion(version, shown); err != nil {
 		return err
 	}
-	if _, err := pool.Exec(ctx, schema); err != nil {
+	if _, err := conn.Exec(ctx, schema); err != nil {
 		return err
 	}
 	var database, user string
-	if err := pool.QueryRow(ctx, `SELECT current_database(), current_user`).Scan(&database, &user); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT current_database(), current_user`).Scan(&database, &user); err != nil {
 		return err
 	}
 	app, system := Roles(database)
 	names := strings.NewReplacer("__APP__", app, "__SYSTEM__", system)
-	if _, err := pool.Exec(ctx, names.Replace(roles)); err != nil {
+	if _, err := conn.Exec(ctx, names.Replace(roles)); err != nil {
 		return rolesErr(app, system, user, err)
 	}
-	if err := checkRoles(ctx, pool, app, system, user); err != nil {
+	if err := checkRoles(ctx, conn, app, system, user); err != nil {
 		return err
 	}
-	if _, err := pool.Exec(ctx, names.Replace(rls)); err != nil {
+	if _, err := conn.Exec(ctx, names.Replace(rls)); err != nil {
 		return err
 	}
-	return addOwners(ctx, pool, system)
+	return backfill(ctx, conn, system)
 }
 
-// addOwners gives every shop with a phone and no owner an owner member with that phone, so shops
-// from before members keep their number. It runs as the system role, because row-level security
-// hides every shop from a login user that is not a superuser.
-func addOwners(ctx context.Context, pool *pgxpool.Pool, system string) error {
-	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{BeginQuery: "BEGIN; SET LOCAL ROLE " + pgx.Identifier{system}.Sanitize()}, func(tx pgx.Tx) error {
+// backfill fills in rows from before a column existed: an owner member for every shop with a phone
+// and no owner, and sent_at for messages sent before it was kept. It runs as the system role,
+// because row-level security hides every shop's rows from a login user that is not a superuser.
+func backfill(ctx context.Context, conn *pgxpool.Conn, system string) error {
+	return pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{BeginQuery: "BEGIN; SET LOCAL ROLE " + pgx.Identifier{system}.Sanitize()}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 INSERT INTO shop_members (shop_id, phone, role)
 SELECT s.id, s.phone, 'owner' FROM shops s
 WHERE s.phone IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM shop_members m WHERE m.shop_id = s.id AND m.role = 'owner' AND m.removed_at IS NULL)
 ORDER BY s.id
-ON CONFLICT DO NOTHING`)
+ON CONFLICT DO NOTHING;
+UPDATE reminders SET sent_at = created_at WHERE status = 'sent' AND sent_at IS NULL;
+UPDATE orders SET sent_at = created_at WHERE status = 'sent' AND sent_at IS NULL`)
 		return err
 	})
 }
@@ -127,10 +161,10 @@ func rolesErr(app, system, user string, err error) error {
 		"CREATE ROLE %[1]s NOLOGIN; CREATE ROLE %[2]s NOLOGIN; GRANT %[1]s, %[2]s TO %[3]s WITH INHERIT FALSE: %[4]w", app, system, user, err)
 }
 
-func checkRoles(ctx context.Context, pool *pgxpool.Pool, app, system, user string) error {
+func checkRoles(ctx context.Context, conn *pgxpool.Conn, app, system, user string) error {
 	for _, role := range []string{app, system} {
 		var super, bypass, login bool
-		err := pool.QueryRow(ctx, `SELECT rolsuper, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname = $1`, role).Scan(&super, &bypass, &login)
+		err := conn.QueryRow(ctx, `SELECT rolsuper, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname = $1`, role).Scan(&super, &bypass, &login)
 		if err != nil {
 			return rolesErr(app, system, user, err)
 		}
@@ -140,7 +174,7 @@ func checkRoles(ctx context.Context, pool *pgxpool.Pool, app, system, user strin
 		}
 	}
 	var inherits bool
-	err := pool.QueryRow(ctx, `
+	err := conn.QueryRow(ctx, `
 SELECT NOT u.rolsuper AND pg_has_role(u.oid, s.oid, 'USAGE') FROM pg_roles s, pg_roles u WHERE s.rolname = $1 AND u.rolname = current_user`,
 		system).Scan(&inherits)
 	if err != nil {
@@ -150,7 +184,7 @@ SELECT NOT u.rolsuper AND pg_has_role(u.oid, s.oid, 'USAGE') FROM pg_roles s, pg
 		return fmt.Errorf("%[1]s inherits %[2]s, so it sees every shop without switching roles: "+
 			"REVOKE %[2]s FROM %[1]s; GRANT %[2]s TO %[1]s WITH INHERIT FALSE", user, system)
 	}
-	tx, err := pool.Begin(ctx)
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}

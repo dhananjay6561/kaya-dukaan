@@ -23,6 +23,7 @@ const S = {
   pairCode: null,
   flashCustomer: null,
   flashEntry: null,
+  code: null,
 };
 
 const ICON = {
@@ -71,7 +72,7 @@ const T = {
     speakIn: "बोलने की भाषा", hold: "बोलने के लिए दबाए रखें", hint: "या स्पेस बार दबाए रखें", ideas: "क्या बोल सकते हैं?",
     writing: "काया लिख रही है…", moment: "एक पल", listening: "सुन रही हूँ…", sub: "वैसे ही बोलिए जैसे काउंटर पर हेल्पर से बोलते हैं।",
     tabKhata: "खाता", tabLedger: "लेजर", tabStock: "स्टॉक", total: "कुल बाकी", owe: "लोगों पर बाकी", today: "आज उधार", paid: "आज जमा",
-    entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।",
+    entries: "एंट्री", payments: "भुगतान", tapSend: "भेजने के लिए फिर दबाइए", switched: "अब हिंदी में बोलिए।", logoutAsk: "लॉग आउट करें? दोबारा लॉगिन के लिए WhatsApp पर कोड भेजना होगा।",
   },
   "en-IN": {
     lblCredit: "Credit written", lblPaid: "Payment", baaki: "due", reorderAt: "reorder at {n} or less", chipCredit: "credit", chipPaid: "paid", low: "low", out: "out", overdue: "14+ days", stockNote: "Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.", ledgerNote: "Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.", reminders: "Reminders", orders: "Orders", summaryBtn: "Today’s summary", orderDraft: "Order draft · waiting for your “yes”", tapCustomer: "tap a customer for their entries", unpaid: "{n} unpaid for 14+ days", clear: "clear", advance: "advance",
@@ -79,7 +80,7 @@ const T = {
     speakIn: "You speak", hold: "Hold to speak", hint: "or hold the space bar", ideas: "What can I say?",
     writing: "Kaya is writing…", moment: "one moment", listening: "Listening…", sub: "Speak the way you'd tell a helper at the counter.",
     tabKhata: "Khata", tabLedger: "Ledger", tabStock: "Stock", total: "Total due", owe: "customers owe", today: "Credit today", paid: "Paid today",
-    entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.",
+    entries: "entries", payments: "payments", tapSend: "Tap again to send", switched: "Switched to English.", logoutAsk: "Log out? To sign in again, you'll send a code on WhatsApp.",
   },
   "kn-IN": {
     lblCredit: "ಸಾಲ ಬರೆಯಲಾಗಿದೆ", lblPaid: "ಜಮಾ", baaki: "ಬಾಕಿ", reorderAt: "{n} ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್", chipCredit: "ಸಾಲ", chipPaid: "ಜಮಾ", low: "ಕಡಿಮೆ", out: "ಖಾಲಿ", overdue: "14+ ದಿನ", stockNote: "ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.", ledgerNote: "ಪ್ರತಿ ನಮೂದು ತನ್ನ ಧ್ವನಿಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತದೆ. ಕೇಳಲು ▶ ಒತ್ತಿ.", reminders: "ನೆನಪಿನ ಸಂದೇಶಗಳು", orders: "ಆರ್ಡರ್\u200cಗಳು", summaryBtn: "ಇಂದಿನ ಲೆಕ್ಕ", orderDraft: "ಆರ್ಡರ್ ಸಿದ್ಧ · ನಿಮ್ಮ ಒಪ್ಪಿಗೆಗಾಗಿ", tapCustomer: "ನಮೂದುಗಳಿಗಾಗಿ ಗ್ರಾಹಕರ ಮೇಲೆ ಒತ್ತಿ", unpaid: "{n} ಜನ 14+ ದಿನಗಳಿಂದ ಪಾವತಿಸಿಲ್ಲ", clear: "ಚುಕ್ತಾ", advance: "ಮುಂಗಡ",
@@ -87,7 +88,7 @@ const T = {
     speakIn: "ಮಾತನಾಡುವ ಭಾಷೆ", hold: "ಮಾತನಾಡಲು ಒತ್ತಿ ಹಿಡಿಯಿರಿ", hint: "ಅಥವಾ ಸ್ಪೇಸ್ ಬಾರ್ ಒತ್ತಿ ಹಿಡಿಯಿರಿ", ideas: "ಏನು ಹೇಳಬಹುದು?",
     writing: "ಕಾಯಾ ಬರೆಯುತ್ತಿದ್ದಾಳೆ…", moment: "ಒಂದು ಕ್ಷಣ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ…", sub: "ಅಂಗಡಿ ಸಹಾಯಕನಿಗೆ ಹೇಳುವಂತೆ ಮಾತನಾಡಿ.",
     tabKhata: "ಖಾತೆ", tabLedger: "ಲೆಡ್ಜರ್", tabStock: "ಸ್ಟಾಕ್", total: "ಒಟ್ಟು ಬಾಕಿ", owe: "ಗ್ರಾಹಕರು", today: "ಇಂದಿನ ಸಾಲ", paid: "ಇಂದಿನ ಜಮಾ",
-    entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.",
+    entries: "ನಮೂದುಗಳು", payments: "ಪಾವತಿಗಳು", tapSend: "ಕಳುಹಿಸಲು ಮತ್ತೆ ಒತ್ತಿ", switched: "ಈಗ ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡಿ.", logoutAsk: "ಲಾಗ್ ಔಟ್ ಮಾಡಬೇಕೆ? ಮತ್ತೆ ಲಾಗಿನ್ ಆಗಲು WhatsApp ನಲ್ಲಿ ಕೋಡ್ ಕಳುಹಿಸಬೇಕು.",
   },
   "ta-IN": {
     lblCredit: "கடன் எழுதப்பட்டது", lblPaid: "வரவு", baaki: "பாக்கி", reorderAt: "{n} அல்லது குறைவானால் மீண்டும் ஆர்டர்", chipCredit: "கடன்", chipPaid: "வரவு", low: "குறைவு", out: "காலி", overdue: "14+ நாள்", stockNote: "சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.", ledgerNote: "ஒவ்வொரு பதிவும் அதன் குரலைச் சேமிக்கிறது. கேட்க ▶ அழுத்தவும்.", reminders: "நினைவூட்டல்கள்", orders: "ஆர்டர்கள்", summaryBtn: "இன்றைய கணக்கு", orderDraft: "ஆர்டர் தயார் · உங்கள் சம்மதத்திற்காக", tapCustomer: "பதிவுகளுக்கு வாடிக்கையாளரை அழுத்தவும்", unpaid: "{n} பேர் 14+ நாட்களாக செலுத்தவில்லை", clear: "தீர்ந்தது", advance: "முன்பணம்",
@@ -95,7 +96,7 @@ const T = {
     speakIn: "பேசும் மொழி", hold: "பேச அழுத்திப் பிடிக்கவும்", hint: "அல்லது ஸ்பேஸ் பாரை அழுத்திப் பிடிக்கவும்", ideas: "என்ன சொல்லலாம்?",
     writing: "காயா எழுதுகிறாள்…", moment: "ஒரு நொடி", listening: "கேட்கிறேன்…", sub: "கடை உதவியாளரிடம் சொல்வது போல் பேசுங்கள்.",
     tabKhata: "கணக்கு", tabLedger: "லெட்ஜர்", tabStock: "சரக்கு", total: "மொத்த பாக்கி", owe: "வாடிக்கையாளர்கள்", today: "இன்றைய கடன்", paid: "இன்றைய வரவு",
-    entries: "பதிவுகள்", payments: "வரவுகள்", tapSend: "அனுப்ப மீண்டும் அழுத்தவும்", switched: "இப்போது தமிழில் பேசுங்கள்.",
+    entries: "பதிவுகள்", payments: "வரவுகள்", tapSend: "அனுப்ப மீண்டும் அழுத்தவும்", switched: "இப்போது தமிழில் பேசுங்கள்.", logoutAsk: "வெளியேற வேண்டுமா? மீண்டும் உள்நுழைய WhatsApp-ல் குறியீடு அனுப்ப வேண்டும்.",
   },
 };
 const t = (k, n) => String((T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k).replace("{n}", n ?? "");
@@ -105,6 +106,7 @@ function applyLang() {
   document.documentElement.lang = S.lang.slice(0, 2);
   document.querySelectorAll("[data-t]").forEach((el) => (el.textContent = t(el.dataset.t)));
   $("#ideasBtn").setAttribute("aria-label", t("ideas"));
+  renderMic();
 }
 
 /* ---------- boot ---------- */
@@ -112,21 +114,57 @@ function applyLang() {
 async function boot() {
   loadLabelFonts();
   S.cfg = await api("/api/config");
+  // Only ask who is signed in when someone may be: a signed-out page would log a 401 for nothing.
+  S.me = S.cfg.login === "required" || store.get("kd.signedIn") ? await api("/api/me").catch(() => null) : null;
+  if (!S.me) store.set("kd.signedIn", "");
+  if (S.cfg.login === "required" && !S.me) {
+    location.replace("/login.html");
+    return;
+  }
+  applyLogin();
   renderStatus();
   setLang(S.lang);
   await loadShops();
   const remembered = Number(store.get("kd.shop"));
   const demo = S.shops.find((s) => s.is_demo);
-  S.shopId = S.shops.some((s) => s.id === remembered) ? remembered : demo ? demo.id : S.shops[0]?.id;
+  S.shopId = S.me ? S.me.shop_id : S.shops.some((s) => s.id === remembered) ? remembered : demo ? demo.id : S.shops[0]?.id;
   $("#shopSelect").value = String(S.shopId);
   await loadState(true);
-  if (needsLink()) showTab("whatsapp");
+  if (needsLink() && S.cfg.login !== "required") showTab("whatsapp");
   listen();
   bindMic();
   bindUI();
   await Promise.race([document.fonts ? document.fonts.ready : null, new Promise((r) => setTimeout(r, 1500))]);
   document.body.classList.remove("booting");
   new ResizeObserver(measureMic).observe(document.querySelector(".mic-zone"));
+}
+
+// applyLogin fits the menu to who is signed in. With WEB_LOGIN=required a shop sees only itself:
+// no new shops, no demo reset and no linking of Kaya's own WhatsApp.
+function applyLogin() {
+  const required = S.cfg.login === "required";
+  $("#signinItem").hidden = !!S.me;
+  $("#devicesItem").hidden = !S.me;
+  $("#logoutItem").hidden = !S.me;
+  for (const id of ["#newItem", "#resetItem"]) if (required) $(id).hidden = true;
+  // A helper's session can't hear the daily summary, as on WhatsApp.
+  $('[data-act="summary"]').hidden = !!S.me && S.me.role !== "owner";
+  if (required) {
+    $("#tab-whatsapp").hidden = true;
+    $("#shopSelect").disabled = true;
+  }
+}
+
+async function showDevices() {
+  const list = await api("/api/auth/sessions");
+  const pop = $("#devicesPop");
+  pop.innerHTML = `<h2>Signed-in devices</h2>` + list.map((d) => `
+    <div class="device">
+      <div><b>${esc(d.device || (d.client === "app" ? "Kaya app" : "Browser"))}</b>${d.current ? ` <span class="count">this one</span>` : ""}
+      <div class="sub">${d.role === "helper" ? "Helper · " : ""}${d.client === "app" ? "App" : "Website"} · last used ${ago(d.last_seen)}</div></div>
+      ${d.current ? "" : `<button data-end="${d.id}">Sign out</button>`}
+    </div>`).join("") + `<button class="close" data-close>Close</button>`;
+  pop.hidden = false;
 }
 
 function measureMic() {
@@ -152,35 +190,71 @@ function scheduleLoad() {
   loadTimer = setTimeout(() => loadState(false), 120);
 }
 
+// Only the newest request may render: an older one for this or another shop can answer last.
+// A caller is let go only once the newest load has landed, so it never goes on with old data.
+let loadSeq = 0;
+let newestLoad = null;
 async function loadState(first) {
+  let load = (newestLoad = fetchState(first));
+  await load;
+  while (load !== newestLoad) await (load = newestLoad);
+}
+
+async function fetchState(first) {
   if (!S.shopId) return;
+  const seq = ++loadSeq;
+  const shopId = S.shopId;
+  let data;
   try {
-    S.data = await api(`/api/shops/${S.shopId}/state`);
+    data = await api(`/api/shops/${shopId}/state`);
   } catch (e) {
+    if (seq !== loadSeq) return;
     if (e.status === 404 && !loadState.retried) {
       loadState.retried = true;
-      await resync();
-      loadState.retried = false;
+      try {
+        await resync();
+      } finally {
+        loadState.retried = false;
+      }
       return;
     }
     toast("Couldn't load the khata: " + e.message);
     return;
   }
-  render(first);
+  if (seq !== loadSeq || shopId !== S.shopId) return;
+  const otherShop = !S.data || S.data.shop.id !== data.shop.id;
+  S.data = data;
+  render(first || otherShop);
 }
 
 let es = null;
 let opened = 0;
+let backoff = 1000;
+let retryTimer = null;
+let streamBroke = false;
 
+// The browser retries a dropped stream by itself, but an HTTP error (a proxy's 502 during a
+// deploy) closes it for good, so that case is retried here.
 function listen() {
   if (es) es.close();
-  es = new EventSource("/api/events");
+  clearTimeout(retryTimer);
+  const src = (es = new EventSource("/api/events"));
+  src.onerror = () => {
+    if (src !== es) return;
+    streamBroke = true;
+    if (src.readyState !== EventSource.CLOSED) return;
+    retryTimer = setTimeout(listen, backoff);
+    backoff = Math.min(backoff * 2, 30000);
+  };
   es.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "hello") {
-      // Every (re)connection resyncs, so nothing that happened while we were away is missed.
-      if (opened++ > 0) resync();
+      // Every (re)connection resyncs, so nothing that happened while we were away is missed,
+      // including when the very first connection had to be retried.
+      if (opened++ > 0 || streamBroke) resync();
+      streamBroke = false;
+      backoff = 1000;
       return;
     }
     if (m.type === "shop") {
@@ -189,7 +263,7 @@ function listen() {
         loadShops().then(() => {
           if (!S.shops.some((s) => s.id === S.shopId)) return resync();
           $("#shopSelect").value = String(S.shopId);
-        });
+        }, () => {});
       }
     }
     if (m.type === "whatsapp") onWhatsApp(m.status);
@@ -200,12 +274,13 @@ function onWhatsApp(status) {
   if (!S.cfg.whatsapp) S.cfg.whatsapp = {};
   const was = S.cfg.whatsapp.status?.state;
   S.cfg.whatsapp.status = status;
+  if (was === "qr" && status.state !== "qr") S.pairCode = null;
   if (status.state === "connected") {
     S.pairCode = null;
     if (was && was !== "connected") {
       toast("WhatsApp linked. Send a voice note to +" + status.phone);
       showTab("khata");
-      loadShops().then(() => ($("#shopSelect").value = String(S.shopId)));
+      loadShops().then(() => ($("#shopSelect").value = String(S.shopId)), () => {});
     }
   }
   renderStatus();
@@ -217,7 +292,9 @@ async function resync() {
     S.cfg = await api("/api/config");
   } catch { return; }
   renderStatus();
-  await loadShops();
+  try {
+    await loadShops();
+  } catch { return; }
   if (!S.shops.some((s) => s.id === S.shopId)) {
     const demo = S.shops.find((s) => s.is_demo) || S.shops[0];
     if (demo) S.shopId = demo.id;
@@ -257,7 +334,8 @@ function renderStatus() {
     `<div class="hint">${full ? "All keys set." : "Everything works without keys. Add GROQ_API_KEY and ELEVENLABS_API_KEY in .env for Whisper, the LLM and a natural voice."}</div>`;
   const led = $("#tabWa");
   led.className = "led " + (!wa.enabled ? "off" : linked ? "" : "wait");
-  $("#waBanner").hidden = !(wa.enabled && !linked);
+  // With login required only the super admin links Kaya's number, so shops get no QR banner.
+  $("#waBanner").hidden = !(wa.enabled && !linked) || S.cfg.login === "required";
 }
 
 function render(first) {
@@ -517,9 +595,22 @@ function renderWhatsApp() {
 
 /* ---------- speaking ---------- */
 
+// One voice at a time: every new sound stops the last one, and a reply whose audio arrives after
+// a newer sound started (voiceTurn moved on) is dropped.
 let audioEl = null;
+let voiceTurn = 0;
+function stopVoice() {
+  voiceTurn++;
+  if (audioEl) {
+    audioEl.pause();
+    if (audioEl.src.startsWith("blob:")) URL.revokeObjectURL(audioEl.src);
+    audioEl = null;
+  }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
 function playURL(url) {
-  if (audioEl) audioEl.pause();
+  stopVoice();
   audioEl = new Audio(url);
   audioEl.play().catch(() => {});
 }
@@ -540,17 +631,20 @@ function pickVoice(lang) {
 
 async function speak(text, lang) {
   if (!text) return;
+  const turn = ++voiceTurn;
   if (S.cfg.tts === "elevenlabs") {
     try {
       const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
       if (res.status === 200) {
-        playURL(URL.createObjectURL(await res.blob()));
+        const blob = await res.blob();
+        if (turn === voiceTurn) playURL(URL.createObjectURL(blob));
         return;
       }
     } catch {}
+    if (turn !== voiceTurn) return;
   }
   if (!("speechSynthesis" in window)) return;
-  speechSynthesis.cancel();
+  stopVoice();
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(lang);
   if (v) u.voice = v;
@@ -573,8 +667,12 @@ function showTab(tab) {
 
 const tabFor = { stock: "stock", entry: "khata", balance: "khata", undo: "ledger", order_confirm: "stock", order_placed: "stock", stock: "stock", reminders: "khata", summary: "khata", dues: "khata" };
 
-async function handleResult(res) {
+async function handleResult(res, shopId) {
   const r = res.reply;
+  if (shopId !== S.shopId) {
+    if (r) speak(r.speak, r.lang);
+    return;
+  }
   S.flashEntry = S.flashCustomer = null;
   if (r && r.card) {
     if (r.card.type === "entry") {
@@ -590,6 +688,10 @@ async function handleResult(res) {
   }
   await loadState(false);
   S.flashEntry = S.flashCustomer = null;
+  if (shopId !== S.shopId || S.data.shop.id !== shopId) {
+    if (r) speak(r.speak, r.lang);
+    return;
+  }
   if (r && r.card && r.card.type === "helper_code") showCode(r.text);
   if (r) speak(r.speak, r.lang);
 }
@@ -609,18 +711,21 @@ function pending(text) {
   chat.scrollTop = chat.scrollHeight;
 }
 
+const canSend = () => !S.busy && R.phase === "idle";
+
 async function sendText(text, source = "typed") {
-  if (!text || S.busy) return;
+  if (!text || !canSend()) return;
   closePops();
   setBusy(true);
   pending(text);
+  const shopId = S.shopId;
   try {
-    const res = await api(`/api/shops/${S.shopId}/say`, {
+    const res = await api(`/api/shops/${shopId}/say`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, lang: S.lang, source }),
     });
-    await handleResult(res);
+    await handleResult(res, shopId);
   } catch (e) {
     toast(e.message);
     document.querySelectorAll(".msg.pend").forEach((n) => n.remove());
@@ -632,20 +737,21 @@ async function sendText(text, source = "typed") {
 async function sendVoice(blob, text, confidence) {
   setBusy(true);
   pending(text || "…");
+  const shopId = S.shopId;
   try {
     const fd = new FormData();
     fd.append("audio", blob, "note" + (blob.type.includes("mp4") ? ".m4a" : blob.type.includes("ogg") ? ".ogg" : ".webm"));
     fd.append("lang", S.lang);
     let res;
     if (S.cfg.keys.groq) {
-      res = await api(`/api/shops/${S.shopId}/voice`, { method: "POST", body: fd });
+      res = await api(`/api/shops/${shopId}/voice`, { method: "POST", body: fd });
     } else {
       fd.append("text", text || "");
       fd.append("confidence", String(confidence ?? ""));
       fd.append("source", "web");
-      res = await api(`/api/shops/${S.shopId}/say`, { method: "POST", body: fd });
+      res = await api(`/api/shops/${shopId}/say`, { method: "POST", body: fd });
     }
-    await handleResult(res);
+    await handleResult(res, shopId);
   } catch (e) {
     toast(e.message);
     document.querySelectorAll(".msg.pend").forEach((n) => n.remove());
@@ -656,15 +762,24 @@ async function sendVoice(blob, text, confidence) {
 
 function setBusy(b) {
   S.busy = b;
-  $("#micBtn").classList.toggle("busy", b);
-  $("#micLabel").textContent = b ? t("writing") : t("hold");
-  $("#micHint").textContent = b ? t("moment") : t("hint");
+  renderMic();
+}
+
+function renderMic() {
+  const working = S.busy || R.phase === "stopping";
+  const rec = R.phase === "recording";
+  $("#micBtn").classList.toggle("busy", working);
+  $("#micBtn").classList.toggle("rec", rec);
+  $("#micLabel").textContent = working ? t("writing") : rec ? (R.toggle ? t("tapSend") : "Bol rahe hain…") : t("hold");
+  $("#micHint").textContent = working ? t("moment") : t("hint");
 }
 
 /* ---------- recording ---------- */
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const R = { stream: null, rec: null, chunks: [], sr: null, final: "", interim: "", conf: 0, started: 0, toggle: false, active: false, raf: 0, ctx: null, srDone: null };
+// phase: idle -> recording -> stopping (until the note is sent) -> idle. take tells a late
+// getUserMedia from an earlier press apart from the current one.
+const R = { phase: "idle", take: 0, stream: null, rec: null, chunks: [], sr: null, final: "", interim: "", conf: 0, started: 0, toggle: false, raf: 0, ctx: null, srDone: null };
 
 function pickMime() {
   if (!window.MediaRecorder) return "";
@@ -673,29 +788,35 @@ function pickMime() {
 }
 
 async function startRec() {
-  if (R.active || S.busy) return;
+  if (R.phase !== "idle" || S.busy) return;
   if (!S.cfg.keys.groq && !SR) {
     toast("This browser has no built-in speech recognition. Use Chrome or Edge, set GROQ_API_KEY, or type below.", 6000);
     $("#typeForm").hidden = false;
     return;
   }
-  R.active = true;
+  R.phase = "recording";
+  R.toggle = false;
+  const take = ++R.take;
+  R.stream = R.rec = null;
   R.final = R.interim = "";
   R.conf = 0;
   R.chunks = [];
   R.started = performance.now();
-  $("#micBtn").classList.add("rec");
-  $("#micLabel").textContent = "Bol rahe hain…";
+  renderMic();
   $("#live").hidden = false;
   $("#liveText").textContent = t("listening");
+  let stream;
   try {
-    R.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
+    if (take !== R.take) return;
+    R.phase = "idle";
     stopUI();
     toast("Microphone permission is needed to speak to Kaya.");
     return;
   }
-  if (!R.active) { R.stream.getTracks().forEach((t) => t.stop()); return; }
+  if (take !== R.take || R.phase !== "recording") { stream.getTracks().forEach((t) => t.stop()); return; }
+  R.stream = stream;
   const mime = pickMime();
   try {
     R.rec = new MediaRecorder(R.stream, mime ? { mimeType: mime } : undefined);
@@ -731,9 +852,23 @@ async function startRec() {
 }
 
 async function stopRec() {
-  if (!R.active) return;
-  R.active = false;
+  if (R.phase !== "recording") return;
   R.toggle = false;
+  if (!R.stream) {
+    R.phase = "idle";
+    stopUI();
+    return;
+  }
+  R.phase = "stopping";
+  try {
+    await finishRec();
+  } finally {
+    R.phase = "idle";
+    renderMic();
+  }
+}
+
+async function finishRec() {
   const held = performance.now() - R.started;
   const recStopped = R.rec && R.rec.state !== "inactive" ? new Promise((r) => { R.rec.onstop = r; R.rec.stop(); }) : Promise.resolve();
   if (R.sr) { try { R.sr.stop(); } catch {} }
@@ -762,8 +897,7 @@ async function stopRec() {
 }
 
 function stopUI() {
-  $("#micBtn").classList.remove("rec");
-  $("#micLabel").textContent = S.busy ? t("writing") : t("hold");
+  renderMic();
   $("#live").hidden = true;
   cancelAnimationFrame(R.raf);
   if (R.ctx) { R.ctx.close().catch(() => {}); R.ctx = null; }
@@ -806,14 +940,15 @@ function bindMic() {
   const btn = $("#micBtn");
   btn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    if (R.active && R.toggle) { stopRec(); return; }
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+    if (R.phase === "recording" && R.toggle) { stopRec(); return; }
     startRec();
   });
   const up = () => {
-    if (!R.active) return;
+    if (R.phase !== "recording") return;
     if (performance.now() - R.started < 300) {
       R.toggle = true;
-      $("#micLabel").textContent = t("tapSend");
+      renderMic();
       return;
     }
     if (!R.toggle) stopRec();
@@ -955,6 +1090,15 @@ function bindUI() {
         await loadShops();
         await switchShop(shop.id);
         toast("New shop created. Say “namaste” to set it up.");
+      } else if (act === "signin") {
+        location.href = "/login.html";
+      } else if (act === "devices") {
+        await showDevices();
+      } else if (act === "logout") {
+        if (!confirm(t("logoutAsk"))) return;
+        await api("/api/auth/logout", { method: "POST" });
+        store.set("kd.signedIn", "");
+        location.replace(S.cfg.login === "required" ? "/login.html" : "/");
       } else if (act === "reset") {
         if (!confirm("Reset the demo shop to its starting khata?")) return;
         const demo = await api(`/api/shops/${S.shopId}/reset`, { method: "POST" });
@@ -967,6 +1111,7 @@ function bindUI() {
     if (e.target.id === "typeForm") {
       e.preventDefault();
       const v = $("#typeInput").value.trim();
+      if (!v || !canSend()) return;
       $("#typeInput").value = "";
       sendText(v, "typed");
       return;
@@ -977,6 +1122,19 @@ function bindUI() {
       const res = await api("/api/whatsapp/pair-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: $("#pairPhone").value.replace(/\D/g, "") }) });
       S.pairCode = res.code;
       renderWhatsApp();
+    } catch (err) { toast(err.message); }
+  });
+  $("#devicesPop").addEventListener("click", async (e) => {
+    if (e.target.closest("[data-close]")) {
+      $("#devicesPop").hidden = true;
+      return;
+    }
+    const end = e.target.closest("[data-end]");
+    if (!end) return;
+    try {
+      await api(`/api/auth/sessions/${end.dataset.end}`, { method: "DELETE" });
+      await showDevices();
+      toast("Signed out of that device.");
     } catch (err) { toast(err.message); }
   });
   document.addEventListener("click", async (e) => {
