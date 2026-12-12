@@ -326,13 +326,18 @@ function onEvent(m) {
   if (m.type === "whatsapp") onWhatsApp(m.status);
 }
 
+// A phone code asked for under one QR session is dead once that session ends, even if it arrives later.
+let pairSeq = 0;
+let pairBusy = false;
 function onWhatsApp(status) {
   if (!S.cfg.whatsapp) S.cfg.whatsapp = {};
   const was = S.cfg.whatsapp.status?.state;
   S.cfg.whatsapp.status = status;
-  if (was === "qr" && status.state !== "qr") S.pairCode = null;
-  if (status.state === "connected") {
+  if ((was === "qr" && status.state !== "qr") || status.state === "connected") {
     S.pairCode = null;
+    pairSeq++;
+  }
+  if (status.state === "connected") {
     if (was && was !== "connected") {
       toast("WhatsApp linked. Send a voice note to +" + status.phone);
       showTab("khata");
@@ -1179,11 +1184,19 @@ function bindUI() {
     }
     if (e.target.id !== "pairForm") return;
     e.preventDefault();
+    if (pairBusy) return;
+    pairBusy = true;
+    const seq = ++pairSeq;
     try {
       const res = await api("/api/whatsapp/pair-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: $("#pairPhone").value.replace(/\D/g, "") }) });
+      if (seq !== pairSeq) return;
       S.pairCode = res.code;
       renderWhatsApp();
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      if (seq === pairSeq) toast(err.message);
+    } finally {
+      pairBusy = false;
+    }
   });
   $("#devicesPop").addEventListener("click", async (e) => {
     if (e.target.closest("[data-close]")) {
