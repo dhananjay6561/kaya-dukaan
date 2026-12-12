@@ -26,6 +26,8 @@ func TestRulesReadStopAndStartFromACustomer(t *testing.T) {
 		"bus stop pe hun":                             "",
 		"start kab hoga":                              "",
 		"wrong number":                                WantWrong,
+		"ye wrong number nahi hai":                    "",
+		"galat number nahi hai bhai":                  "",
 		"sorry bhai galat number hai":                 WantWrong,
 		"ye mera number nahi, wrong number":           WantWrong,
 		"wrong number pe paise bheje the, wapas karo": "",
