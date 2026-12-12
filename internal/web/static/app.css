@@ -319,7 +319,7 @@ code { font-size: 13px; background: var(--raised); padding: 1px 6px; border-radi
   .chat { height: 52vh; min-height: 300px; flex: none; }
   .panel { max-height: 70vh; }
 }
-@media (max-width: 640px), (min-width: 1081px) and (max-width: 1279px) {
+@media (max-width: 640px), (min-width: 1081px) and (max-width: 1359px) {
   .stats { grid-template-columns: 1fr 1fr; }
   .stat:first-child { grid-column: 1 / -1; border-bottom: 1px solid var(--rule); }
   .stat:nth-child(2) { border-left: 0; }
