@@ -105,6 +105,7 @@ function applyLang() {
   document.documentElement.lang = S.lang.slice(0, 2);
   document.querySelectorAll("[data-t]").forEach((el) => (el.textContent = t(el.dataset.t)));
   $("#ideasBtn").setAttribute("aria-label", t("ideas"));
+  renderMic();
 }
 
 /* ---------- boot ---------- */
@@ -682,9 +683,16 @@ async function sendVoice(blob, text, confidence) {
 
 function setBusy(b) {
   S.busy = b;
-  $("#micBtn").classList.toggle("busy", b);
-  $("#micLabel").textContent = b ? t("writing") : t("hold");
-  $("#micHint").textContent = b ? t("moment") : t("hint");
+  renderMic();
+}
+
+function renderMic() {
+  const working = S.busy || R.phase === "stopping";
+  const rec = R.phase === "recording";
+  $("#micBtn").classList.toggle("busy", working);
+  $("#micBtn").classList.toggle("rec", rec);
+  $("#micLabel").textContent = working ? t("writing") : rec ? (R.toggle ? t("tapSend") : "Bol rahe hain…") : t("hold");
+  $("#micHint").textContent = working ? t("moment") : t("hint");
 }
 
 /* ---------- recording ---------- */
@@ -714,8 +722,7 @@ async function startRec() {
   R.conf = 0;
   R.chunks = [];
   R.started = performance.now();
-  $("#micBtn").classList.add("rec");
-  $("#micLabel").textContent = "Bol rahe hain…";
+  renderMic();
   $("#live").hidden = false;
   $("#liveText").textContent = t("listening");
   let stream;
@@ -777,6 +784,7 @@ async function stopRec() {
     await finishRec();
   } finally {
     R.phase = "idle";
+    renderMic();
   }
 }
 
@@ -809,8 +817,7 @@ async function finishRec() {
 }
 
 function stopUI() {
-  $("#micBtn").classList.remove("rec");
-  $("#micLabel").textContent = S.busy ? t("writing") : t("hold");
+  renderMic();
   $("#live").hidden = true;
   cancelAnimationFrame(R.raf);
   if (R.ctx) { R.ctx.close().catch(() => {}); R.ctx = null; }
@@ -860,7 +867,7 @@ function bindMic() {
     if (R.phase !== "recording") return;
     if (performance.now() - R.started < 300) {
       R.toggle = true;
-      $("#micLabel").textContent = t("tapSend");
+      renderMic();
       return;
     }
     if (!R.toggle) stopRec();
