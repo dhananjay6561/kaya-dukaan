@@ -576,6 +576,8 @@ function renderWhatsApp() {
     html = `<div class="wa-text"><p><b>WhatsApp is off in this run.</b></p><p>Owners don't need this page at all: they send voice notes to Kaya's WhatsApp number and get a voice note back. The khata here updates live.</p><p class="muted">To turn it on, set <code>WHATSAPP_ENABLED=true</code> in <code>.env</code>, restart, and link a number from this tab.</p></div>`;
   } else if (st.state === "connected") {
     html = `<div class="wa-text"><p><span class="led"></span> <b>Linked to +${esc(st.phone)}</b></p><p>Send a voice note to this number and watch the khata update here. Kaya answers with the transcript and a spoken reply.</p></div>`;
+  } else if (wa.can_link === false) {
+    html = `<div class="wa-text"><p><b>Kaya's WhatsApp is not linked yet.</b></p><p class="muted">Only the Kaya admin can link it: sign in at <a href="/admin">/admin</a> in this browser and reload this page, or open this page on the computer Kaya runs on.</p></div>`;
   } else if (st.state === "qr" && st.qr) {
     html = `<div class="wa"><img alt="WhatsApp link QR code" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>Link Kaya to a WhatsApp number</b></p><p class="muted">On that phone: WhatsApp → Settings → Linked devices → Link a device, then scan.</p>
       <form id="pairForm" class="pair"><input id="pairPhone" inputmode="numeric" placeholder="Or link by number: 91XXXXXXXXXX"><button class="small" type="submit">Get code</button></form>
