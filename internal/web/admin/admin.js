@@ -349,7 +349,9 @@ function listen() {
   events.onerror = async () => {
     setLive(false);
     if (events.readyState !== EventSource.CLOSED) return;
+    const asked = session;
     const res = await fetch("/api/admin/session", { credentials: "same-origin" }).catch(() => null);
+    if (asked !== session) return;
     if (res && res.status === 401) showLogin();
     else retry();
   };
