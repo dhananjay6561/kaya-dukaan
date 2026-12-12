@@ -61,6 +61,9 @@ type Intent struct {
 	Engine     string  `json:"engine"`
 }
 
+// AskChoose is Context.Asking while Kaya waits for the owner to pick one of the options she offered.
+const AskChoose = "choose"
+
 // Context is what the parser knows about the shop.
 type Context struct {
 	Customers    []Candidate

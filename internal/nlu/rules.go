@@ -133,11 +133,11 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 			in.Type, in.Confidence = No, 0.95
 			return in, nil
 		}
-		if countIn(canon, firstWords) > 0 && c.Asking == "choose" {
+		if countIn(canon, firstWords) > 0 && c.Asking == AskChoose {
 			in.Type, in.Choice, in.Confidence = Yes, 1, 0.9
 			return in, nil
 		}
-		if countIn(canon, secondWords) > 0 && c.Asking == "choose" {
+		if countIn(canon, secondWords) > 0 && c.Asking == AskChoose {
 			in.Type, in.Choice, in.Confidence = Yes, 2, 0.9
 			return in, nil
 		}
