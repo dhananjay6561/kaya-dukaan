@@ -157,6 +157,57 @@ test("going offline for a few seconds while the stream stays open catches up onc
   await close(page);
 });
 
+/* ---------- the hidden WhatsApp tab with WEB_LOGIN=required ---------- */
+
+// Plays WEB_LOGIN=required against an open app: the page is told login is required and who is signed in.
+async function signedInPage(whatsapp) {
+  const id = await demoId();
+  return openPage({
+    routes: async (r, url) => {
+      if (url.pathname === "/api/config") {
+        const cfg = await api("/api/config");
+        cfg.login = "required";
+        if (whatsapp) cfg.whatsapp = whatsapp;
+        json(r, cfg);
+        return true;
+      }
+      if (url.pathname === "/api/me") {
+        json(r, { shop_id: id, member_id: 1, role: "owner", session_id: 1, shop_name: "Demo", lang: "hi", onboarded: true });
+        return true;
+      }
+      return false;
+    },
+  });
+}
+
+for (const key of ["End", "ArrowUp", "ArrowLeft"]) {
+  test(`the hidden WhatsApp tab can't be opened from the keyboard (${key})`, async () => {
+    const page = await signedInPage();
+    await page.focus('#tabs [data-tab="khata"]');
+    await page.keyboard.press(key);
+    const r = await page.evaluate(() => ({ tab: S.tab, panel: !document.querySelector("#panel-whatsapp").hidden, focus: document.activeElement.dataset.tab }));
+    await close(page);
+    assert.notEqual(r.tab, "whatsapp", JSON.stringify(r));
+    assert.equal(r.panel, false, JSON.stringify(r));
+    assert.notEqual(r.focus, "whatsapp", JSON.stringify(r));
+  });
+}
+
+test("a signed-in shop never gets the WhatsApp linking controls, even while Kaya waits to link", async () => {
+  const page = await signedInPage({ enabled: true, wanted: true, status: { state: "qr" } });
+  const r = await page.evaluate(() => {
+    showTab("whatsapp");
+    renderWhatsApp();
+    return {
+      tab: S.tab,
+      panel: !document.querySelector("#panel-whatsapp").hidden,
+      controls: [...document.querySelectorAll("#waCard form, #waCard img, #waCard button, #waCard input")].map((e) => e.id || e.tagName),
+    };
+  });
+  await close(page);
+  assert.deepEqual(r, { tab: "khata", panel: false, controls: [] });
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
