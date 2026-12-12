@@ -544,9 +544,22 @@ function renderWhatsApp() {
 
 /* ---------- speaking ---------- */
 
+// One voice at a time: every new sound stops the last one, and a reply whose audio arrives after
+// a newer sound started (voiceTurn moved on) is dropped.
 let audioEl = null;
+let voiceTurn = 0;
+function stopVoice() {
+  voiceTurn++;
+  if (audioEl) {
+    audioEl.pause();
+    if (audioEl.src.startsWith("blob:")) URL.revokeObjectURL(audioEl.src);
+    audioEl = null;
+  }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
 function playURL(url) {
-  if (audioEl) audioEl.pause();
+  stopVoice();
   audioEl = new Audio(url);
   audioEl.play().catch(() => {});
 }
@@ -567,17 +580,20 @@ function pickVoice(lang) {
 
 async function speak(text, lang) {
   if (!text) return;
+  const turn = ++voiceTurn;
   if (S.cfg.tts === "elevenlabs") {
     try {
       const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
       if (res.status === 200) {
-        playURL(URL.createObjectURL(await res.blob()));
+        const blob = await res.blob();
+        if (turn === voiceTurn) playURL(URL.createObjectURL(blob));
         return;
       }
     } catch {}
+    if (turn !== voiceTurn) return;
   }
   if (!("speechSynthesis" in window)) return;
-  speechSynthesis.cancel();
+  stopVoice();
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(lang);
   if (v) u.voice = v;
