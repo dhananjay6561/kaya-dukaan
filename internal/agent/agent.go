@@ -1444,9 +1444,14 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 func (t *turn) undo(ctx context.Context) (*Reply, error) {
 	var customer *int64
 	if t.intent.Customer != "" {
-		if cust, _, _, _ := t.findCustomer(t.intent.Customer); cust != nil {
-			customer = &cust.ID
+		cust, _, ties, newName := t.findCustomer(t.intent.Customer)
+		switch {
+		case len(ties) > 1:
+			return t.say(lNotSure).with("unsure", nil), nil
+		case cust == nil:
+			return t.say(lNoCustomer.f(newName)).with("unknown", nil), nil
 		}
+		customer = &cust.ID
 	}
 	onlyBy := t.memberID()
 	if !t.member.IsHelper() && (customer != nil || nlu.MentionsHelper(t.text)) {
