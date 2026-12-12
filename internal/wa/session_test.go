@@ -552,3 +552,15 @@ func TestPairingErrorEventKeepsWaiting(t *testing.T) {
 		t.Fatal("a pairing error event restarted the session")
 	}
 }
+
+func TestStatesAreTheWordsTheDashboardReads(t *testing.T) {
+	words := map[State]string{
+		Starting: "starting", Connecting: "connecting", WaitingQR: "qr",
+		QRExpired: "qr_expired", Connected: "connected", LoggedOut: "logged_out",
+	}
+	for st, word := range words {
+		if string(st) != word {
+			t.Errorf("state %q is sent as %q; the dashboard reads %q", word, st, word)
+		}
+	}
+}
