@@ -155,8 +155,16 @@ function scheduleLoad() {
 }
 
 // Only the newest request may render: an older one for this or another shop can answer last.
+// A caller is let go only once the newest load has landed, so it never goes on with old data.
 let loadSeq = 0;
+let newestLoad = null;
 async function loadState(first) {
+  let load = (newestLoad = fetchState(first));
+  await load;
+  while (load !== newestLoad) await (load = newestLoad);
+}
+
+async function fetchState(first) {
   if (!S.shopId) return;
   const seq = ++loadSeq;
   const shopId = S.shopId;
@@ -638,6 +646,10 @@ async function handleResult(res, shopId) {
   }
   await loadState(false);
   S.flashEntry = S.flashCustomer = null;
+  if (shopId !== S.shopId || S.data.shop.id !== shopId) {
+    if (r) speak(r.speak, r.lang);
+    return;
+  }
   if (r && r.card && r.card.type === "helper_code") showCode(r.text);
   if (r) speak(r.speak, r.lang);
 }
