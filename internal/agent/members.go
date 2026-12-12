@@ -282,21 +282,30 @@ func (t *turn) dropHelper(ctx context.Context, h store.Member) (*Reply, error) {
 
 // Join answers a 6-digit helper code sent to Kaya from phone, which belongs to fromShop (0 for a
 // number no shop knows). A number no shop knows joins the shop the code belongs to; a number that
-// belongs to a shop is refused. handled is false when the message is not a code to act on, so it
-// goes on as a normal message: any message for a known number whose code matches nothing, or once
-// the number or its shop has made too many wrong tries.
+// belongs to a shop is refused. handled is false when the
+// message is not a code to act on, so it goes on as a normal message: any message for a known
+// number or a shop's customer or distributor whose code matches nothing ("100000" may be an
+// amount), or once the number or its shop has made too many wrong tries.
 func (a *Agent) Join(ctx context.Context, phone, text string, fromShop int64) (r *Reply, handled bool, err error) {
 	known := fromShop != 0
 	code := nlu.JoinCode(text)
 	if code == "" {
 		return nil, false, nil
 	}
+	quiet := known
+	if !known {
+		refs, err := a.Store.ContactsByPhone(ctx, phone)
+		if err != nil {
+			return nil, false, err
+		}
+		quiet = len(refs) > 0
+	}
 	lang := "hi"
 	if nlu.DetectLang(text) == "en" {
 		lang = "en"
 	}
 	if !a.codeTriesLeft(phone, fromShop, time.Now()) {
-		if known {
+		if quiet {
 			return nil, false, nil
 		}
 		return say(lCodeWait, lang).with("join", nil), true, nil
@@ -312,7 +321,7 @@ func (a *Agent) Join(ctx context.Context, phone, text string, fromShop int64) (r
 	switch {
 	case errors.Is(err, store.ErrBadCode):
 		a.codeTried(phone, fromShop, time.Now())
-		if known {
+		if quiet {
 			return nil, false, nil
 		}
 		return say(lBadCode, lang).with("join", nil), true, nil
