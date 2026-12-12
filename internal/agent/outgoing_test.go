@@ -7,6 +7,17 @@ import (
 	"testing"
 )
 
+func TestTheLastFourDigitsAreNeverSpokenInATranslatedReply(t *testing.T) {
+	for _, text := range []string{"ರಮೇಶ್ ಅವರಿಗೆ ₹880 ನೆನಪಿಸಲೇ? (…0002)", "ಪಿಂಟು (₹640, …0007), ಜೋಸೆಫ್ (₹1,000)"} {
+		a := &Agent{Translate: fakeTranslator{text}}
+		r := &Reply{Text: "x", Speak: "x", Lang: "kn"}
+		a.finish(context.Background(), r)
+		if r.Text != text || strings.Contains(r.Speak, "0002") || strings.Contains(r.Speak, "0007") || strings.Contains(r.Speak, "…") {
+			t.Fatalf("shown %q, spoken %q: the digits should be shown, never spoken", r.Text, r.Speak)
+		}
+	}
+}
+
 func (r *rig) exec(sql string, args ...any) {
 	r.t.Helper()
 	if _, err := r.pool.Exec(context.Background(), sql, args...); err != nil {
