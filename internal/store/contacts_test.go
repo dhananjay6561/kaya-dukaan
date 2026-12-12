@@ -170,6 +170,26 @@ func TestRemindersOffStopsTheQueueForThatShopOnly(t *testing.T) {
 	}
 }
 
+func TestIsMemberMatchesAnySavedForm(t *testing.T) {
+	st, _, _, _ := twoShops(t)
+	ctx := context.Background()
+	if _, err := st.CreateShop(ctx, "919822220002"); err != nil {
+		t.Fatal(err)
+	}
+	for phone, want := range map[string]bool{
+		"919822220002":    true,
+		"+91 98222 20002": true,
+		"9822220002":      true,
+		"098222 20002":    true,
+		"919822220003":    false,
+		"12":              false,
+	} {
+		if got, err := st.IsMember(ctx, phone); err != nil || got != want {
+			t.Errorf("IsMember(%q) = %v (%v), want %v", phone, got, err, want)
+		}
+	}
+}
+
 func TestContactsLookupUsesThePhoneIndex(t *testing.T) {
 	pool := dbtest.New(t)
 	ctx := context.Background()

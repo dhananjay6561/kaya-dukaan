@@ -224,4 +224,12 @@ func TestARecipientWhoRunsAShopOnKayaIsToldToWriteToTheShop(t *testing.T) {
 	if strings.Contains(got[0], "Yahin jawab") {
 		t.Fatalf("a member's reply goes to their own shop, so it must not be invited here:\n%s", got[0])
 	}
+
+	r.exec(`UPDATE customers SET phone = '+91 98000 00001' WHERE shop_id = $1 AND name = 'Ramesh Yadav'`, r.shop)
+	r.expect("Ramesh bhaiya ko yaad dilao", "याद दिलाऊँ")
+	r.expect("haan", "याद दिला दिया")
+	got = r.sentTo("+91 98000 00001")
+	if len(got) != 1 || strings.Contains(got[0], "Yahin jawab") {
+		t.Fatalf("a member saved as +91 98000 00001 must not be asked to reply here either: %q", got)
+	}
 }
