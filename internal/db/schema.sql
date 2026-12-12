@@ -204,3 +204,8 @@ CREATE TABLE IF NOT EXISTS contact_state (
 );
 CREATE INDEX IF NOT EXISTS contact_state_phone_expires ON contact_state (phone, expires_at);
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ;
+
+ALTER TABLE reminders ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
+UPDATE reminders SET sent_at = created_at WHERE status = 'sent' AND sent_at IS NULL;
+UPDATE orders SET sent_at = created_at WHERE status = 'sent' AND sent_at IS NULL;
