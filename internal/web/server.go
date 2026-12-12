@@ -588,8 +588,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 }
 
 // stream sends server-sent events from one hub: first, then a hello, then every message until the
-// page goes away, the server drops it, or alive (checked on every message and ping) says the page
-// may no longer listen.
+// page goes away, the server drops it, or alive (checked once joined, then on every message and
+// ping) says the page may no longer listen.
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, h *hub, first []string, alive func() bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -598,6 +598,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, h *hub, first []
 	}
 	sub := s.join(h)
 	defer s.leave(h, sub)
+	if alive != nil && !alive() {
+		fail(w, http.StatusUnauthorized, "login", "log in first")
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
