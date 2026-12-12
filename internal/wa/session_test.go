@@ -644,6 +644,21 @@ func TestASessionStartedFromARequestOutlivesIt(t *testing.T) {
 	}
 }
 
+func TestKayasOwnMessageIsKnownByItsDevice(t *testing.T) {
+	me := &types.JID{User: "919800000001", Device: 7, Server: types.DefaultUserServer}
+	echo := types.MessageInfo{MessageSource: types.MessageSource{IsFromMe: true, Sender: types.JID{User: "919800000001", Device: 7, Server: types.DefaultUserServer}}}
+	owner := types.MessageInfo{MessageSource: types.MessageSource{IsFromMe: true, Sender: types.JID{User: "919800000001", Server: types.DefaultUserServer}}}
+	if !sentHere(echo, me) {
+		t.Fatal("a late echo of Kaya's own message, its id forgotten, would be answered as the owner")
+	}
+	if sentHere(owner, me) {
+		t.Fatal("the owner's message from their phone was taken for Kaya's own")
+	}
+	if sentHere(echo, nil) || sentHere(owner, &types.JID{User: "919800000001", Server: types.DefaultUserServer}) {
+		t.Fatal("with no linked device id, nothing is Kaya's by device")
+	}
+}
+
 func TestStatesAreTheWordsTheDashboardReads(t *testing.T) {
 	words := map[State]string{
 		Starting: "starting", Connecting: "connecting", WaitingQR: "qr",
