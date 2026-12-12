@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
+	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 )
 
 func TestNotifyWhileRoutesStartsIsRaceFree(t *testing.T) {
@@ -98,6 +101,39 @@ func TestALoginWorksWhenTheClockIsBehindTheLastLogout(t *testing.T) {
 	}
 	if got := far.do("POST", "/api/admin/login", `{"password":"`+testPassword+`"}`, nil); got.status != http.StatusServiceUnavailable || got.body["error"] != "clock_behind" {
 		t.Fatalf("a login a whole session behind the last logout: %d %v", got.status, got.body)
+	}
+}
+
+func TestASaidMessageKeepsOnlyAKnownOrigin(t *testing.T) {
+	st := testStore(t)
+	s, ts := newTestServer(t, nil)
+	s.Store = st
+	s.Agent = &agent.Agent{Store: st, Fallback: nlu.Rules{}, Log: s.Log}
+	ctx := context.Background()
+	shop, err := st.CreateShop(ctx, "919800000031")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FinishOnboarding(ctx, shop.ID, "Naya Kirana", "Verma ji", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	for _, origin := range []string{"typed", "whatsapp", "scheduled", "<b>x</b>", ""} {
+		if status, _ := postJSON(t, fmt.Sprintf("%s/api/shops/%d/say", ts.URL, shop.ID), `{"text":"Ramesh ka kitna baaki hai?","source":"`+origin+`"}`); status != http.StatusOK {
+			t.Fatalf("say from %q: %d", origin, status)
+		}
+	}
+	msgs, err := st.Messages(ctx, shop.ID, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range msgs {
+		if m.Role == "owner" {
+			got = append(got, m.Source)
+		}
+	}
+	if want := "typed whatsapp web web web"; strings.Join(got, " ") != want {
+		t.Fatalf("saved origins %v, want %s", got, want)
 	}
 }
 
