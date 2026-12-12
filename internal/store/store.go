@@ -232,11 +232,18 @@ func (s *Store) DemoShop(ctx context.Context) (*Shop, error) {
 }
 
 // CreateShop makes a shop with phone as its owner. shops.phone keeps a copy of the owner's number.
+// When the number's first messages arrive at once, the one shop they started is returned.
 func (s *Store) CreateShop(ctx context.Context, phone string) (*Shop, error) {
 	var sh *Shop
 	err := s.inSystem(ctx, func(tx pgx.Tx) error {
 		var err error
-		if sh, err = s.scanShop(tx.QueryRow(ctx, `INSERT INTO shops (phone) VALUES ($1) RETURNING `+shopCols, phone)); err != nil {
+		if sh, err = s.scanShop(tx.QueryRow(ctx, `INSERT INTO shops (phone) VALUES ($1) ON CONFLICT (phone) DO NOTHING RETURNING `+shopCols, phone)); err != nil {
+			return err
+		}
+		if sh == nil {
+			if sh, err = s.scanShop(tx.QueryRow(ctx, `SELECT `+shopCols+` FROM shops WHERE phone = $1`, phone)); err == nil && sh == nil {
+				err = ErrNotFound
+			}
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO shop_members (shop_id, phone, role) VALUES ($1, $2, 'owner')`, sh.ID, phone)
