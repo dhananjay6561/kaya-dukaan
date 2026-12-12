@@ -469,6 +469,22 @@ INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_i
 	}
 }
 
+func TestTwoStartsAtOnceBothMigrate(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	for range 3 {
+		errs := make(chan error, 4)
+		for range 4 {
+			go func() { errs <- db.Migrate(ctx, pool) }()
+		}
+		for range 4 {
+			if err := <-errs; err != nil {
+				t.Fatalf("a migrate run at the same time as others failed: %v", err)
+			}
+		}
+	}
+}
+
 func TestACheckLeftUnvalidatedIsLogged(t *testing.T) {
 	ctx := context.Background()
 	setup := dbtest.New(t)
