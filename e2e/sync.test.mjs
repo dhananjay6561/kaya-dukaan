@@ -387,6 +387,34 @@ for (const lang of ["ta-IN", "kn-IN"]) {
   }
 }
 
+test("the tabs are linked to their panels and only the selected one is in the tab order", async () => {
+  await freshDemo();
+  const page = await openPage();
+  const state = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#tabs [role=tab]")].map((t) => {
+        const p = document.getElementById(t.getAttribute("aria-controls"));
+        return { tab: t.dataset.tab, selected: t.getAttribute("aria-selected") === "true", tabbable: t.tabIndex === 0, linked: !!p && p.getAttribute("aria-labelledby") === t.id, focused: document.activeElement === t };
+      }),
+    );
+  const only = (s, tab) => s.every((t) => t.linked && t.selected === (t.tab === tab) && t.tabbable === (t.tab === tab));
+  assert.ok(only(await state(), "khata"), JSON.stringify(await state()));
+  await page.evaluate(() => window.addEventListener("keydown", (e) => (window.lastKeyPrevented = e.defaultPrevented)));
+  await page.focus('#tabs [data-tab="khata"]');
+  await page.keyboard.press("End");
+  assert.ok(only(await state(), "whatsapp"));
+  await page.keyboard.press("Home");
+  assert.ok(only(await state(), "khata"));
+  await page.keyboard.press("ArrowDown");
+  assert.ok(only(await state(), "ledger"));
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.up("Alt");
+  assert.ok(only(await state(), "ledger"), "alt+arrow changed the tab");
+  assert.equal(await page.evaluate(() => window.lastKeyPrevented), false, "alt+arrow was swallowed");
+  await page.close();
+});
+
 test("a start-up error is shown on a wide screen", async () => {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
