@@ -119,6 +119,35 @@ func TestTwoDemoResetsAtOnceLeaveOneDemoShop(t *testing.T) {
 	}
 }
 
+func TestAPendingQuestionIsForgottenExceptSetup(t *testing.T) {
+	ctx := context.Background()
+	st := New(dbtest.New(t))
+	shop, _ := newShop(t, st, "919800000105")
+	asked := func(kind string, ago time.Duration) bool {
+		t.Helper()
+		if err := st.SetPending(ctx, shop.ID, kind, map[string]any{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.shop(shop.ID).exec(ctx, `UPDATE pending SET created_at = now() - make_interval(secs => $2) WHERE shop_id = $1`, shop.ID, ago.Seconds()); err != nil {
+			t.Fatal(err)
+		}
+		p, err := st.GetPending(ctx, shop.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p != nil
+	}
+	if !asked("ask_amount", PendingFor-time.Minute) {
+		t.Fatal("a question was forgotten before PendingFor")
+	}
+	if asked("ask_amount", PendingFor+time.Minute) {
+		t.Fatal("a question was kept after PendingFor")
+	}
+	if !asked(PendingOnboard, 48*time.Hour) {
+		t.Fatal("setup was forgotten")
+	}
+}
+
 func TestAMissingOrderHasNoInfo(t *testing.T) {
 	st := New(dbtest.New(t))
 	shop, _ := newShop(t, st, "919800000104")
