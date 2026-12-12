@@ -749,11 +749,15 @@ func (t *turn) newCustomer(ctx context.Context, pe pendingEntry, said string, au
 
 func (t *turn) openKhata(ctx context.Context, name string) (int64, error) {
 	aliases := []string{strings.ToLower(name)}
-	id, err := t.a.Store.CreateCustomer(ctx, t.shop.ID, name, aliases)
+	var id int64
+	err := t.a.Store.Atomic(ctx, t.shop.ID, func(ctx context.Context) error {
+		var err error
+		if id, err = t.a.Store.CreateCustomer(ctx, t.shop.ID, name, aliases); err != nil {
+			return err
+		}
+		return t.record(ctx, "customer", "Naya khata: "+name, "customers", id)
+	})
 	if err != nil {
-		return 0, err
-	}
-	if err := t.record(ctx, "customer", "Naya khata: "+name, "customers", id); err != nil {
 		return 0, err
 	}
 	t.data.customers = append(t.data.customers, store.Customer{ID: id, Name: name, Aliases: aliases})
@@ -780,17 +784,19 @@ func (t *turn) saveEntry(ctx context.Context, customerID int64, call, kind strin
 	if kind == nlu.Payment {
 		kind = "payment"
 	}
-	id, err := t.a.Store.AddEntry(ctx, t.shop.ID, customerID, kind, amount, items, said, audioID, t.in.Source, t.memberID())
+	var id int64
+	var cust *store.Customer
+	err := t.a.Store.Atomic(ctx, t.shop.ID, func(ctx context.Context) error {
+		var err error
+		if id, err = t.a.Store.AddEntry(ctx, t.shop.ID, customerID, kind, amount, items, said, audioID, t.in.Source, t.memberID()); err != nil {
+			return err
+		}
+		if cust, err = t.a.Store.Customer(ctx, t.shop.ID, customerID); err != nil {
+			return err
+		}
+		return t.record(ctx, "entry", fmt.Sprintf("%s %s · %s", rupees(amount), kindWord(kind).hi, cust.Name), "entries", id)
+	})
 	if err != nil {
-		return nil, err
-	}
-	cust, err := t.a.Store.Customer(ctx, t.shop.ID, customerID)
-	if err != nil {
-		return nil, err
-	}
-	kw := kindWord(kind)
-	summary := fmt.Sprintf("%s %s · %s", rupees(amount), kw.hi, cust.Name)
-	if err := t.record(ctx, "entry", summary, "entries", id); err != nil {
 		return nil, err
 	}
 	var r *Reply
@@ -1017,16 +1023,20 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	if in.Type == nlu.StockOut {
 		delta = -in.Qty
 	}
-	moveID, now, err := t.a.Store.MoveStock(ctx, t.shop.ID, prod.ID, delta, t.text)
-	if err != nil {
-		return nil, err
-	}
 	verb := "aaya"
 	if delta < 0 {
 		verb = "gaya"
 	}
-	summary := fmt.Sprintf("Stock: %+d %s %s (%s)", delta, prod.Unit, prod.Name, verb)
-	if err := t.record(ctx, "stock", summary, "stock_moves", moveID); err != nil {
+	var now int
+	err := t.a.Store.Atomic(ctx, t.shop.ID, func(ctx context.Context) error {
+		moveID, stock, err := t.a.Store.MoveStock(ctx, t.shop.ID, prod.ID, delta, t.text)
+		if err != nil {
+			return err
+		}
+		now = stock
+		return t.record(ctx, "stock", fmt.Sprintf("Stock: %+d %s %s (%s)", delta, prod.Unit, prod.Name, verb), "stock_moves", moveID)
+	})
+	if err != nil {
 		return nil, err
 	}
 	data := map[string]any{"product": prod.Name, "stock": now, "unit": prod.Unit, "reorder_level": prod.ReorderLevel, "delta": delta}
