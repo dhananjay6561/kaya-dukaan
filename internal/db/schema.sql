@@ -181,3 +181,5 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 );
 
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS reminders_off_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS customers_phone_key ON customers ((ltrim(regexp_replace(phone, '[^0-9]', '', 'g'), '0')));
+CREATE INDEX IF NOT EXISTS distributors_phone_key ON distributors ((ltrim(regexp_replace(phone, '[^0-9]', '', 'g'), '0')));
