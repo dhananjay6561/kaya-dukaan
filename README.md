@@ -720,8 +720,8 @@ All optional. See [.env.example](.env.example).
 | `ELEVENLABS_WARM_EQ` | `true` | Soft EQ that tames sharp highs (ffmpeg) |
 | `WHATSAPP_ENABLED` | `false` | Link WhatsApp from the dashboard |
 | `WHATSAPP_OWNER_PHONE` | not set | Owner number that maps to the demo shop |
-| `WHATSAPP_SIGNUP` | `open` | `open`: any number that messages Kaya starts a shop. `code`: only a sign-up code or a helper code lets a new number in |
-| `WEB_LOGIN` | `open` | `open`: the dashboard can open any shop. `required`: the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)) |
+| `WHATSAPP_SIGNUP` | `open` | `open`: any number that messages Kaya starts a shop. `code`: only a sign-up code or a helper code lets a new number in. Any other value stops the start |
+| `WEB_LOGIN` | `open` | `open`: the dashboard can open any shop. `required`: the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)). Any other value stops the start, so a typo never leaves it open |
 | `SIGNUP_URL` | not set | Where a number that belongs to no shop is sent to sign up (the app's download page) with `WHATSAPP_SIGNUP=code`; left out of the reply when empty |
 | `DEMO_DISTRIBUTOR_PHONE` | not set | Real number that receives Gupta Traders' orders |
 | `DEMO_CUSTOMER_PHONE` | not set | Real number that receives payment reminders |

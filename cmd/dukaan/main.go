@@ -51,6 +51,19 @@ func clockHHMM(s string) (string, bool) {
 	return t.Format("15:04"), true
 }
 
+// switchSetting reads a setting that is off or on. Any other value stops the start, so a typo in a
+// security switch never leaves it open.
+func switchSetting(key, off, on string) (bool, error) {
+	switch v := strings.ToLower(env(key, off)); v {
+	case off:
+		return false, nil
+	case on:
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s is %q; use %s or %s", key, v, off, on)
+	}
+}
+
 func digits(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -109,20 +122,14 @@ func main() {
 		log.Warn("SUMMARY_TIME is not HH:MM, using 21:00", "value", env("SUMMARY_TIME", ""))
 	}
 	ag := &agent.Agent{Store: st, Fallback: nlu.Rules{}, SummaryAt: summaryAt, SignupURL: env("SIGNUP_URL", ""), Log: log}
-	switch mode := env("WHATSAPP_SIGNUP", "open"); mode {
-	case "code":
-		ag.SignupOnly = true
-	case "open":
-	default:
-		log.Warn("WHATSAPP_SIGNUP is open or code, using open", "value", mode)
+	if ag.SignupOnly, err = switchSetting("WHATSAPP_SIGNUP", "open", "code"); err != nil {
+		log.Error("settings", "err", err)
+		os.Exit(1)
 	}
 	srv := &web.Server{Store: st, Agent: ag, Log: log, AdminPassword: env("ADMIN_PASSWORD", ""), AdminKey: []byte(env("ADMIN_SESSION_KEY", ""))}
-	switch mode := env("WEB_LOGIN", "open"); mode {
-	case "required":
-		srv.LoginRequired = true
-	case "open":
-	default:
-		log.Warn("WEB_LOGIN is open or required, using open", "value", mode)
+	if srv.LoginRequired, err = switchSetting("WEB_LOGIN", "open", "required"); err != nil {
+		log.Error("settings", "err", err)
+		os.Exit(1)
 	}
 	ag.OnChange = srv.Notify
 	if srv.TrustProxy, err = web.ParseTrustProxy(env("TRUST_PROXY", "")); err != nil {
