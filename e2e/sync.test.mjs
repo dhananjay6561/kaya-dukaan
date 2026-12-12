@@ -457,6 +457,20 @@ test("a long shop name without spaces wraps instead of spilling", async () => {
   }
 });
 
+test("at 1920 the totals and the WhatsApp banner line up with the khata list", async () => {
+  await freshDemo();
+  const page = await openPage();
+  await page.setViewport({ width: 1920, height: 1080 });
+  await page.evaluate(() => (document.querySelector("#waBanner").hidden = false));
+  const r = await page.evaluate(() => {
+    const inner = (el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+    const stats = [...document.querySelectorAll(".stat")];
+    return { list: document.querySelector("#customers").getBoundingClientRect().right, stats: inner(stats[stats.length - 1]), banner: inner(document.querySelector("#waBanner")) };
+  });
+  assert.ok(Math.abs(r.stats - r.list) <= 1 && Math.abs(r.banner - r.list) <= 1, JSON.stringify(r));
+  await page.close();
+});
+
 test("a start-up error is shown on a wide screen", async () => {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
