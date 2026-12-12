@@ -1,13 +1,17 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNotifyWhileRoutesStartsIsRaceFree(t *testing.T) {
@@ -25,6 +29,45 @@ func TestNotifyWhileRoutesStartsIsRaceFree(t *testing.T) {
 		if h == nil || s.Routes() == nil {
 			t.Fatal("no handler")
 		}
+	}
+}
+
+func TestAPageThatFallsBehindIsDroppedToLoadAgain(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	sub := s.join(&s.subs)
+	for i := range subBuffer {
+		s.Notify(int64(i))
+	}
+	select {
+	case <-sub.done:
+		t.Fatal("dropped before it fell behind")
+	default:
+	}
+	s.Notify(99)
+	select {
+	case <-sub.done:
+	default:
+		t.Fatal("a page that missed an event is still listening")
+	}
+	if n := s.subscribers(); n != 0 {
+		t.Fatalf("%d subscribers left", n)
+	}
+}
+
+func TestAnAdminStreamThatJoinsAfterALogoutIsRefused(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	rec := httptest.NewRecorder()
+	s.stream(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/admin/events", nil), &s.adminSubs, nil, func() bool { return false })
+	if rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), `"hello"`) {
+		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+	}
+	s.mu.Lock()
+	n := len(s.adminSubs)
+	s.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d admin subscribers left", n)
 	}
 }
 
