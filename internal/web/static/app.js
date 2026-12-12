@@ -438,7 +438,7 @@ function messageHTML(m, isNew) {
     const note = meta.reminders ? ` · reminders ${meta.reminders}` : "";
     return `<div class="msg kaya contact ${isNew ? "" : "still"}">
       <div class="bubble">${esc(m.text)}</div>
-      <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="Play what was said">${ICON.play}</button>` : ""}<span>${esc(c.name || "")} (${esc(c.kind || "")})${esc(note)} · ${clock(m.created_at)}</span></div>
+      <div class="meta">${via}${m.audio_id ? `<button class="iconbtn" data-audio="${m.audio_id}" title="Play what was said">${ICON.play}</button>` : ""}<span><span class="who">${esc(c.name || "")}</span> (${esc(c.kind || "")})${esc(note)} · ${clock(m.created_at)}</span></div>
     </div>`;
   }
   const card = meta.card ? cardHTML(meta.card) : "";
