@@ -431,6 +431,45 @@ test("an action cut short by a lost session leaves no 'saving' line after loggin
   await page.browserContext().close();
 });
 
+test("an answer that arrives after logging out neither shows in nor ends the next session", { skip: !PASSWORD && "set KD_ADMIN_PASSWORD" }, async () => {
+  const page = await openAdmin();
+  await logIn(page);
+  const cookie = (await page.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const done = (await api("/api/shops", {})).id;
+  const refused = (await api("/api/shops", {})).id;
+  await rowFor(page, done);
+  await rowFor(page, refused);
+  await sleep(500);
+  await route(page, async (r, url) => {
+    if (url.pathname === `/api/admin/shops/${done}/paid`) {
+      const res = await fetch(BASE + url.pathname, { method: "POST", headers: { cookie, origin: BASE } });
+      const body = await res.text();
+      await sleep(1500);
+      r.respond({ status: res.status, contentType: "application/json", body });
+      return true;
+    }
+    if (url.pathname === `/api/admin/shops/${refused}/paid`) {
+      await sleep(1500);
+      r.respond({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "unauthorized", message: "log in again" }) });
+      return true;
+    }
+    return false;
+  });
+  for (const id of [done, refused]) {
+    await page.evaluate((id) => document.querySelector(`#rows tr[data-id="${id}"] [data-action="paid"]`).click(), id);
+    await page.evaluate((id) => document.querySelector(`#rows tr[data-id="${id}"] [data-confirm]`).click(), id);
+  }
+  await page.click("#logout");
+  await logIn(page);
+  await sleep(2500);
+  const seen = await page.evaluate((ids) => ({
+    app: !document.querySelector("#app").hidden,
+    results: ids.map((id) => document.querySelector(`#rows tr[data-id="${id}"] .result`)?.textContent || ""),
+  }), [done, refused]);
+  assert.deepEqual(seen, { app: true, results: ["", ""] });
+  await page.browserContext().close();
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
