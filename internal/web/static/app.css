@@ -28,7 +28,8 @@
   --idle: #9aa39d;
   --level: #7d8a82;
 
-  --font: "Anek Latin", "Anek Devanagari", "Anek Kannada", "Anek Tamil", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fallback: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Anek Latin", "Anek Devanagari", var(--fallback);
 
   --radius-card: 10px;
   --radius-control: 6px;
@@ -37,6 +38,8 @@
   --control-height: 36px;
   --float-shadow: 0 10px 28px rgba(22, 33, 27, .14), 0 1px 3px rgba(22, 33, 27, .08);
 }
+:root:lang(kn) { --font: "Anek Latin", "Anek Kannada", "Anek Devanagari", var(--fallback); }
+:root:lang(ta) { --font: "Anek Latin", "Anek Tamil", "Anek Devanagari", var(--fallback); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
