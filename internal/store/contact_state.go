@@ -64,3 +64,10 @@ func (s *Store) DropContactState(ctx context.Context, phone, key string) error {
 	_, err := s.system().exec(ctx, `DELETE FROM contact_state WHERE phone = $1 AND key = $2`, phone, key)
 	return err
 }
+
+// DropExpiredContactState deletes every number's expired rows, so held messages never outlive
+// their question.
+func (s *Store) DropExpiredContactState(ctx context.Context) (int64, error) {
+	tag, err := s.system().exec(ctx, `DELETE FROM contact_state WHERE expires_at <= now()`)
+	return tag.RowsAffected(), err
+}
