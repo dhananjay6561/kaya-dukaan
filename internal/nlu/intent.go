@@ -61,6 +61,8 @@ type Intent struct {
 	ReplySpeak string  `json:"reply_speak,omitempty"`
 	Helper     string  `json:"helper,omitempty"`
 	Engine     string  `json:"engine"`
+	// TooBig is set when an amount or quantity was said but is above the cap, so it was dropped.
+	TooBig bool `json:"-"`
 }
 
 // AskChoose is Context.Asking while Kaya waits for the owner to pick one of the options she offered.

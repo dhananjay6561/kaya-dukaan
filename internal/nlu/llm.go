@@ -26,7 +26,7 @@ Return ONLY one JSON object with these keys:
 "intent": one of add_credit, payment, balance, stock, stock_in, stock_out, reorder, summary, dues, remind, undo, pause, resume, status, add_helper, list_helpers, remove_helper, yes, no, greeting, help, onboard, unknown
 "customer": the person's name as said, in Latin letters, keeping honorifics (ji, bhaiya, didi, akka, uncle). "" if none.
 "customer_known": if the person clearly is one of the known customers, that customer's exact name from the list; otherwise "".
-"amount": integer rupees ONLY if a money amount was clearly said; otherwise 0. Never guess. Quantities of goods (2 kilo, 10 bori, ek tel) are NOT the amount.
+"amount": integer rupees ONLY if a money amount was clearly said; otherwise 0. Never guess. Round paise to the nearest rupee, half up ("260.50" is 261, "12.40" is 12). Quantities of goods (2 kilo, 10 bori, ek tel) are NOT the amount.
 "amount_words": the exact words or digits from the message that state the amount, "" if none.
 "items": goods mentioned for a credit sale, short, Latin letters, "" if none.
 "product": for stock or reorder, the exact product name from the shop's product list if it matches (aate/atta/flour = Aata), else as said; "" if none.
@@ -152,9 +152,7 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	if in.Amount > 0 && !amountSpoken(text, in.Amount, in.AmountSaid) {
 		in.Amount, in.AmountSaid = 0, ""
 	}
-	if in.Amount < 0 {
-		in.Amount = 0
-	}
+	guardNumbers(&in, text)
 	return in, nil
 }
 

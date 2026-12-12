@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/limits"
 )
 
 // Guardrails around the model. The model only ever picks from a fixed set of actions, and the agent
@@ -11,8 +13,6 @@ import (
 
 const (
 	MaxInputRunes = 600
-	maxAmount     = 1_000_000
-	maxQty        = 10_000
 	maxReplyRunes = 300
 )
 
@@ -66,12 +66,7 @@ func Sanitize(in *Intent) {
 	if !validIntents[in.Type] {
 		in.Type = Unknown
 	}
-	if in.Amount < 0 || in.Amount > maxAmount {
-		in.Amount, in.AmountSaid = 0, ""
-	}
-	if in.Qty < 0 || in.Qty > maxQty {
-		in.Qty = 0
-	}
+	capNumbers(in)
 	if in.Confidence < 0 || in.Confidence > 1 {
 		in.Confidence = 0
 	}
@@ -91,6 +86,33 @@ func Sanitize(in *Intent) {
 	}
 	if !SafeReply(in.Reply) || !SafeReply(in.ReplySpeak) {
 		in.Reply, in.ReplySpeak = "", ""
+	}
+}
+
+// capNumbers drops an amount or quantity outside the caps. One that was too big is marked TooBig,
+// so Kaya says what the most is instead of asking as if nothing was said.
+func capNumbers(in *Intent) {
+	if in.Amount < 0 || in.Amount > limits.Amount {
+		in.TooBig = in.TooBig || in.Amount > 0
+		in.Amount, in.AmountSaid = 0, ""
+	}
+	if in.Qty < 0 || in.Qty > limits.Qty {
+		in.TooBig = in.TooBig || in.Qty > 0
+		in.Qty = 0
+	}
+}
+
+var unclearNumberRe = regexp.MustCompile(`(^|[^\pL\pN])[-−]\d|\d[eE][+-]?\d|\d\.\d{3}|\d\.\d+\.\d`)
+
+// UnclearNumber reports a number Kaya should ask about instead of reading: a minus sign ("-500"),
+// an exponent ("1e9"), or a point that is not paise ("1.234", "1.2.3").
+func UnclearNumber(text string) bool { return unclearNumberRe.MatchString(Translit(text)) }
+
+// guardNumbers keeps the amount and quantity of a parsed message inside what Kaya writes.
+func guardNumbers(in *Intent, text string) {
+	capNumbers(in)
+	if UnclearNumber(text) {
+		in.Amount, in.AmountSaid, in.Qty, in.TooBig = 0, "", 0, false
 	}
 }
 
