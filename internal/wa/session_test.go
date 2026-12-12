@@ -659,6 +659,21 @@ func TestKayasOwnMessageIsKnownByItsDevice(t *testing.T) {
 	}
 }
 
+func TestGroupsAndStatusesNeverReachTheChatQueue(t *testing.T) {
+	r, c := newRig(t)
+	mustStart(t, c)
+	group := types.JID{User: "120363000000000001", Server: types.GroupServer}
+	r.session(0).emit(&events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: group, IsGroup: true}}})
+	r.session(0).emit(&events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: types.StatusBroadcastJID}}})
+	if n := c.queue.size(); n != 0 {
+		t.Fatalf("%d chats queued for messages Kaya never answers; a burst of statuses would hit the flood cap", n)
+	}
+	r.session(0).emit(&events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: types.JID{User: "919800000002", Server: types.DefaultUserServer}}}})
+	if n := c.queue.size(); n != 1 {
+		t.Fatalf("a direct message was not queued (%d chats)", n)
+	}
+}
+
 func TestStatesAreTheWordsTheDashboardReads(t *testing.T) {
 	words := map[State]string{
 		Starting: "starting", Connecting: "connecting", WaitingQR: "qr",
