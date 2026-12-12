@@ -2,6 +2,8 @@ package nlu
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -88,6 +90,9 @@ type Parser interface {
 	Parse(ctx context.Context, text, langHint string, c Context) (Intent, error)
 	Name() string
 }
+
+// Intents is every intent a parser may return.
+func Intents() []string { return slices.Sorted(maps.Keys(validIntents)) }
 
 // What a customer's reply to Kaya's number can ask for. Anything else is passed on to the shop as it is.
 const (
