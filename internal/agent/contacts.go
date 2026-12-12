@@ -123,9 +123,12 @@ func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, 
 	}
 	ask, open := a.openAsk(phone, now)
 	if open && slices.Equal(ask.shops, shops) {
-		if i := pickShop(msg.text, names); i >= 0 && !msg.voice {
+		if i, more := pickShop(msg.text, names); i >= 0 && !msg.voice {
 			a.pick(phone, shops[i], now)
 			r := first[shops[i]]
+			if more {
+				return &r, append(slices.Clip(ask.held), msg), true, "", nil
+			}
 			return &r, ask.held, true, "", nil
 		}
 	} else {
@@ -145,32 +148,59 @@ func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, 
 	return nil, nil, false, fmt.Sprintf(cWhichShop, strings.Join(list, "\n")), nil
 }
 
+var pickWords = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields("number no dukaan dukan shop wale wali wala ke ki ka liye hai ji bhaiya bhai option") {
+		pickWords[nlu.Canon(w)] = true
+	}
+}
+
 // pickShop reads the contact's answer to "kis dukaan ke liye hai?": the number of a shop in the
-// list, or a shop's name. -1 when it is neither, or could be more than one.
-func pickShop(text string, names []string) int {
+// list on its own ("2", "number 2"), or a shop's name. -1 when it is neither, or could be more
+// than one. more is true when the answer also says something else, which is then passed on too.
+func pickShop(text string, names []string) (int, bool) {
 	toks := nlu.Tokens(text)
 	if len(toks) == 0 {
-		return -1
+		return -1, false
 	}
-	if nums := nlu.Numbers(toks); len(toks) <= 3 && len(nums) == 1 {
-		if n := int(nums[0].Int()); n >= 1 && n <= len(names) {
-			return n - 1
+	if nums := nlu.Numbers(toks); len(nums) == 1 && onlyNumber(toks, nums[0]) {
+		if v := int(nums[0].Int()); v >= 1 && v <= len(names) {
+			return v - 1, false
 		}
-		return -1
+		return -1, false
 	}
 	said := " " + canonJoin(toks) + " "
-	found := -1
+	found, words := -1, 0
 	for i, name := range names {
 		nt := nlu.Tokens(name)
 		if len(nt) == 0 || !strings.Contains(said, " "+canonJoin(nt)+" ") {
 			continue
 		}
 		if found >= 0 {
-			return -1
+			return -1, false
 		}
-		found = i
+		found, words = i, len(nt)
 	}
-	return found
+	if found < 0 {
+		return -1, false
+	}
+	other := 0
+	for _, t := range toks {
+		if !pickWords[nlu.Canon(t)] {
+			other++
+		}
+	}
+	return found, other > words
+}
+
+func onlyNumber(toks []string, n nlu.Number) bool {
+	for i, t := range toks {
+		if (i < n.Start || i >= n.End) && !pickWords[nlu.Canon(t)] {
+			return false
+		}
+	}
+	return true
 }
 
 func canonJoin(toks []string) string {
