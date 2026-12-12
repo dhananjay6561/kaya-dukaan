@@ -168,6 +168,23 @@ test("the live stream comes back after the server answers it with an error", asy
   await page.close();
 });
 
+test("a reply made while the first live connection could not reach the server shows once it is back", async () => {
+  const id = await freshDemo();
+  let refused = 0;
+  const page = await openPage({
+    routes: async (r, url) => {
+      if (url.pathname !== "/api/events" || refused > 0) return false;
+      refused++;
+      await say(id, "Meena aunty ne 200 diye");
+      r.abort("connectionrefused");
+      return true;
+    },
+  });
+  assert.equal(refused, 1);
+  await chatHas(page, "Meena aunty के ₹200 जमा कर लिए");
+  await page.close();
+});
+
 test("the phone link code goes away when its QR session ends", async () => {
   const page = await openPage();
   const seen = await page.evaluate(() => {
