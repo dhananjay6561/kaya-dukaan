@@ -5,10 +5,12 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
+	"github.com/dhananjay6561/kaya-dukaan/internal/wa"
 	"github.com/dhananjay6561/kaya-dukaan/internal/web"
 )
 
@@ -92,8 +94,13 @@ func TestAReplyUnlocksTheKhataLinesButStopAndWrongNumberDoNot(t *testing.T) {
 	h := newHub(t)
 	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
 	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 880)
+	h.send(ramesh, "STOP")
+	h.send(ramesh, "START")
+	if got := remind(h); strings.Contains(got, "Haal ka hisaab") {
+		t.Fatalf("a STOP and a START alone must keep the khata lines locked:\n%s", got)
+	}
 	h.send(ramesh, "wrong number")
-	if told := h.wa.to(ownerA); len(told) != 1 || !strings.Contains(told[0], "Ramesh Yadav कहते हैं ये गलत नंबर है") {
+	if told := h.wa.to(ownerA); len(told) != 3 || !strings.Contains(told[2], "Ramesh Yadav कहते हैं ये गलत नंबर है") {
 		t.Fatalf("the owner should hear it is the wrong number: %q", told)
 	}
 	if got := remind(h); strings.Contains(got, "Haal ka hisaab") || strings.Contains(got, "₹880\n") {
@@ -106,4 +113,95 @@ func TestAReplyUnlocksTheKhataLinesButStopAndWrongNumberDoNot(t *testing.T) {
 		t.Fatalf("after a real reply the reminder should carry the khata lines:\n%s", got)
 	}
 
+}
+
+// openQuestion makes ramesh a contact of both shops, with the which-shop question open and
+// "mera hisaab bhejo" held.
+func (h *hub) openQuestion() (a, aCustomer int64) {
+	h.t.Helper()
+	a = h.openShop(ownerA, "Shree Ganesh Kirana")
+	b := h.openShop(ownerB, "Balaji Stores")
+	aCustomer = h.saved(a, "customer", "Ramesh Yadav", ramesh, 880)
+	h.wrote(a, "customer", aCustomer, "9 days")
+	h.saved(b, "customer", "Ramesh", ramesh, 150)
+	h.expect(ramesh, "mera hisaab bhejo", "1. Shree Ganesh Kirana\n2. Balaji Stores")
+	return a, aCustomer
+}
+
+func TestHeldMessagesReachTheShopThatBecameTheOnlyRecentOne(t *testing.T) {
+	h := newHub(t)
+	a, cust := h.openQuestion()
+	h.wrote(a, "customer", cust, "1 hour")
+	h.expect(ramesh, "1", "*Shree Ganesh Kirana* ko bhej diya")
+	if told := h.wa.to(ownerA); len(told) != 1 || !strings.Contains(told[0], "> mera hisaab bhejo") {
+		t.Fatalf("shop A's owner should get the held text: %q", told)
+	}
+
+	h2 := newHub(t)
+	a2, cust2 := h2.openQuestion()
+	h2.wrote(a2, "customer", cust2, "1 hour")
+	got := h2.expect(ramesh, "kal shaam ko aaunga", "Ye message *Shree Ganesh Kirana* ki taraf se tha")
+	if strings.Contains(got, "kis dukaan") {
+		t.Fatalf("with one recent shop the message goes there: %q", got)
+	}
+	told := h2.wa.to(ownerA)
+	if len(told) != 2 || !strings.Contains(told[0], "> mera hisaab bhejo") || !strings.Contains(told[1], "> kal shaam ko aaunga") {
+		t.Fatalf("the held text then the new message should reach shop A: %q", told)
+	}
+	var left int
+	if err := h2.pool.QueryRow(context.Background(), `SELECT count(*) FROM contact_state WHERE key = 'ask'`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("the question should be closed once its messages are delivered: %d (%v)", left, err)
+	}
+}
+
+func TestHeldMessagesSurviveAChangedShopList(t *testing.T) {
+	h := newHub(t)
+	h.openQuestion()
+	c := h.openShop("919866660078", "Third Kirana")
+	h.saved(c, "customer", "Ramesh C", ramesh, 50)
+	h.expect(ramesh, "aur doodh bhi", "Third Kirana")
+	h.expect(ramesh, "Shree Ganesh Kirana", "*Shree Ganesh Kirana* ko bhej diya")
+	told := h.wa.to(ownerA)
+	if len(told) != 2 || !strings.Contains(told[0], "> mera hisaab bhejo") || !strings.Contains(told[1], "> aur doodh bhi") {
+		t.Fatalf("messages held before the list changed should still arrive: %q", told)
+	}
+}
+
+func TestAPickWithNothingHeldClaimsNoForward(t *testing.T) {
+	h := newHub(t)
+	h.openQuestion()
+	if _, err := h.pool.Exec(context.Background(), `UPDATE contact_state SET value = jsonb_set(value, '{held}', '[]') WHERE key = 'ask'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.send(ramesh, "1"); strings.Contains(got, "bhej diya") {
+		t.Fatalf("nothing was passed on, so nothing may be claimed: %q", got)
+	}
+	if len(h.wa.to(ownerA)) != 0 {
+		t.Fatal("a bare pick reached the owner")
+	}
+}
+
+func TestConcurrentPicksDeliverHeldMessagesOnce(t *testing.T) {
+	h := newHub(t)
+	h.openQuestion()
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := handleWhatsApp(context.Background(), h.srv, h.ag, h.st, "", wa.Incoming{Phone: ramesh, Text: "1"}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	held := 0
+	for _, m := range h.wa.to(ownerA) {
+		if strings.Contains(m, "> mera hisaab bhejo") {
+			held++
+		}
+	}
+	if held != 1 {
+		t.Fatalf("the held message reached the owner %d times, want once", held)
+	}
 }

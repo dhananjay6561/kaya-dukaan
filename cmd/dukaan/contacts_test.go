@@ -313,7 +313,7 @@ func TestACustomerStopsAndRestartsReminders(t *testing.T) {
 	}
 	h.expect(ownerA, "Ramesh ko yaad dilao", "याद दिलाऊँ")
 	h.expect(ownerA, "haan", "याद दिला दिया")
-	if got := h.wa.to(ramesh); len(got) != 1 || !strings.Contains(got[0], "*Shree Ganesh Kirana* se ek chhoti si yaad") || !strings.Contains(got[0], "Haal ka hisaab") {
+	if got := h.wa.to(ramesh); len(got) != 1 || !strings.Contains(got[0], "*Shree Ganesh Kirana* se ek chhoti si yaad") || strings.Contains(got[0], "Haal ka hisaab") {
 		t.Fatalf("the reminder after START: %q", got)
 	}
 	kept := h.fromContacts(shop)
