@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
@@ -639,5 +640,26 @@ func TestExpiringRecordingsIsCheapAndNeverStopsASave(t *testing.T) {
 	}
 	if _, err := r.st.SaveAudio(ctx, r.shop, "audio/ogg", []byte("new")); err != nil {
 		t.Fatalf("a save whose expiry failed: %v, want the recording kept", err)
+	}
+}
+
+func TestASpeechToTextFailureShowsNoUpstreamText(t *testing.T) {
+	r := newLimitsRig(t)
+	r.withGroq()
+	body, ctype := recording(t, 100, "audio/webm")
+	code, out := r.do("POST", fmt.Sprintf("/api/shops/%d/voice", r.shop), ctype, body)
+	if code != http.StatusBadGateway || !strings.Contains(out, `"stt_failed"`) || strings.Contains(out, "should not be called") {
+		t.Fatalf("voice with speech to text failing: %d %s, want 502 stt_failed without Groq's words", code, out)
+	}
+}
+
+func TestLockAndStatementTimeoutsCountAsTheDatabaseBeingBusy(t *testing.T) {
+	for _, code := range []string{"55P03", "57014", "57P01", "08006", "53300"} {
+		if !dbDown(&pgconn.PgError{Code: code}) {
+			t.Errorf("SQLSTATE %s is not answered as 503", code)
+		}
+	}
+	if dbDown(&pgconn.PgError{Code: "42501"}) {
+		t.Error("a permission error is answered as 503")
 	}
 }
