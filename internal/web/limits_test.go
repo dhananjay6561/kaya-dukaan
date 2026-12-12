@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
+	"github.com/dhananjay6561/kaya-dukaan/internal/db"
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
 	"github.com/dhananjay6561/kaya-dukaan/internal/groq"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
@@ -554,4 +555,59 @@ func TestLiveStreamsAreCappedPerClientAndInAll(t *testing.T) {
 		end()
 		return code == http.StatusOK
 	})
+}
+
+func TestADatabaseOutageIs503AndNoErrorTextLeaks(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "postgres://postgres:pg@127.0.0.1:1/postgres?sslmode=disable&connect_timeout=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	st := store.New(pool)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := &Server{Store: st, Agent: &agent.Agent{Store: st, Fallback: nlu.Rules{}, Log: log}, Log: log}
+	ts := httptest.NewServer(s.Routes())
+	t.Cleanup(ts.Close)
+	for _, c := range []struct{ method, path, body string }{
+		{"GET", "/api/shops/1/state", ""},
+		{"POST", "/api/shops/1/say", `{"text":"Ramesh ka hisaab"}`},
+		{"GET", "/api/shops/1/members", ""},
+		{"POST", "/api/shops/1/lang", `{"lang":"en"}`},
+		{"GET", "/api/shops", ""},
+		{"POST", "/api/shops", ""},
+	} {
+		req, _ := http.NewRequest(c.method, ts.URL+c.path, strings.NewReader(c.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(b), `"unavailable"`) {
+			t.Errorf("%s %s with the database down: %d %s, want 503 unavailable", c.method, c.path, resp.StatusCode, b)
+		}
+		for _, leak := range []string{"127.0.0.1", "connect", "dial", "postgres"} {
+			if strings.Contains(string(b), leak) {
+				t.Errorf("%s %s told the client %q: %s", c.method, c.path, leak, b)
+			}
+		}
+	}
+}
+
+func TestAnInternalErrorIsNotShownToTheClient(t *testing.T) {
+	r := newLimitsRig(t)
+	ctx := context.Background()
+	var database string
+	if err := r.pool.QueryRow(ctx, `SELECT current_database()`).Scan(&database); err != nil {
+		t.Fatal(err)
+	}
+	app, _ := db.Roles(database)
+	if _, err := r.pool.Exec(ctx, `REVOKE SELECT ON messages FROM `+app); err != nil {
+		t.Fatal(err)
+	}
+	code, body := r.do("GET", fmt.Sprintf("/api/shops/%d/state", r.shop), "", nil)
+	if code != http.StatusInternalServerError || strings.Contains(body, "permission") || strings.Contains(body, "messages") {
+		t.Fatalf("state with a broken grant: %d %s, want 500 without the database's words", code, body)
+	}
 }
