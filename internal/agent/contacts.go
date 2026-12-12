@@ -103,7 +103,7 @@ func (a *Agent) routeContact(ctx context.Context, phone string, msg contactMsg, 
 			shops = append(shops, r.ShopID)
 		}
 	}
-	if len(shops) == 1 || refs[0].Sent {
+	if len(shops) == 1 || refs[0].Fresh {
 		return &refs[0], []contactMsg{msg}, false, "", nil
 	}
 	if id, ok := a.pickedShop(phone, now); ok {

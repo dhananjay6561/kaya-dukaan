@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -12,14 +13,20 @@ const (
 	KindDistributor = "distributor"
 )
 
+// A number's reply counts as a contact's only while a shop has written to it recently.
+const (
+	ContactWindow = 30 * 24 * time.Hour
+	FreshWindow   = 72 * time.Hour
+)
+
 // ContactRef is a shop's customer or distributor found by phone: which shop and which row, nothing
 // more, since the lookup reads across shops.
 type ContactRef struct {
 	ShopID int64
 	Kind   string
 	ID     int64
-	// Sent is whether the shop ever sent this phone a reminder or an order.
-	Sent bool
+	// Fresh is whether the shop sent this phone a reminder or an order within FreshWindow.
+	Fresh bool
 }
 
 // Contact is a customer or distributor of one shop, read inside that shop.
@@ -57,16 +64,16 @@ func PhoneKeys(phone string) []string {
 	return keys
 }
 
-// ContactsByPhone finds every shop that saved phone as a customer or distributor, the shop that
-// most recently sent it a reminder or an order first. Like MemberByPhone it reads across shops, so
-// it runs as the system role, and it returns only ids.
+// ContactsByPhone finds every shop that saved phone as a customer or distributor and sent it a
+// reminder or an order within ContactWindow, the most recent first. Like MemberByPhone it reads
+// across shops, so it runs as the system role, and it returns only ids.
 func (s *Store) ContactsByPhone(ctx context.Context, phone string) ([]ContactRef, error) {
 	keys := PhoneKeys(phone)
 	if len(keys) == 0 {
 		return nil, nil
 	}
 	return query(ctx, s.system(), `
-SELECT shop_id, kind, id, last IS NOT NULL FROM (
+SELECT shop_id, kind, id, last > now() - make_interval(secs => $3) FROM (
   SELECT c.shop_id, 'customer' AS kind, c.id,
          (SELECT max(r.created_at) FROM reminders r WHERE r.customer_id = c.id AND r.shop_id = c.shop_id AND r.status = 'sent') AS last
   FROM customers c WHERE `+phoneKey("c.phone")+` = ANY($1)
@@ -74,9 +81,10 @@ SELECT shop_id, kind, id, last IS NOT NULL FROM (
   SELECT d.shop_id, 'distributor', d.id,
          (SELECT max(o.created_at) FROM orders o WHERE o.distributor_id = d.id AND o.shop_id = d.shop_id AND o.status = 'sent')
   FROM distributors d WHERE `+phoneKey("d.phone")+` = ANY($1)
-) x ORDER BY last DESC NULLS LAST, kind, shop_id, id`, []any{keys}, func(r pgx.CollectableRow) (ContactRef, error) {
+) x WHERE last > now() - make_interval(secs => $2)
+ORDER BY last DESC, kind, shop_id, id`, []any{keys, ContactWindow.Seconds(), FreshWindow.Seconds()}, func(r pgx.CollectableRow) (ContactRef, error) {
 		var c ContactRef
-		err := r.Scan(&c.ShopID, &c.Kind, &c.ID, &c.Sent)
+		err := r.Scan(&c.ShopID, &c.Kind, &c.ID, &c.Fresh)
 		return c, err
 	})
 }

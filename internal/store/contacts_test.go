@@ -50,7 +50,7 @@ func TestContactsByPhoneMatchesEverySavedFormAcrossShops(t *testing.T) {
 	if refs[0].ShopID != a || refs[0].Kind != KindCustomer || refs[1].ShopID != b || refs[1].Kind != KindDistributor {
 		t.Fatalf("with nothing sent, customers come first: %+v", refs)
 	}
-	if refs[0].Sent || refs[1].Sent {
+	if refs[0].Fresh || refs[1].Fresh {
 		t.Fatalf("nothing was sent yet: %+v", refs)
 	}
 
@@ -59,7 +59,7 @@ func TestContactsByPhoneMatchesEverySavedFormAcrossShops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if refs[0].ShopID != b || !refs[0].Sent || refs[1].Sent {
+	if refs[0].ShopID != b || !refs[0].Fresh || refs[1].Fresh {
 		t.Fatalf("the shop that sent an order should come first: %+v", refs)
 	}
 	exec(`UPDATE reminders SET status = 'sent', created_at = now() + interval '1 minute' WHERE shop_id = $1`, a)
@@ -67,7 +67,7 @@ func TestContactsByPhoneMatchesEverySavedFormAcrossShops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if refs[0].ShopID != a || !refs[0].Sent || !refs[1].Sent {
+	if refs[0].ShopID != a || !refs[0].Fresh || !refs[1].Fresh {
 		t.Fatalf("the newest send should come first: %+v", refs)
 	}
 
