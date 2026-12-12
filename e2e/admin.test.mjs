@@ -104,6 +104,33 @@ test("the admin page fits a 360px phone", { skip: !PASSWORD && "set KD_ADMIN_PAS
   assert.deepEqual(errors, []);
 });
 
+test("a long shop name without spaces stays inside a 360px phone", { skip: !PASSWORD && "set KD_ADMIN_PASSWORD" }, async () => {
+  const shop = await (await fetch(BASE + "/api/shops", { method: "POST" })).json();
+  for (const text of ["namaste", "Shreeganeshkiranaandgeneralstoresmainbazaarroadnearoldbusstand"]) {
+    await fetch(`${BASE}/api/shops/${shop.id}/say`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, source: "whatsapp" }),
+    });
+  }
+  const page = await openAdmin(360);
+  await logIn(page);
+  await page.waitForFunction((id) => document.querySelector(`#rows tr[data-id="${id}"] .shop-name`)?.textContent.length >= 40, { timeout: WAIT }, shop.id);
+  const r = await page.evaluate((id) => {
+    const name = document.querySelector(`#rows tr[data-id="${id}"] .shop-name`);
+    return { page: document.documentElement.scrollWidth, right: name.getBoundingClientRect().right, over: name.scrollWidth - name.clientWidth };
+  }, shop.id);
+  assert.ok(r.page <= 360 && r.right <= 360 && r.over <= 0, `the long name spills: ${JSON.stringify(r)}`);
+  await page.click(`#rows tr[data-id="${shop.id}"] [data-action="paid"]`);
+  await page.click(`#rows tr[data-id="${shop.id}"] [data-confirm]`);
+  await page.waitForFunction(() => document.querySelector("#audit li .shop")?.textContent.length >= 40, { timeout: WAIT });
+  const audit = await page.evaluate(() => {
+    const s = document.querySelector("#audit li .shop");
+    return { page: document.documentElement.scrollWidth, over: s.scrollWidth - s.clientWidth };
+  });
+  assert.ok(audit.page <= 360 && audit.over <= 0, `the long name spills the audit list: ${JSON.stringify(audit)}`);
+  await page.browserContext().close();
+  assert.deepEqual(errors, []);
+});
+
 test("a shop name with markup is shown as text", { skip: (!PASSWORD || !DB_EXEC) && "set KD_ADMIN_PASSWORD and KD_DB_EXEC" }, async (t) => {
   const name = `<img src=x onerror="window.__xss=1">Markup Kirana`;
   const owner = `<b onmouseover="window.__xss=2">Bold</b> ji`;
