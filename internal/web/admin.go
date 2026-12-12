@@ -170,7 +170,7 @@ func ParseTrustProxy(v string) ([]netip.Prefix, error) {
 
 func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+		adminHeaders(w)
 		if s.AdminPassword == "" {
 			fail(w, http.StatusNotFound, "admin_off", "set ADMIN_PASSWORD to enable the admin page")
 			return
@@ -267,7 +267,7 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 }
 
 func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+	adminHeaders(w)
 	if s.AdminPassword == "" {
 		fail(w, http.StatusNotFound, "admin_off", "set ADMIN_PASSWORD to enable the admin page")
 		return
