@@ -1889,6 +1889,9 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 
 var rupeeRe = regexp.MustCompile(`₹\s?([\d,]+)`)
 
+// lastFourRe finds the shown "(…0002)" or ", …0002" of a number, which is never spoken.
+var lastFourRe = regexp.MustCompile(`,?\s*\(?…\p{Nd}{4}\)?`)
+
 // finish fills in the spoken form and translates replies for languages without a written template.
 func (a *Agent) finish(ctx context.Context, r *Reply) {
 	r.Options = localOptions(r.Options, r.Lang)
@@ -1908,7 +1911,7 @@ func (a *Agent) finish(ctx context.Context, r *Reply) {
 	default:
 		if a.Translate != nil {
 			if text, err := a.translate(ctx, r.Text, r.Lang); err == nil && text != "" {
-				r.Text, r.Speak = text, speakable(text)
+				r.Text, r.Speak = text, speakable(lastFourRe.ReplaceAllString(text, ""))
 				return
 			}
 		}
