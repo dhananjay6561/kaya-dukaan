@@ -273,13 +273,44 @@ async function run(id, action) {
   render();
 }
 
+// A snapshot can be older than the live events that arrive while it loads, so those events are
+// kept and applied again on top of it. Only the newest load is used.
+let loadSeq = 0;
+let missed = null;
+
 async function load() {
-  const [overview, log] = await Promise.all([api("/api/admin/shops"), api("/api/admin/audit")]);
+  const seq = ++loadSeq;
+  missed = [];
+  let overview, log;
+  try {
+    [overview, log] = await Promise.all([api("/api/admin/shops"), api("/api/admin/audit")]);
+  } catch (err) {
+    if (seq === loadSeq) missed = null;
+    throw err;
+  }
+  if (seq !== loadSeq) return;
   skew = Date.parse(overview.now) - Date.now();
   shops.clear();
   for (const s of overview.shops) shops.set(s.id, s);
   audit = log;
+  const again = missed;
+  missed = null;
+  for (const m of again) apply(m);
   loaded = true;
+  render();
+}
+
+function apply(m) {
+  if (m.type === "admin_shop") {
+    if (!shops.has(m.shop.id)) fresh.add(m.shop.id);
+    if (m.shop.is_demo) for (const s of shops.values()) if (s.is_demo && s.id !== m.shop.id) shops.delete(s.id);
+    shops.set(m.shop.id, m.shop);
+  } else if (m.type === "admin_shop_gone") {
+    shops.delete(m.shop_id);
+  } else if (m.type === "admin_audit") {
+    if (!audit.some((a) => a.id === m.entry.id)) audit = [m.entry, ...audit].slice(0, 50);
+  } else return;
+  if (missed) missed.push(m);
   render();
 }
 
@@ -309,18 +340,7 @@ function listen() {
       backoff = 1000;
       if (!first) load().catch(() => {});
       first = false;
-    } else if (m.type === "admin_shop") {
-      if (!shops.has(m.shop.id)) fresh.add(m.shop.id);
-      if (m.shop.is_demo) for (const s of shops.values()) if (s.is_demo && s.id !== m.shop.id) shops.delete(s.id);
-      shops.set(m.shop.id, m.shop);
-      render();
-    } else if (m.type === "admin_shop_gone") {
-      shops.delete(m.shop_id);
-      render();
-    } else if (m.type === "admin_audit") {
-      if (!audit.some((a) => a.id === m.entry.id)) audit = [m.entry, ...audit].slice(0, 50);
-      render();
-    }
+    } else apply(m);
   };
   events.onerror = async () => {
     setLive(false);
