@@ -91,13 +91,13 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := pool.Exec(ctx, names.Replace(rls)); err != nil {
 		return err
 	}
-	return addOwners(ctx, pool, system)
+	return backfill(ctx, pool, system)
 }
 
-// addOwners gives every shop with a phone and no owner an owner member with that phone, so shops
-// from before members keep their number. It runs as the system role, because row-level security
-// hides every shop from a login user that is not a superuser.
-func addOwners(ctx context.Context, pool *pgxpool.Pool, system string) error {
+// backfill fills in rows from before a column existed: an owner member for every shop with a phone
+// and no owner, and sent_at for messages sent before it was kept. It runs as the system role,
+// because row-level security hides every shop's rows from a login user that is not a superuser.
+func backfill(ctx context.Context, pool *pgxpool.Pool, system string) error {
 	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{BeginQuery: "BEGIN; SET LOCAL ROLE " + pgx.Identifier{system}.Sanitize()}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 INSERT INTO shop_members (shop_id, phone, role)
@@ -105,7 +105,9 @@ SELECT s.id, s.phone, 'owner' FROM shops s
 WHERE s.phone IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM shop_members m WHERE m.shop_id = s.id AND m.role = 'owner' AND m.removed_at IS NULL)
 ORDER BY s.id
-ON CONFLICT DO NOTHING`)
+ON CONFLICT DO NOTHING;
+UPDATE reminders SET sent_at = created_at WHERE status = 'sent' AND sent_at IS NULL;
+UPDATE orders SET sent_at = created_at WHERE status = 'sent' AND sent_at IS NULL`)
 		return err
 	})
 }
