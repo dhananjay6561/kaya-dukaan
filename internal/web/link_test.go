@@ -46,7 +46,7 @@ func TestOpenModeLinksKayasWhatsAppOnlyFromThisMachine(t *testing.T) {
 		{"this machine", "127.0.0.1:50000", "localhost:3000", same, true},
 		{"this machine over ipv6", "[::1]:50000", "[::1]:3000", same, true},
 		{"another machine on the network", "192.168.1.20:50000", "192.168.1.5:3000", same, false},
-		{"a tunnel on this machine", "127.0.0.1:50000", "kaya.example.dev", map[string]string{"Sec-Fetch-Site": "same-origin", "X-Forwarded-For": "203.0.113.9"}, false},
+		{"a tunnel on this machine", "127.0.0.1:50000", "localhost:3000", map[string]string{"Sec-Fetch-Site": "same-origin", "X-Forwarded-For": "203.0.113.9"}, false},
 		{"a site rebound to this machine", "127.0.0.1:50000", "evil.example:3000", same, false},
 	} {
 		for _, rt := range linkRoutes {
@@ -109,5 +109,17 @@ func TestOpenModeEventsCarryNoPairingCode(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprint(first), "secret-pairing") {
 		t.Fatalf("first event carries Kaya's pairing code: %v", first)
+	}
+}
+
+func TestBehindATrustedProxyOnlyTheAdminLinks(t *testing.T) {
+	f := &fakeWA{status: wa.Status{State: "qr", QR: linkQR}, code: "ABCD-1234"}
+	s, _ := newTestServer(t, f)
+	s.TrustProxy, _ = ParseTrustProxy("loopback")
+	same := map[string]string{"Sec-Fetch-Site": "same-origin"}
+	for _, rt := range linkRoutes {
+		if code, _ := linkCall(s, rt.method, rt.path, "127.0.0.1:50000", "127.0.0.1:3000", same, nil); code != http.StatusForbidden {
+			t.Errorf("%s %s through a proxy that adds no header: %d, want 403", rt.method, rt.path, code)
+		}
 	}
 }
