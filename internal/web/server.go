@@ -22,6 +22,7 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
+	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
 	"github.com/dhananjay6561/kaya-dukaan/internal/groq"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 	"github.com/dhananjay6561/kaya-dukaan/internal/store"
@@ -564,6 +565,23 @@ func (s *Server) offLine(ctx context.Context, w http.ResponseWriter, id int64, i
 	return suspended
 }
 
+// settingsOff refuses a dashboard setting for a suspended shop, as WhatsApp answers the same words
+// with the off line, and reports whether it did.
+func (s *Server) settingsOff(ctx context.Context, w http.ResponseWriter, id int64) bool {
+	shop, err := s.Store.Shop(ctx, id)
+	switch {
+	case err != nil:
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+	case shop == nil:
+		fail(w, http.StatusNotFound, "no_shop", "shop not found")
+	case shop.Billing.Status == billing.Suspended:
+		fail(w, http.StatusForbidden, "suspended", agent.OffLine(shop.Lang))
+	default:
+		return false
+	}
+	return true
+}
+
 // writer is who a signed-in page writes as, so a helper's entries say so; nil without a session,
 // and the dashboard then acts as the owner as before.
 func (s *Server) writer(ctx context.Context, shopID int64) (*store.Member, error) {
@@ -974,6 +992,9 @@ func (s *Server) setLang(w http.ResponseWriter, r *http.Request) {
 	}
 	if !shopLangs[lang] {
 		fail(w, http.StatusBadRequest, "bad_lang", "language must be hi, en, kn or ta")
+		return
+	}
+	if s.settingsOff(r.Context(), w, id) {
 		return
 	}
 	if err := s.Store.SetLang(r.Context(), id, lang); errors.Is(err, store.ErrNotFound) {

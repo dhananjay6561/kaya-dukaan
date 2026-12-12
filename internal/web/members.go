@@ -66,6 +66,9 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if s.settingsOff(ctx, w, id) {
+		return
+	}
 	list, err := s.Store.Members(ctx, id)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "db", err.Error())
