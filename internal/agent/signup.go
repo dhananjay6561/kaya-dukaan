@@ -267,6 +267,10 @@ func (s *signups) waiting(phone, code string, now time.Time) (string, *signup) {
 	return "", nil
 }
 
+// signupTries keys the wrong "KAYA" codes of a number apart from its other 6-digit messages, so an
+// owner who types amounts like 150000 can still sign in with the right code.
+func signupTries(phone string) string { return "signup:" + phone }
+
 // VerifySignup answers a sign-up code sent from WhatsApp. The code must come from the number it was
 // made for, so typing someone else's number never signs in to their shop. A number with no shop
 // gets a new one and starts setup here; a number that has one is signed in to it. handled is false
@@ -310,9 +314,10 @@ func (a *Agent) VerifySignup(ctx context.Context, phone, text string, shop *stor
 		if !ok && shopID == 0 {
 			a.codeTried(phone, shopID, now)
 		}
+		a.codeTried(signupTries(phone), 0, now)
 		return say(lSignupStale, lang).with("signup", nil), true, nil
 	}
-	if !a.codeTriesLeft(phone, shopID, now) {
+	if !a.codeTriesLeft(signupTries(phone), 0, now) {
 		return say(lCodeWait, lang).with("signup", nil), true, nil
 	}
 
