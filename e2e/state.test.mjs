@@ -431,6 +431,39 @@ test("a shop that appears while the admin list reloads stays on the list", { ski
   await page.browserContext().close();
 });
 
+test("an older admin list that answers after a newer one is dropped", { skip: !PASSWORD && "set KD_ADMIN_PASSWORD" }, async () => {
+  const page = await openAdmin();
+  await logIn(page);
+  const cookie = (await page.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const stale = await (await fetch(BASE + "/api/admin/shops", { headers: { cookie } })).text();
+  let hold = false;
+  await route(page, async (r, url) => {
+    if (!hold || url.pathname !== "/api/admin/shops" || r.method() !== "GET") return false;
+    hold = false;
+    await sleep(2000);
+    r.respond({ status: 200, contentType: "application/json", body: stale });
+    return true;
+  });
+  hold = true;
+  await page.evaluate(() => { load(); });
+  const shop = await api("/api/shops", {});
+  await rowFor(page, shop.id);
+  await page.evaluate(() => load());
+  await sleep(2500);
+  assert.equal(await page.evaluate((id) => shops.has(id), shop.id), true, "the older list replaced the newer one");
+  await page.browserContext().close();
+});
+
+test("logging out hides every phone number that was shown", { skip: !PASSWORD && "set KD_ADMIN_PASSWORD" }, async () => {
+  const page = await openAdmin();
+  await logIn(page);
+  await page.evaluate(() => { for (const id of shops.keys()) revealed.add(id); });
+  await page.click("#logout");
+  await page.waitForSelector("#login:not([hidden])", { timeout: WAIT });
+  assert.equal(await page.evaluate(() => revealed.size), 0);
+  await page.browserContext().close();
+});
+
 test("an action cut short by a lost session leaves no 'saving' line after logging in again", { skip: !PASSWORD && "set KD_ADMIN_PASSWORD" }, async () => {
   const page = await openAdmin();
   await logIn(page);
