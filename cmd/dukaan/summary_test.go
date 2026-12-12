@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,10 +15,11 @@ import (
 )
 
 // linkedWA is a connected WhatsApp that keeps what the summary sends. With failVoice a voice note
-// fails before its text goes, as an upload error does.
+// fails before its text goes, as an upload error does; with down it is not connected.
 type linkedWA struct {
 	mu        sync.Mutex
 	failVoice bool
+	down      bool
 	texts     map[string][]string
 	voices    int
 }
@@ -23,7 +27,7 @@ type linkedWA struct {
 func (f *linkedWA) Status() wa.Status                                { return wa.Status{State: "connected"} }
 func (f *linkedWA) Fresh(context.Context) error                      { return nil }
 func (f *linkedWA) PairCode(context.Context, string) (string, error) { return "", nil }
-func (f *linkedWA) Connected() bool                                  { return true }
+func (f *linkedWA) Connected() bool                                  { return !f.down }
 
 func (f *linkedWA) SendVoice(_ context.Context, phone string, out *wa.Outgoing) error {
 	f.mu.Lock()
@@ -136,8 +140,17 @@ func TestASlowVoiceDoesNotHoldEveryShopsSummary(t *testing.T) {
 	}
 	h.backdate()
 	const speech = 300 * time.Millisecond
+	var mu sync.Mutex
+	speaking, most := 0, 0
 	slow := func(context.Context, string) ([]byte, uint32) {
+		mu.Lock()
+		speaking++
+		most = max(most, speaking)
+		mu.Unlock()
 		time.Sleep(speech)
+		mu.Lock()
+		speaking--
+		mu.Unlock()
 		return []byte("OggS"), 2
 	}
 	start := time.Now()
@@ -148,7 +161,26 @@ func TestASlowVoiceDoesNotHoldEveryShopsSummary(t *testing.T) {
 			t.Fatalf("%s got %d summaries", p, link.sent(p))
 		}
 	}
-	if took > shops*speech/4 {
+	if took > shops*speech*2/3 {
 		t.Fatalf("%d shops with %s of speech each took %s; one shop at a time takes %s", shops, speech, took, shops*speech)
+	}
+	if most > summaryVoices || most < 2 {
+		t.Fatalf("%d voice notes were spoken at once, want between 2 and %d so ElevenLabs' limit on requests in flight is kept", most, summaryVoices)
+	}
+}
+
+func TestASummaryWhatsAppCannotTakeIsLogged(t *testing.T) {
+	h := newHub(t)
+	var out bytes.Buffer
+	h.ag.Log = slog.New(slog.NewTextHandler(&out, nil))
+	h.srv.WA = &linkedWA{down: true}
+	a := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.backdate()
+	h.summaries("00:00", nil).run(context.Background(), time.Now())
+	if h.scheduled(a) != 1 {
+		t.Fatalf("the dashboard got %d summaries", h.scheduled(a))
+	}
+	if !strings.Contains(out.String(), "whatsapp is not connected") {
+		t.Fatalf("a summary that never reached WhatsApp was not logged:\n%s", out.String())
 	}
 }
