@@ -175,7 +175,7 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 			fail(w, http.StatusNotFound, "admin_off", "set ADMIN_PASSWORD to enable the admin page")
 			return
 		}
-		if r.Method != http.MethodGet && !sameOrigin(r) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
 			fail(w, http.StatusForbidden, "cross_site", "admin changes must come from the admin page")
 			return
 		}
