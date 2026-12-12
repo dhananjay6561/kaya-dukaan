@@ -75,12 +75,13 @@ func showPhone(phone string) string {
 	return "+" + s
 }
 
-// reminderText is a payment reminder with the last few khata lines (newest first in recent, one
-// more than shown when there are older ones) and the total.
+// reminderText is a payment reminder: the shop's name and the total due, and only once the
+// customer has replied to Kaya's number, the last few khata lines (newest first in recent, one more
+// than shown when there are older ones).
 func reminderText(f sentFor, c *store.Customer, recent []store.Entry, replyHere bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Namaste %s,\n%s se ek chhoti si yaad: aapka *%s* baaki hai.\n", c.Name, f.from(), rupees(c.Balance))
-	if len(recent) > 0 {
+	fmt.Fprintf(&b, "Namaste %s,\n*%s* se ek chhoti si yaad: aapka *%s* baaki hai.\n", c.Name, f.shop, rupees(c.Balance))
+	if len(recent) > 0 && c.Replied {
 		b.WriteString("\nHaal ka hisaab:\n")
 		if len(recent) > recentLines {
 			recent = recent[:recentLines]
