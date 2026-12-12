@@ -34,6 +34,9 @@ func TestAnUndoCanNameWhoseEntry(t *testing.T) {
 		{"helper wali entry hata do", "", true},
 		{"हेल्पर वाली एंट्री हटा दो", "", true},
 		{"undo the helper's entry", "", true},
+		{"Mahesh wali entry hata do", "Mahesh", false},
+		{"ye wali entry hata do", "", false},
+		{"pichhli entry hata do", "", false},
 	} {
 		in, _ := Rules{}.Parse(context.Background(), c.text, "hi", testCtx)
 		if in.Type != Undo || !strings.EqualFold(in.Customer, c.customer) || MentionsHelper(c.text) != c.helper {
