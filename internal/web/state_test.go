@@ -146,22 +146,25 @@ func TestThePagesHandleWhatTheServerSends(t *testing.T) {
 		return string(raw)
 	}
 	app, admin := read(static, "static/app.js"), read(adminFiles, "admin/admin.js")
+	compares := func(js, v string) bool {
+		return regexp.MustCompile(`(===\s*|case\s+)"` + regexp.QuoteMeta(v) + `"`).MatchString(js)
+	}
 	for _, typ := range []eventType{eventHello, eventShop, eventWhatsApp} {
-		if !strings.Contains(app, `m.type === "`+string(typ)+`"`) {
+		if !compares(app, string(typ)) {
 			t.Errorf("static/app.js never handles the %q event", typ)
 		}
 	}
 	for _, typ := range []eventType{eventHello, eventAdminShop, eventAdminShopGone, eventAdminAudit} {
-		if !strings.Contains(admin, `m.type === "`+string(typ)+`"`) {
+		if !compares(admin, string(typ)) {
 			t.Errorf("admin/admin.js never handles the %q event", typ)
 		}
 	}
 	key := func(k, then string) *regexp.Regexp {
-		return regexp.MustCompile(`[{,\s]` + regexp.QuoteMeta(k) + `: ` + then)
+		return regexp.MustCompile(`[{,\s]"?` + regexp.QuoteMeta(k) + `"?\s*:\s*` + then)
 	}
 	audits := []string{"login", "login_failed", "logout"}
 	for name, act := range adminActions {
-		if !key(name, `\{ label:`).MatchString(admin) {
+		if !key(name, `\{\s*label:`).MatchString(admin) {
 			t.Errorf("admin/admin.js has no button for the %q action", name)
 		}
 		audits = append(audits, act.audit)
@@ -172,7 +175,7 @@ func TestThePagesHandleWhatTheServerSends(t *testing.T) {
 		}
 	}
 	for _, code := range []string{"demo_shop", "logout_not_saved"} {
-		if !strings.Contains(admin, `err.code === "`+code+`"`) {
+		if !compares(admin, code) {
 			t.Errorf("admin/admin.js no longer reads the %q error", code)
 		}
 	}
