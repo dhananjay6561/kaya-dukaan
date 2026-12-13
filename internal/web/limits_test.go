@@ -275,6 +275,17 @@ func TestEachShopHasADailyAudioQuotaAndOldRecordingsExpire(t *testing.T) {
 	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM audio WHERE shop_id = $1`, r.shop).Scan(&audio); err != nil || audio != 1 {
 		t.Fatalf("shop has %d recordings (%v) after say past its quota, want 1; rows %s -> %s", audio, err, before, r.rows())
 	}
+
+	// A voice note to be heard past the quota is not heard at all.
+	calls := r.withGroq()
+	before = r.rows()
+	body, ctype = recording(t, 600, "audio/webm")
+	if code, out := r.do("POST", fmt.Sprintf("/api/shops/%d/voice", r.shop), ctype, body); code != http.StatusTooManyRequests || !strings.Contains(out, `"audio_quota"`) {
+		t.Fatalf("voice past the quota: %d %.200s, want 429 audio_quota", code, out)
+	}
+	if after := r.rows(); after != before || calls.Load() != 0 {
+		t.Fatalf("voice past the quota: rows %s -> %s, %d speech to text calls", before, after, calls.Load())
+	}
 }
 
 func TestALongMessageIsKeptOnlyUpToTheLengthLimit(t *testing.T) {
@@ -305,6 +316,10 @@ func TestALongMessageIsKeptOnlyUpToTheLengthLimit(t *testing.T) {
 		}
 		if longest > nlu.MaxInputRunes+1 {
 			t.Errorf("shop %d kept a message of %d characters, want at most %d", id, longest, nlu.MaxInputRunes+1)
+		}
+		var spaced int
+		if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM messages WHERE shop_id = $1 AND text LIKE '%' || chr(32) || '…'`, id).Scan(&spaced); err != nil || spaced != 0 {
+			t.Errorf("shop %d kept a cut message with a space before its ellipsis (%v)", id, err)
 		}
 	}
 }
