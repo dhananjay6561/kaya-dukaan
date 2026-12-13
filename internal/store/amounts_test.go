@@ -106,6 +106,9 @@ func TestHugeOldEntriesCannotStopAShopLoading(t *testing.T) {
 			t.Errorf("%s owes %d, want the sum held at %d", c.Name, c.Balance, limits.Total)
 		}
 	}
+	if d, err := st.Summary(ctx, shop.ID, time.Now().Add(-time.Hour)); err != nil || d.Outstanding != limits.Total || d.CreditGiven != limits.Total {
+		t.Fatalf("summary of two customers at the bound: %+v (err %v), want totals held at %d", d, err, limits.Total)
+	}
 
 	for range 2 {
 		if err := db.Migrate(ctx, pool); err != nil {
