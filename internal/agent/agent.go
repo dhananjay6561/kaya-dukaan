@@ -80,6 +80,10 @@ type Agent struct {
 	// the phone's contacts. It must not block.
 	OnNewKhata func(shopID, customerID int64)
 	Log        *slog.Logger
+
+	// RulesFirst reads each message with Fallback first and asks Parser only when that reading is
+	// not plainly right (nlu.Sure), so a clear line costs no model call.
+	RulesFirst bool
 }
 
 type Input struct {
@@ -471,6 +475,11 @@ func (a *Agent) load(ctx context.Context, shopID int64) (shopData, error) {
 }
 
 func (a *Agent) parse(ctx context.Context, text, lang string, pc nlu.Context) nlu.Intent {
+	if a.Parser != nil && a.RulesFirst {
+		if in, err := a.Fallback.Parse(ctx, text, lang, pc); err == nil && nlu.Sure(in, text, pc) {
+			return in
+		}
+	}
 	if a.Parser != nil {
 		in, err := a.Parser.Parse(ctx, text, lang, pc)
 		if err == nil {
