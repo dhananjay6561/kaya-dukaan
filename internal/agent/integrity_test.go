@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -59,6 +60,97 @@ CREATE TRIGGER zz_slow BEFORE INSERT ON actions FOR EACH ROW EXECUTE FUNCTION zz
 	}
 	if n := r.count(`SELECT count(*) FROM entries WHERE amount = 777 AND undone_at IS NULL`); n != 0 {
 		t.Fatalf("%d entries of 777 are still live after undo", n)
+	}
+}
+
+func TestATurnFinishesWhenItsCallerHasGone(t *testing.T) {
+	r := newRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rep, err := r.a.Handle(ctx, r.shop, Input{Text: "Ramesh bhaiya ne 777 udhaar liya", STTConfidence: -1, Source: "test"})
+	if err != nil || rep == nil {
+		t.Fatalf("a turn whose caller went away was cut: %v", err)
+	}
+	if n := r.count(`SELECT count(*) FROM entries WHERE amount = 777`); n != 1 {
+		t.Fatalf("%d entries of 777", n)
+	}
+}
+
+func TestShutdownWaitsForRunningTurnsAndDropsItsLeases(t *testing.T) {
+	r := newRig(t)
+	r.exec(`CREATE FUNCTION zz_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$;
+CREATE TRIGGER zz_slow BEFORE INSERT ON actions FOR EACH ROW EXECUTE FUNCTION zz_slow()`)
+	done := make(chan *Reply)
+	go func() {
+		rep, err := r.a.Handle(context.Background(), r.shop, Input{Text: "Ramesh bhaiya ne 777 udhaar liya", STTConfidence: -1, Source: "test"})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- rep
+	}()
+	for r.a.running.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	r.a.lmu.Lock()
+	holder := r.a.holder
+	r.a.lmu.Unlock()
+	r.exec(`INSERT INTO shop_locks (shop_id, holder, until) VALUES (999999, $1, now() + interval '1 minute')`, holder)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.a.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case rep := <-done:
+		if rep == nil {
+			t.Fatal("the running turn gave no reply")
+		}
+	default:
+		t.Fatal("shutdown returned while a turn was still running")
+	}
+	if n := r.count(entriesWithoutAction); n != 0 {
+		t.Fatalf("%d entries without their undo record", n)
+	}
+	if n := r.count(`SELECT count(*) FROM messages WHERE role = 'kaya' AND text LIKE '%777%'`); n != 1 {
+		t.Fatalf("the turn's reply was kept %d times", n)
+	}
+	if n := r.count(`SELECT count(*) FROM shop_locks`); n != 0 {
+		t.Fatalf("%d leases left after shutdown", n)
+	}
+}
+
+func TestShutdownGivesUpOnATurnThatOverstays(t *testing.T) {
+	r := newRig(t)
+	r.exec(`CREATE FUNCTION zz_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$;
+CREATE TRIGGER zz_slow BEFORE INSERT ON actions FOR EACH ROW EXECUTE FUNCTION zz_slow()`)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = r.a.Handle(context.Background(), r.shop, Input{Text: "Ramesh bhaiya ne 777 udhaar liya", STTConfidence: -1, Source: "test"})
+	}()
+	for r.a.running.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := r.a.Shutdown(ctx); err == nil {
+		t.Fatal("shutdown said every turn finished while one was still running")
+	}
+	<-done
+}
+
+func TestALockThatCannotBeHadWritesNothingAndCanBeTriedAgain(t *testing.T) {
+	r := newRig(t)
+	old := turnTimeout
+	turnTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { turnTimeout = old })
+	r.exec(`INSERT INTO shop_locks (shop_id, holder, until) VALUES ($1, 'other', now() + interval '1 minute')`, r.shop)
+	_, err := r.a.Handle(context.Background(), r.shop, Input{Text: "Ramesh bhaiya ne 777 udhaar liya", STTConfidence: -1, Source: "test"})
+	if !errors.Is(err, ErrNotHandled) {
+		t.Fatalf("a turn that never got the lock: %v", err)
+	}
+	if n := r.count(`SELECT count(*) FROM messages WHERE text LIKE '%777%'`); n != 0 {
+		t.Fatalf("a turn that never got the lock kept %d messages", n)
 	}
 }
 
