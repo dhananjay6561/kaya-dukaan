@@ -22,6 +22,8 @@ func TestAmountsAreReadWholeOrNotAtAll(t *testing.T) {
 		"Ramesh bhaiya ne 1 hazaar 500 udhaar liya":      1500,
 		"Ramesh bhaiya ne do lakh pachaas hazaar diye":   250000,
 		"Sharma ji ne 5 hazaar 15 tarikh ko diye":        5000,
+		"Ramesh bhaiya ne .5 lakh udhaar liya":           0,
+		"Ramesh bhaiya ne Rs.500 udhaar liya":            500,
 		"Ramesh bhaiya ne 2 hazaar 3 din pehle udhaar":   2000,
 		"Ramesh bhaiya ne 1 hazaar 500 ka udhaar liya":   1500,
 		"Ramesh bhaiya ne 1,00,000 udhaar liya":          100000,
