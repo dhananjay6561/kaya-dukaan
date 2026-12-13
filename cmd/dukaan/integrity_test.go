@@ -67,6 +67,43 @@ func TestAnUndoNamingACustomerTakesOnlyThatCustomersEntry(t *testing.T) {
 	}
 }
 
+func TestNamingTheHelperTakesOnlyAHelpersEntry(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 0)
+	h.saved(shop, "customer", "Suresh Kumar", "919800000007", 0)
+	h.addHelper(ownerA, helperA)
+	h.expect(helperA, "Ramesh ne 500 udhaar liya", "₹500")
+	h.expect(ownerA, "Suresh ne 300 udhaar liya", "₹300")
+	h.expect(ownerA, "helper wali entry hata do", "हटा दिया: ₹500 udhaar · Ramesh Yadav")
+	if !h.live(shop, 300) || h.live(shop, 500) {
+		t.Fatal("naming the helper undid the owner's own newer entry")
+	}
+}
+
+func TestPointingWordsInAnUndoAreNoName(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	h.saved(shop, "customer", "Ramesh Yadav", ramesh, 0)
+	h.saved(shop, "customer", "Suresh Kumar", "919800000007", 0)
+	for _, c := range []struct {
+		entry  string
+		amount int64
+		undo   string
+	}{
+		{"Ramesh ne 100 udhaar liya", 100, "aaj wali entry hata do"},
+		{"Suresh ne 200 udhaar liya", 200, "upar wali entry hata do"},
+		{"Ramesh ne 300 udhaar liya", 300, "abhi wali entry hata do"},
+		{"Suresh ne 400 udhaar liya", 400, "pehli wali entry hata do"},
+	} {
+		h.send(ownerA, c.entry)
+		h.expect(ownerA, c.undo, "हटा दिया")
+		if h.live(shop, c.amount) {
+			t.Fatalf("%q did not undo the last entry", c.undo)
+		}
+	}
+}
+
 func (h *hub) voice(phone string, audio []byte) string {
 	h.t.Helper()
 	out, err := handleWhatsApp(context.Background(), h.srv, h.ag, h.st, "", wa.Incoming{Phone: phone, Audio: audio, AudioMime: "audio/ogg"})
