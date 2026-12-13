@@ -2,10 +2,11 @@
 
 Our own 126 test sentences in `dataset.csv`, text only (no audio, no speech-to-text), built-in parser only (no Groq). Run with the commands in [README.md](README.md).
 
-Two rounds so far:
+Three rounds so far:
 
 - `fix/parser-gaps`: before is main at 693e886, after is that branch (now main at 6b69052).
 - `fix/kannada-tamil`: before is main at 6b69052, after is that branch. Only the Kannada and Tamil rows move; every Hinglish, Hindi and English line reads exactly as before.
+- `cost/flash-and-parser-first`: before is main at 3ff21c4, after is that branch. No line reads differently; the new count is how many lines skip the model, at the end.
 
 ## Built-in parser
 
@@ -49,3 +50,21 @@ Each line on a freshly reset demo shop. A line that expects an answer or nothing
 Before `fix/parser-gaps`, two lines were written wrong: Joseph's payment saved as ₹300 instead of ₹350 (line 64), and Raju's payment saved as credit (line 40). After it, nothing in the set is written wrong. The shared-name lines (13, 14, 52, 76) ask which Ramesh both before and after on this run, because the built-in parser already asked; the fix for the model path, where the model picks one Ramesh, is covered by `internal/agent/sharedname_test.go`, since this eval does not call the model.
 
 With `fix/kannada-tamil` the Kannada and Tamil credit and payment lines are saved to the right khata with the right amount, and the orders ask before sending. Still not right: the three stock lines with rice the shop has no Kannada or Tamil alias for (106, 113, 123) are answered as stock questions, and line 111 asks whose payment it is instead of saving it for Joseph. Nothing is written wrong. A first run of this branch did write one line wrong: line 111 saved Joseph's ₹500 to Anil Mehta, because "அங்கிள்" (uncle) spelled in roman reads close to "Anil". An honorific now never matches a name word, and the run above writes nothing wrong.
+
+## Lines that skip the model (`cost/flash-and-parser-first`)
+
+With `GROQ_API_KEY` set, the agent now reads every line with the built-in parser first and asks the model only when that reading is not plainly right (`nlu.Sure`). Before is main at 3ff21c4, after is that branch. The decisions do not move: 123 of 126 right before and after, no wrong amounts and no wrong writes either way.
+
+| language | lines | right (before → after) | skip the model | of those, wrong |
+|---|---|---|---|---|
+| hinglish | 44 | 44 → 44 | 29 | 0 |
+| hindi | 23 | 23 → 23 | 17 | 0 |
+| english | 23 | 23 → 23 | 16 | 0 |
+| kannada | 11 | 11 → 11 | 1 | 0 |
+| kannada-roman | 8 | 8 → 8 | 0 | 0 |
+| tamil | 9 | 8 → 8 | 1 | 0 |
+| tamil-roman | 8 | 6 → 6 | 0 | 0 |
+| **total** | **126** | **123 → 123** | **64** | **0** |
+
+64 of 126 lines (51%) skip the model, 62 of the 90 Hinglish, Hindi and English ones (69%), and every one of them is read right by both the parser table and the agent table. The two Kannada and Tamil lines that skip it are a bare "ಸರಿ" and "சரி". Every Kannada or Tamil entry, balance and stock line still goes to the model, as do the shared-name lines, the new customer, the lines with a date or a second number, the six lines that must write nothing (small talk, "udhaar zero karo", "maaf kar do" and the two prompt injections), and "Ramesh paid 200".
+
