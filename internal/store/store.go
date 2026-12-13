@@ -734,7 +734,7 @@ func (s *Store) LastTurn(ctx context.Context, shopID int64, within time.Duration
 	err := s.shop(shopID).row(ctx, `
 SELECT COALESCE(meta->'intent', 'null'::jsonb), text FROM messages
 WHERE shop_id = $1 AND role = 'kaya' AND created_at > now() - make_interval(secs => $2) AND member_id IS NOT DISTINCT FROM $3
-  AND COALESCE(meta->'intent'->>'intent', '') NOT IN ('', 'yes', 'no', 'unknown', 'greeting', 'help', 'pause', 'resume', 'status', 'add_helper')
+  AND COALESCE(meta->'intent'->>'intent', '') NOT IN ('', 'yes', 'no', 'ack', 'unknown', 'greeting', 'help', 'pause', 'resume', 'status', 'add_helper')
 ORDER BY id DESC LIMIT 1`, shopID, within.Seconds(), memberID).Scan(&raw, &text)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
