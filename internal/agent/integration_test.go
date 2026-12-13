@@ -316,13 +316,13 @@ func TestControlWordsKeepTheOpenQuestion(t *testing.T) {
 
 func TestABareYesWithNothingToConfirm(t *testing.T) {
 	r := newRig(t)
-	r.expect("haan", "किस बात के लिए")
-	r.expect("ok", "किस बात के लिए")
+	r.expect("haan", "👍 ठीक है!")
+	r.expect("ok", "👍 ठीक है!")
 }
 
 func TestFollowUpLooksPastYesAndNo(t *testing.T) {
 	r := newRig(t)
 	r.expect("Sharma ji ka kitna baaki hai?", "₹1,750")
-	r.expect("haan", "किस बात के लिए")
+	r.expect("haan", "👍 ठीक है!")
 	r.expect("aur Fatima didi ka?", "Fatima didi का ₹180 बाकी है")
 }

@@ -145,7 +145,7 @@ func TestRemovingTheOnlyHelperAsksFirst(t *testing.T) {
 	h.openShop(ownerA, "Shree Ganesh Kirana")
 	h.addHelper(ownerA, helperA)
 	h.expect(ownerA, "helper hatao", "98xxxx12 को हटा दूँ?")
-	h.expect(helperA, "haan", "किस बात के लिए")
+	h.expect(helperA, "haan", "👍 ठीक है!")
 	h.expect(ownerA, "nahi", "कैंसल कर दिया")
 	if shop, _ := h.whoIs(helperA); shop == nil {
 		t.Fatal("the helper was removed without a haan")

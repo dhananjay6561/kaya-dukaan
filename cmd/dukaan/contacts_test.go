@@ -302,7 +302,7 @@ func TestACustomerStopsAndRestartsReminders(t *testing.T) {
 		t.Fatalf("the owner should get both messages and be told reminders stopped once, got %q", told)
 	}
 	h.expect(ownerA, "Ramesh ko yaad dilao", "Ramesh Yadav ने रिमाइंडर बंद कर दिए हैं")
-	h.expect(ownerA, "haan", "किस बात के लिए")
+	h.expect(ownerA, "haan", "👍 ठीक है!")
 	if got := h.wa.to(ramesh); len(got) != 0 {
 		t.Fatalf("a reminder went out after STOP: %q", got)
 	}

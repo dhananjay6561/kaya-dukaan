@@ -236,7 +236,7 @@ func TestACustomerWhoTurnedRemindersOffGetsNone(t *testing.T) {
 	}
 	r.sender.setConnected(true)
 	r.expect("Pintu ko yaad dilao", "Pintu Singh ने रिमाइंडर बंद कर दिए हैं")
-	r.expect("haan", "किस बात के लिए")
+	r.expect("haan", "👍 ठीक है!")
 	r.expect("aaj ka hisaab sunao", "Pintu Singh")
 	rep := r.expect("haan", "Pintu Singh ने रिमाइंडर बंद कर दिए हैं")
 	if !strings.Contains(rep.Text, "याद दिला दिया") {

@@ -295,7 +295,7 @@ func TestAHelperCannotDoWhatOnlyTheOwnerCan(t *testing.T) {
 	h.expect(ownerA, "Ramesh ka kitna baaki hai?", "₹500")
 
 	h.expect(ownerA, "Ramesh ko yaad dilao", "याद दिलाऊँ")
-	h.expect(helperA, "haan", "किस बात के लिए")
+	h.expect(helperA, "haan", "👍 ठीक है!")
 	h.expect(ownerA, "haan", "नंबर खाते में नहीं है")
 	h.expect(ownerA, "Helpers dikhao", "98xxxx12")
 }
