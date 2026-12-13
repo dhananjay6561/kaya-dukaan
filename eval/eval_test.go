@@ -95,6 +95,9 @@ func customerOK(said, want string, cands []nlu.Candidate) bool {
 
 type score struct {
 	lines, pass, intent, amountLines, amount, wrongAmount int
+	// sure counts lines read plainly enough that the model is skipped (nlu.Sure); sureWrong, those
+	// of them the parser got wrong.
+	sure, sureWrong int
 }
 
 func (s *score) add(o score) {
@@ -104,6 +107,15 @@ func (s *score) add(o score) {
 	s.amountLines += o.amountLines
 	s.amount += o.amount
 	s.wrongAmount += o.wrongAmount
+	s.sure += o.sure
+	s.sureWrong += o.sureWrong
+}
+
+func asked(model bool) string {
+	if model {
+		return "yes"
+	}
+	return "no"
 }
 
 func mark(ok bool) string {
@@ -131,7 +143,7 @@ func TestAccuracyRules(t *testing.T) {
 	ctx := context.Background()
 	byLang := map[string]*score{}
 	var langs []string
-	fmt.Printf("\n%-4s %-14s %-2s %-26s %-16s %-16s %-18s %s\n", "id", "lang", "", "intent (want)", "amount (want)", "customer", "product/qty", "text")
+	fmt.Printf("\n%-4s %-14s %-2s %-5s %-26s %-16s %-16s %-18s %s\n", "id", "lang", "", "model", "intent (want)", "amount (want)", "customer", "product/qty", "text")
 	for _, l := range lines {
 		got, err := nlu.Rules{}.Parse(ctx, l.text, "", c)
 		if err != nil {
@@ -139,6 +151,10 @@ func TestAccuracyRules(t *testing.T) {
 		}
 		var s score
 		s.lines = 1
+		sure := nlu.Sure(got, l.text, c)
+		if sure {
+			s.sure = 1
+		}
 		intentOK := got.Type == l.intent || slices.Contains(l.accept, got.Type)
 		if intentOK {
 			s.intent = 1
@@ -170,17 +186,19 @@ func TestAccuracyRules(t *testing.T) {
 		}
 		if ok {
 			s.pass = 1
+		} else if sure {
+			s.sureWrong = 1
 		}
 		if byLang[l.lang] == nil {
 			byLang[l.lang] = &score{}
 			langs = append(langs, l.lang)
 		}
 		byLang[l.lang].add(s)
-		fmt.Printf("%-4s %-14s %-2s %-26s %-16s %-16s %-18s %s\n", l.id, l.lang, mark(ok),
+		fmt.Printf("%-4s %-14s %-2s %-5s %-26s %-16s %-16s %-18s %s\n", l.id, l.lang, mark(ok), asked(!sure),
 			fmt.Sprintf("%s %s (%s)", mark(intentOK), got.Type, l.intent), amountCol, short(custCol, 16), short(prodCol, 18), short(l.text, 60))
 	}
 	var all score
-	fmt.Printf("\n%-14s %6s %10s %10s %12s %14s\n", "language", "lines", "all right", "intent", "amount", "wrong amounts")
+	fmt.Printf("\n%-14s %6s %10s %10s %12s %14s %12s %12s\n", "language", "lines", "all right", "intent", "amount", "wrong amounts", "skip model", "skip, wrong")
 	for _, lang := range langs {
 		s := byLang[lang]
 		all.add(*s)
@@ -190,7 +208,7 @@ func TestAccuracyRules(t *testing.T) {
 }
 
 func printScore(name string, s *score) {
-	fmt.Printf("%-14s %6d %10d %10d %12s %14d\n", name, s.lines, s.pass, s.intent, fmt.Sprintf("%d/%d", s.amount, s.amountLines), s.wrongAmount)
+	fmt.Printf("%-14s %6d %10d %10d %12s %14d %12d %12d\n", name, s.lines, s.pass, s.intent, fmt.Sprintf("%d/%d", s.amount, s.amountLines), s.wrongAmount, s.sure, s.sureWrong)
 }
 
 type quiet struct{}
@@ -198,24 +216,38 @@ type quiet struct{}
 func (quiet) Connected() bool                                { return false }
 func (quiet) SendText(context.Context, string, string) error { return nil }
 
+// model stands in for the model without calling it: it reads with the built-in parser, so every
+// decision is the built-in parser's, and counts the lines it is asked about.
+type model struct{ calls *int }
+
+func (m model) Parse(ctx context.Context, text, lang string, c nlu.Context) (nlu.Intent, error) {
+	*m.calls++
+	return nlu.Rules{}.Parse(ctx, text, lang, c)
+}
+
+func (model) Name() string { return nlu.EngineLLM }
+
 // TestAccuracyAgent sends every line to the agent, with the built-in parser, on a fresh demo shop,
 // and scores what it did: saved an entry, moved stock, asked a question (anything left waiting
 // for an answer), or only replied. A line that expects an answer or nothing is right when nothing
 // was written. It needs KD_TEST_DB. A wrong amount written is an entry saved with an amount that
 // is not the one said; a wrong write is any entry saved where the line expects a question or no
-// write at all, or saved to the wrong customer or as the wrong kind.
+// write at all, or saved to the wrong customer or as the wrong kind. The agent reads rules first,
+// as it does with a model key, and the model column says whether the line would still have gone
+// to the model.
 func TestAccuracyAgent(t *testing.T) {
 	lines := load(t)
 	ctx := context.Background()
 	st := store.New(dbtest.New(t))
-	a := &agent.Agent{Store: st, Fallback: nlu.Rules{}, Sender: quiet{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), RateLimit: 100000}
+	calls := 0
+	a := &agent.Agent{Store: st, Parser: model{&calls}, Fallback: nlu.Rules{}, RulesFirst: true, Sender: quiet{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), RateLimit: 100000}
 	if err := st.SeedDemo(ctx); err != nil {
 		t.Fatal(err)
 	}
-	type tally struct{ lines, right, wrongAmount, wrongWrite int }
+	type tally struct{ lines, right, wrongAmount, wrongWrite, skip, skipWrong int }
 	byLang := map[string]*tally{}
 	var langs []string
-	fmt.Printf("\n%-4s %-14s %-2s %-18s %-30s %s\n", "id", "lang", "", "did (want)", "written", "text")
+	fmt.Printf("\n%-4s %-14s %-2s %-5s %-18s %-30s %s\n", "id", "lang", "", "model", "did (want)", "written", "text")
 	for _, l := range lines {
 		if err := st.ResetDemo(ctx); err != nil {
 			t.Fatal(err)
@@ -229,6 +261,7 @@ func TestAccuracyAgent(t *testing.T) {
 			t.Fatal(err)
 		}
 		stockBefore := stocks(t, st, shop.ID)
+		callsBefore := calls
 		if _, err := a.Handle(ctx, shop.ID, agent.Input{Text: l.text, STTConfidence: -1, Source: "eval"}); err != nil {
 			t.Fatalf("%s: %v", l.id, err)
 		}
@@ -287,10 +320,17 @@ func TestAccuracyAgent(t *testing.T) {
 		if wrongWrite {
 			tl.wrongWrite++
 		}
-		fmt.Printf("%-4s %-14s %-2s %-18s %-30s %s\n", l.id, l.lang, mark(right), fmt.Sprintf("%s (%s)", did, want), short(written, 30), short(l.text, 60))
+		skipped := calls == callsBefore
+		if skipped {
+			tl.skip++
+			if !right {
+				tl.skipWrong++
+			}
+		}
+		fmt.Printf("%-4s %-14s %-2s %-5s %-18s %-30s %s\n", l.id, l.lang, mark(right), asked(!skipped), fmt.Sprintf("%s (%s)", did, want), short(written, 30), short(l.text, 60))
 	}
 	var all tally
-	fmt.Printf("\n%-14s %6s %8s %20s %12s\n", "language", "lines", "right", "wrong amounts written", "wrong writes")
+	fmt.Printf("\n%-14s %6s %8s %20s %12s %12s %12s\n", "language", "lines", "right", "wrong amounts written", "wrong writes", "skip model", "skip, wrong")
 	for _, lang := range append(langs, "total") {
 		tl := &all
 		if lang != "total" {
@@ -299,8 +339,10 @@ func TestAccuracyAgent(t *testing.T) {
 			all.right += tl.right
 			all.wrongAmount += tl.wrongAmount
 			all.wrongWrite += tl.wrongWrite
+			all.skip += tl.skip
+			all.skipWrong += tl.skipWrong
 		}
-		fmt.Printf("%-14s %6d %8d %20d %12d\n", lang, tl.lines, tl.right, tl.wrongAmount, tl.wrongWrite)
+		fmt.Printf("%-14s %6d %8d %20d %12d %12d %12d\n", lang, tl.lines, tl.right, tl.wrongAmount, tl.wrongWrite, tl.skip, tl.skipWrong)
 	}
 }
 
