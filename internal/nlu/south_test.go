@@ -68,7 +68,7 @@ func TestSouthCaseEndingsStillName(t *testing.T) {
 		"ರವಿಯ":         "ರವಿ",
 		"ரவிக்கு":      "ரவி",
 		"Ravikku":      "ravi",
-		"மீனாவோட":      "மீனாவ",
+		"மீனாவோட":      "மீனா",
 		"Meenaoda":     "meena",
 		"ಮೀನಾಗೆ":       "ಮೀನಾ",
 		"ಮೋಹನ":         "ಮೋಹನ",
