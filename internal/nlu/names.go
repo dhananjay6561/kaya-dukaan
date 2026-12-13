@@ -1,6 +1,7 @@
 package nlu
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -85,9 +86,12 @@ func levenshtein(a, b string) int {
 // one of its names appear in order; honorifics ("ji", "bhaiya") count half and never match alone.
 func FindNames(toks []string, cands []Candidate) []Match {
 	canon := make([]string, len(toks))
-	bare := make([]string, len(toks))
+	bare := make([][]string, len(toks))
 	for i, t := range toks {
-		canon[i], bare[i] = Canon(t), Canon(dropCase(t))
+		canon[i] = Canon(t)
+		for _, b := range caseStems(t) {
+			bare[i] = append(bare[i], Canon(b))
+		}
 	}
 	var out []Match
 	for _, c := range cands {
@@ -110,7 +114,7 @@ func FindNames(toks []string, cands []Candidate) []Match {
 
 // matchPhrase finds words in order in canon. A word may carry a Kannada or Tamil case ending,
 // bare being each word without it, so "Ravige" and "ರವಿಗೆ" still name Ravi.
-func matchPhrase(canon, bare []string, words []string) (float64, int, int) {
+func matchPhrase(canon []string, bare [][]string, words []string) (float64, int, int) {
 	var bestScore float64
 	bestStart, bestEnd := -1, -1
 	for i := range canon {
@@ -119,7 +123,7 @@ func matchPhrase(canon, bare []string, words []string) (float64, int, int) {
 		start := -1
 		for j < len(words) && k < len(canon) {
 			w := Canon(words[j])
-			if similar(canon[k], w) || bare[k] != canon[k] && similar(bare[k], w) {
+			if similar(canon[k], w) || slices.ContainsFunc(bare[k], func(b string) bool { return similar(b, w) }) {
 				if start < 0 {
 					start = k
 				}
@@ -155,13 +159,16 @@ func SaidName(toks []string, m Match, first bool) string {
 	}
 	words := append([]string(nil), toks[m.Start:end]...)
 	last := words[len(words)-1]
-	if bare := dropCase(last); bare != last {
-		whole := false
-		for _, w := range strings.Fields(Translit(strings.ToLower(m.Phrase))) {
-			whole = whole || similar(Canon(last), Canon(w))
-		}
-		if !whole {
-			words[len(words)-1] = bare
+	phrase := strings.Fields(Translit(strings.ToLower(m.Phrase)))
+	said := func(word string) bool {
+		return slices.ContainsFunc(phrase, func(w string) bool { return similar(Canon(word), Canon(w)) })
+	}
+	if !said(last) {
+		for _, bare := range caseStems(last) {
+			if said(bare) {
+				words[len(words)-1] = bare
+				break
+			}
 		}
 	}
 	return strings.TrimSpace(strings.Join(words, " "))
