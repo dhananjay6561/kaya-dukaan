@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
@@ -50,9 +51,10 @@ type Agent struct {
 	slowAt      map[int64]time.Time
 	joinAsks    map[string]time.Time
 
-	lmu    sync.Mutex
-	locks  map[int64]*sync.Mutex
-	holder string
+	lmu     sync.Mutex
+	locks   map[int64]*sync.Mutex
+	holder  string
+	running atomic.Int64
 
 	Store     *store.Store
 	Parser    nlu.Parser
@@ -164,8 +166,10 @@ func FailedLine(nothingSaved bool) string {
 }
 
 // lockShop serialises a shop's messages, on this instance and across every instance on the
-// database: a quick "haan" must not race the message it answers.
-func (a *Agent) lockShop(ctx context.Context, shopID int64) (func(), error) {
+// database: a quick "haan" must not race the message it answers. The returned context ends when
+// the lock is lost, so the turn stops writing. A failure to get the lock wrote nothing.
+func (a *Agent) lockShop(ctx context.Context, shopID int64) (context.Context, func(), error) {
+	a.running.Add(1)
 	a.lmu.Lock()
 	if a.locks == nil {
 		a.locks = map[int64]*sync.Mutex{}
@@ -179,15 +183,41 @@ func (a *Agent) lockShop(ctx context.Context, shopID int64) (func(), error) {
 	holder := a.holder
 	a.lmu.Unlock()
 	m.Lock()
-	unlock, err := a.Store.LockShop(ctx, shopID, holder)
+	held, unlock, err := a.Store.LockShop(ctx, shopID, holder)
 	if err != nil {
 		m.Unlock()
-		return nil, err
+		a.running.Add(-1)
+		return nil, nil, notHandled(err)
 	}
-	return func() {
+	return held, func() {
 		unlock()
 		m.Unlock()
+		a.running.Add(-1)
 	}, nil
+}
+
+// Shutdown waits, until ctx ends, for the turns still running, then drops this instance's shop
+// leases, so another instance never waits for them to lapse.
+func (a *Agent) Shutdown(ctx context.Context) error {
+	t := time.NewTicker(10 * time.Millisecond)
+	defer t.Stop()
+	var waited error
+	for waited == nil && a.running.Load() > 0 {
+		select {
+		case <-ctx.Done():
+			waited = fmt.Errorf("%d turns still running: %w", a.running.Load(), ctx.Err())
+		case <-t.C:
+		}
+	}
+	a.lmu.Lock()
+	holder := a.holder
+	a.lmu.Unlock()
+	if holder == "" || a.Store == nil {
+		return waited
+	}
+	drop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return errors.Join(waited, a.Store.DropLocks(drop, holder))
 }
 
 // Handle takes one thing the owner said and returns Kaya's reply. Both sides are kept as messages.
@@ -195,9 +225,9 @@ func (a *Agent) lockShop(ctx context.Context, shopID int64) (func(), error) {
 func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), turnTimeout)
 	defer cancel()
-	unlock, err := a.lockShop(ctx, shopID)
+	ctx, unlock, err := a.lockShop(ctx, shopID)
 	if err != nil {
-		return nil, notHandled(err)
+		return nil, err
 	}
 	defer unlock()
 	shop, err := a.Store.Shop(ctx, shopID)
@@ -222,7 +252,7 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 	if strings.TrimSpace(in.Text) != "" || in.AudioID != nil {
 		text, fits := nlu.CleanInput(in.Text)
 		if !fits {
-			text += " …"
+			text += "…"
 		}
 		if text == "" {
 			text = "…"

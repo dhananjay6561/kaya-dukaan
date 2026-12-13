@@ -293,7 +293,7 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 			wants[i] = a.contactWants(ctx, texts[i], !suspended)
 		}
 	}
-	unlock, err := a.lockShop(ctx, shop.ID)
+	ctx, unlock, err := a.lockShop(ctx, shop.ID)
 	if err != nil {
 		return "", err
 	}
