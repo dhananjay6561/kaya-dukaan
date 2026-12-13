@@ -42,6 +42,11 @@ func envFloat(key string, def float64) float64 {
 	return def
 }
 
+// useModel has Groq read the messages the built-in parser is not sure of, and translate replies.
+func useModel(ag *agent.Agent, g *groq.Client) {
+	ag.Parser, ag.Translate, ag.RulesFirst = nlu.LLM{Client: g}, g, true
+}
+
 // clockHHMM reads SUMMARY_TIME ("9:00" or "21:00") as the HH:MM the scheduler compares against, so
 // the time Kaya promises is the time the summary goes out.
 func clockHHMM(s string) (string, bool) {
@@ -164,9 +169,8 @@ func main() {
 		models := append([]string{env("GROQ_LLM_MODEL", "openai/gpt-oss-120b")}, strings.Split(env("GROQ_LLM_FALLBACK", "openai/gpt-oss-20b,llama-3.3-70b-versatile"), ",")...)
 		g := groq.New(key, env("GROQ_STT_MODEL", "whisper-large-v3-turbo"), models...)
 		srv.Groq = g
-		ag.Parser = nlu.LLM{Client: g}
-		ag.Translate = g
-		log.Info("groq on: whisper speech-to-text and llm understanding")
+		useModel(ag, g)
+		log.Info("groq on: whisper speech-to-text, and llm understanding for lines the built-in parser is unsure of")
 	} else {
 		log.Info("GROQ_API_KEY not set: browser speech recognition and the built-in parser")
 	}
