@@ -238,4 +238,12 @@
     <string name="shops_gone">You\'re no longer in that shop. Pick another one.</string>
     <string name="shops_load_failed">Couldn\'t load your shops.</string>
     <string name="shops_retry">Try again</string>
+
+    <!-- Kaya's voice: the speaker button on her replies and the setting. -->
+    <string name="voice_play">Hear Kaya</string>
+    <string name="voice_stop">Stop Kaya\'s voice</string>
+    <string name="voice_loading">Getting Kaya\'s voice</string>
+    <string name="settings_voice_title">Voice</string>
+    <string name="settings_voice">Kaya\'s voice</string>
+    <string name="settings_voice_sub">Kaya reads her replies out loud</string>
 </resources>

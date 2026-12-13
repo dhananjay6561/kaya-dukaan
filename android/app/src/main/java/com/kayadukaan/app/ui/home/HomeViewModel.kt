@@ -12,14 +12,20 @@ import com.kayadukaan.app.data.api.SayResponse
 import com.kayadukaan.app.data.api.ShopState
 import com.kayadukaan.app.data.session.SessionRepository
 import com.kayadukaan.app.data.shop.ShopRepository
+import com.kayadukaan.app.util.KayaVoice
 import com.kayadukaan.app.util.Lang
+import com.kayadukaan.app.util.NoVoiceOut
+import com.kayadukaan.app.util.VoiceOut
+import com.kayadukaan.app.util.VoiceState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -36,6 +42,8 @@ data class HomeUi(
     val pending: String? = null,
     val reply: Reply? = null,
     val serverVoice: Boolean = true,
+    /** The server speaks with Kaya's ElevenLabs voice; without it replies stay text only. */
+    val kayaVoice: Boolean = false,
     val flashEntryId: Long? = null,
     /** Signed in as the shop's owner, who alone fills numbers from the phone's contacts. */
     val owner: Boolean = false,
@@ -52,6 +60,8 @@ class HomeViewModel(
     private val shop: ShopRepository,
     private val sessions: SessionRepository,
     private val events: EventsClient,
+    voiceOut: VoiceOut = NoVoiceOut,
+    private val voiceOn: Flow<Boolean> = flowOf(true),
 ) : ViewModel() {
     private val _ui = MutableStateFlow(HomeUi())
     val ui: StateFlow<HomeUi> = _ui.asStateFlow()
@@ -65,6 +75,9 @@ class HomeViewModel(
     private var liveJob: Job? = null
     private var streams = 0
 
+    private val voice = KayaVoice(viewModelScope, shop::voiceOf, voiceOut)
+    val voiceState: StateFlow<VoiceState> = voice.state
+
     init {
         viewModelScope.launch {
             val s = sessions.session.first() ?: return@launch
@@ -77,7 +90,7 @@ class HomeViewModel(
         viewModelScope.launch { sessions.me() }
         viewModelScope.launch {
             when (val c = shop.config()) {
-                is Outcome.Ok -> _ui.update { it.copy(serverVoice = c.value.keys.groq) }
+                is Outcome.Ok -> _ui.update { it.copy(serverVoice = c.value.keys.groq, kayaVoice = c.value.keys.elevenlabs) }
                 is Outcome.Fail -> Unit
             }
         }
@@ -154,6 +167,7 @@ class HomeViewModel(
             when (val r = call()) {
                 is Outcome.Ok -> {
                     showReply(r.value.reply)
+                    speakUp(r.value.reply)
                     load()
                 }
                 is Outcome.Fail -> {
@@ -175,9 +189,26 @@ class HomeViewModel(
         replyJob?.cancel()
         replyJob = viewModelScope.launch {
             delay(8_000)
+            // Kaya finishes speaking before her words go away.
+            voice.state.first { it.loading == null && it.playing == null }
             _ui.update { it.copy(reply = null, flashEntryId = null) }
         }
     }
+
+    // Like the website, a reply to what the owner just said or typed is spoken at once.
+    private suspend fun speakUp(reply: Reply?) {
+        val line = reply?.speak.orEmpty()
+        if (line.isNotBlank() && _ui.value.kayaVoice && voiceOn.first()) voice.play(line)
+    }
+
+    /** The speaker button on a reply: plays its line, or stops it while it plays. */
+    fun toggleVoice(line: String) {
+        if (_ui.value.kayaVoice) voice.toggle(line)
+    }
+
+    fun stopVoice() = voice.stop()
+
+    override fun onCleared() = voice.stop()
 
     fun goodsCame(order: AwaitedGoods) = goods(order, drop = false)
 
@@ -215,6 +246,7 @@ class HomeViewModel(
 
     fun dismissReply() {
         replyJob?.cancel()
+        voice.stop()
         _ui.update { it.copy(reply = null) }
     }
 

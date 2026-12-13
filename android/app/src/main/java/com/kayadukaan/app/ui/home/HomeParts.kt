@@ -440,7 +440,7 @@ fun EntryRow(e: Entry, index: Int, count: Int, flash: Boolean) {
 }
 
 @Composable
-fun MessageBubble(m: Message) {
+fun MessageBubble(m: Message, voice: (@Composable () -> Unit)? = null) {
     val kaya = m.fromKaya
     Row(
         Modifier
@@ -475,7 +475,10 @@ fun MessageBubble(m: Message) {
                 if (m.source == "whatsapp") add(stringResource(R.string.via_whatsapp))
                 add(ago(m.createdAt))
             }.filter { it.isNotBlank() }.joinToString(" · ")
-            Text(meta, style = MaterialTheme.typography.labelSmall, color = Kaya.Muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(meta, style = MaterialTheme.typography.labelSmall, color = Kaya.Muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+                voice?.invoke()
+            }
         }
     }
 }

@@ -231,4 +231,12 @@
     <string name="shops_gone">ನೀವು ಈಗ ಆ ಅಂಗಡಿಯಲ್ಲಿ ಇಲ್ಲ. ಬೇರೆ ಅಂಗಡಿ ಆರಿಸಿ.</string>
     <string name="shops_load_failed">ನಿಮ್ಮ ಅಂಗಡಿಗಳನ್ನು ತೆರೆಯಲಾಗಲಿಲ್ಲ.</string>
     <string name="shops_retry">ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ</string>
+
+    <!-- Kaya's voice: machine-made, to be checked by a native speaker. -->
+    <string name="voice_play">ಕಾಯಾ ಧ್ವನಿ ಕೇಳಿ</string>
+    <string name="voice_stop">ಕಾಯಾ ಧ್ವನಿ ನಿಲ್ಲಿಸಿ</string>
+    <string name="voice_loading">ಕಾಯಾ ಧ್ವನಿ ಬರುತ್ತಿದೆ</string>
+    <string name="settings_voice_title">ಧ್ವನಿ</string>
+    <string name="settings_voice">ಕಾಯಾ ಧ್ವನಿ</string>
+    <string name="settings_voice_sub">ಕಾಯಾ ತನ್ನ ಉತ್ತರಗಳನ್ನು ಜೋರಾಗಿ ಹೇಳುತ್ತಾಳೆ</string>
 </resources>

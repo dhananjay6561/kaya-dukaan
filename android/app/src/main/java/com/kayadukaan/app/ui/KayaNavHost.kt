@@ -165,7 +165,7 @@ fun KayaNavHost(container: AppContainer) {
         }
         composable(Routes.HOME) {
             val vm: HomeViewModel = viewModel(factory = viewModelFactory {
-                initializer { HomeViewModel(container.shop, container.sessions, container.events) }
+                initializer { HomeViewModel(container.shop, container.sessions, container.events, container.voiceOut, container.settings.kayaVoice) }
             })
             val shops: ShopsViewModel = viewModel(factory = viewModelFactory {
                 initializer { ShopsViewModel(container.sessions) }

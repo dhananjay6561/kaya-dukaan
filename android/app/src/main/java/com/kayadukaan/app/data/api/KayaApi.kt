@@ -2,6 +2,7 @@ package com.kayadukaan.app.data.api
 
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -64,6 +65,10 @@ interface KayaApi {
         @Part audio: MultipartBody.Part,
         @Part("lang") lang: RequestBody,
     ): SayResponse
+
+    /** Kaya's own voice for a reply's spoken line: MP3, or 204 when there is none. */
+    @POST("api/tts")
+    suspend fun tts(@Body body: TtsRequest): Response<ResponseBody>
 
     @POST("api/push/token")
     suspend fun registerPush(@Body body: PushTokenRequest): Response<Unit>

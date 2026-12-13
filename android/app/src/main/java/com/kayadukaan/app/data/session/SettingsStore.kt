@@ -16,6 +16,7 @@ class SettingsStore(private val store: DataStore<Preferences>, private val defau
     private val contactsShown = booleanPreferencesKey("contacts_explained")
     private val notifyAsked = booleanPreferencesKey("notify_asked")
     private val contactsAskedKey = booleanPreferencesKey("contacts_asked")
+    private val voiceKey = booleanPreferencesKey("kaya_voice")
 
     val languageChosen: Flow<Boolean> = store.data.map { it[langChosen] ?: false }
     val introPlayed: Flow<Boolean> = store.data.map { it[introSeen] ?: false }
@@ -28,6 +29,10 @@ class SettingsStore(private val store: DataStore<Preferences>, private val defau
     /** Whether Android's contacts popup was shown at least once, so a later "no" means it is blocked. */
     val contactsAsked: Flow<Boolean> = store.data.map { it[contactsAskedKey] ?: false }
 
+    /** Whether Kaya speaks her replies by herself; on until the owner turns it off. */
+    val kayaVoice: Flow<Boolean> = store.data.map { it[voiceKey] ?: true }
+
+    suspend fun setKayaVoice(on: Boolean) = store.edit { it[voiceKey] = on }
     suspend fun setLanguageChosen() = store.edit { it[langChosen] = true }
     suspend fun setIntroPlayed() = store.edit { it[introSeen] = true }
     suspend fun setServerUrl(url: String) = store.edit { it[server] = url }

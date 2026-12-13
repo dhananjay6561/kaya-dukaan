@@ -147,6 +147,7 @@ fun HomeScreen(
     onLost: () -> Unit,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val voice by vm.voiceState.collectAsStateWithLifecycle()
     val shopsUi by shops.ui.collectAsStateWithLifecycle()
     var switching by remember { mutableStateOf(false) }
     LaunchedEffect(shops) { shops.load() }
@@ -200,7 +201,9 @@ fun HomeScreen(
         }
     }
     DisposableEffect(Unit) { onDispose { recorder.stop()?.delete() } }
+    // Leaving the screen or the app silences Kaya.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        vm.stopVoice()
         if (recording) {
             recording = false
             recorder.stop()?.delete()
@@ -212,6 +215,7 @@ fun HomeScreen(
     }
 
     fun startRecording() {
+        vm.stopVoice()
         recording = recorder.start()
         if (!recording) say(R.string.mic_failed)
     }
@@ -267,7 +271,16 @@ fun HomeScreen(
         topBar = { Spacer(Modifier.fillMaxWidth().background(Kaya.Ground).statusBarsPadding()) },
         bottomBar = {
             Column(Modifier.imePadding()) {
-                ReplyPanel(ui.busy, ui.pending, ui.reply, onOption = vm::send, onClose = vm::dismissReply)
+                ReplyPanel(
+                    ui.busy,
+                    ui.pending,
+                    ui.reply,
+                    onOption = vm::send,
+                    onClose = vm::dismissReply,
+                    voice = ui.reply?.speak?.takeIf { hasVoice(ui.kayaVoice, it, voice) }?.let { line ->
+                        { VoiceButton(line, voice, vm::toggleVoice) }
+                    },
+                )
                 MicDock(
                     text = text,
                     onText = { text = it },
@@ -348,7 +361,10 @@ fun HomeScreen(
                                 EmptyNote(stringResource(if (data.shop.onboarded) R.string.empty_chat else R.string.empty_setup))
                             }
                         }
-                        items(data.messages, key = { "m" + it.id }) { m -> MessageBubble(m) }
+                        items(data.messages, key = { "m" + it.id }) { m ->
+                            val line = if (m.fromKaya) m.speak else ""
+                            MessageBubble(m, voice = if (hasVoice(ui.kayaVoice, line, voice)) ({ VoiceButton(line, voice, vm::toggleVoice) }) else null)
+                        }
                     }
                 }
                 item(key = "end") { Spacer(Modifier.height(Space.l)) }
@@ -411,7 +427,14 @@ private fun Tabs(tab: Tab, low: Int, onTab: (Tab) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReplyPanel(busy: Boolean, pending: String?, reply: Reply?, onOption: (String) -> Unit, onClose: () -> Unit) {
+private fun ReplyPanel(
+    busy: Boolean,
+    pending: String?,
+    reply: Reply?,
+    onOption: (String) -> Unit,
+    onClose: () -> Unit,
+    voice: (@Composable () -> Unit)?,
+) {
     AnimatedVisibility(
         visible = busy || reply != null,
         enter = slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(200)),
@@ -466,6 +489,7 @@ private fun ReplyPanel(busy: Boolean, pending: String?, reply: Reply?, onOption:
                 }
             }
             if (!busy) {
+                voice?.invoke()
                 IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Filled.Close, contentDescription = null, tint = Kaya.Muted, modifier = Modifier.size(20.dp))
                 }

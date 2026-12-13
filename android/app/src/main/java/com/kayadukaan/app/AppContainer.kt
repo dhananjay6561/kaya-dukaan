@@ -29,6 +29,7 @@ import com.kayadukaan.app.push.PushRegistrar
 import com.kayadukaan.app.push.PushTarget
 import com.kayadukaan.app.push.fcmToken
 import com.kayadukaan.app.push.pushAvailable
+import com.kayadukaan.app.util.MediaVoiceOut
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +92,8 @@ class AppContainer(context: Context) {
     }
 
     val shop = ShopRepository(::api)
+
+    val voiceOut = MediaVoiceOut(context.applicationContext)
 
     val contacts: ContactsSource = DeviceContacts(context.applicationContext.contentResolver)
 

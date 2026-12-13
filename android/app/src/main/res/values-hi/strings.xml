@@ -230,4 +230,12 @@
     <string name="shops_gone">अब आप उस दुकान में नहीं हैं। कोई दूसरी दुकान चुनिए।</string>
     <string name="shops_load_failed">आपकी दुकानें नहीं खुल पाईं।</string>
     <string name="shops_retry">फिर कोशिश करें</string>
+
+    <!-- Kaya's voice: the speaker button on her replies and the setting. -->
+    <string name="voice_play">काया की आवाज़ सुनो</string>
+    <string name="voice_stop">काया की आवाज़ रोको</string>
+    <string name="voice_loading">काया की आवाज़ आ रही है</string>
+    <string name="settings_voice_title">आवाज़</string>
+    <string name="settings_voice">काया की आवाज़</string>
+    <string name="settings_voice_sub">काया अपने जवाब बोलकर सुनाती है</string>
 </resources>

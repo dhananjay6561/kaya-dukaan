@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -45,6 +47,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,6 +101,7 @@ import com.kayadukaan.app.ui.whatsapp.WhatsAppPicker
 import com.kayadukaan.app.ui.whatsapp.rememberWhatsAppOpener
 import com.kayadukaan.app.util.Lang
 import com.kayadukaan.app.util.ago
+import kotlinx.coroutines.launch
 
 private val CardShape = RoundedCornerShape(16.dp)
 
@@ -191,6 +197,11 @@ fun SettingsScreen(
                     onUnlink = { confirmUnlink = true },
                 )
             }
+
+            Label(stringResource(R.string.settings_voice_title))
+            val voiceOn by settings.kayaVoice.collectAsStateWithLifecycle(initialValue = true)
+            val scope = rememberCoroutineScope()
+            VoiceRow(voiceOn) { on -> scope.launch { settings.setKayaVoice(on) } }
 
             Label(stringResource(R.string.settings_language))
             LanguageGrid(Lang.current()) { if (it != Lang.current()) vm.setLanguage(it) }
@@ -308,6 +319,34 @@ private fun ContactsRow(on: Boolean, onAllow: () -> Unit, onOpen: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** "Kaya's voice", On or Off: whether she speaks her replies by herself. */
+@Composable
+private fun VoiceRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    Card {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+                .padding(horizontal = Space.m, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DeviceIcon(Icons.Outlined.RecordVoiceOver, current = on)
+            Spacer(Modifier.width(Space.m))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.settings_voice), style = MaterialTheme.typography.titleMedium, color = Kaya.Text)
+                Text(stringResource(R.string.settings_voice_sub), style = MaterialTheme.typography.bodySmall, color = Kaya.Muted)
+            }
+            Spacer(Modifier.width(Space.s))
+            Switch(
+                checked = on,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(checkedTrackColor = Kaya.Brand),
+            )
         }
     }
 }

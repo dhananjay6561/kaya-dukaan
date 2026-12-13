@@ -315,6 +315,9 @@ data class Card(val type: String, val data: JsonElement? = null)
 @Serializable
 data class LangRequest(val lang: String)
 
+@Serializable
+data class TtsRequest(val text: String)
+
 /** One number for one khata: the only number the app ever sends. */
 @Serializable
 data class PhoneRequest(val phone: String)
