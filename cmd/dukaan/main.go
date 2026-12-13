@@ -271,16 +271,11 @@ func applyDemoPhones(ctx context.Context, st *store.Store, demoID int64, log *sl
 // helper code, or be a shop's customer or distributor answering a message Kaya sent them; with
 // WHATSAPP_SIGNUP=code anything else gets where to sign up and nothing is saved, and otherwise it
 // starts a shop.
-func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, owner string, in wa.Incoming) (_ *wa.Outgoing, err error) {
+func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, owner string, in wa.Incoming) (*wa.Outgoing, error) {
 	shop, member, err := st.MemberByPhone(ctx, in.Phone)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", wa.ErrTryAgain, err)
 	}
-	defer func() {
-		if err != nil && member != nil {
-			err = fmt.Errorf("%w: %w", errFromMember, err)
-		}
-	}()
 	if len(in.Audio) > wa.MaxAudioBytes {
 		in.Audio, in.TooBig = nil, true
 	}
@@ -366,6 +361,9 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 	if errors.Is(err, agent.ErrNotMember) {
 		return nil, nil
 	}
+	if errors.Is(err, agent.ErrNotHandled) {
+		return nil, unsaved(err, voiceNote)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -391,14 +389,14 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		}
 		used, err := st.AudioBytesSince(ctx, shop.ID, 24*time.Hour)
 		if err != nil {
-			return nil, err
+			return nil, unsaved(err, true)
 		}
 		if used+int64(len(in.Audio)) > audioPerDay {
 			return &wa.Outgoing{Text: agent.VoiceRefused(shop.Lang, true)}, nil
 		}
 		audioID, err := st.SaveAudio(ctx, shop.ID, in.AudioMime, in.Audio)
 		if err != nil {
-			return nil, err
+			return nil, unsaved(err, true)
 		}
 		input.AudioID = &audioID
 		lang := shop.Lang
@@ -415,11 +413,11 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 	if errors.Is(err, agent.ErrNotMember) {
 		return nil, nil
 	}
-	if errors.Is(err, agent.ErrNotHandled) && input.AudioID == nil {
-		return nil, fmt.Errorf("%w: %w", wa.ErrTryAgain, err)
+	if errors.Is(err, agent.ErrNotHandled) {
+		return nil, unsaved(err, voiceNote)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errAfterWrite, err)
 	}
 	out := &wa.Outgoing{Text: reply.WhatsAppText()}
 	if voiceNote && input.Text != "" {
@@ -435,17 +433,30 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 	return out, nil
 }
 
-// errFromMember marks a failed message from a shop's owner or helper, the only senders asked to
-// check "status batao" before sending it again.
-var errFromMember = errors.New("message from a member")
+// errNothingSaved marks a member's message that failed before anything about it was written, but
+// that is not tried again: a voice note, so speech to text is never paid twice. errAfterWrite marks
+// one that failed after the turn may have written, so the owner checks "status batao" first.
+var (
+	errNothingSaved = errors.New("nothing was saved")
+	errAfterWrite   = errors.New("the turn may have written")
+)
 
-// failReply is the WhatsApp answer to a message that failed for good: that nothing was saved, to
-// anyone, and to check what was written, only to a member; a contact or stranger gets nothing else.
+// unsaved is a failure from before anything was saved: tried again, unless it was a voice note.
+func unsaved(err error, voiceNote bool) error {
+	if voiceNote {
+		return fmt.Errorf("%w: %w", errNothingSaved, err)
+	}
+	return fmt.Errorf("%w: %w", wa.ErrTryAgain, err)
+}
+
+// failReply is the WhatsApp answer to a message that failed for good: that nothing was saved when
+// that is so, and to check what was written only after a member's turn failed part way. Anything
+// else, as a contact's message, gets no line.
 func failReply(err error) string {
 	switch {
-	case errors.Is(err, wa.ErrTryAgain):
+	case errors.Is(err, wa.ErrTryAgain), errors.Is(err, errNothingSaved):
 		return agent.FailedLine(true)
-	case errors.Is(err, errFromMember):
+	case errors.Is(err, errAfterWrite):
 		return agent.FailedLine(false)
 	}
 	return ""
