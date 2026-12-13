@@ -459,6 +459,9 @@ func (s *Server) Transcribe(ctx context.Context, shopID int64, audio []byte, fil
 	if s.Groq == nil {
 		return nil, errors.New("GROQ_API_KEY not set")
 	}
+	if voice.Silent(ctx, audio) {
+		return &groq.Transcript{}, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	return s.Groq.Transcribe(ctx, audio, filename, lang, s.sttPrompt(ctx, shopID))

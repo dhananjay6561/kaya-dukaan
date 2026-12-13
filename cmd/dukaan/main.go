@@ -51,6 +51,33 @@ func clockHHMM(s string) (string, bool) {
 	return t.Format("15:04"), true
 }
 
+// switchSetting reads a setting that is off or on. Any other value stops the start, so a typo in a
+// security switch never leaves it open.
+func switchSetting(key, off, on string) (bool, error) {
+	switch v := strings.ToLower(env(key, off)); v {
+	case off:
+		return false, nil
+	case on:
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s is %q; use %s or %s", key, v, off, on)
+	}
+}
+
+// period reads a billing period; a value that does not read is logged, so a typo is not silently
+// replaced by the default.
+func period(log *slog.Logger, key string, def time.Duration) time.Duration {
+	v := env(key, "")
+	if v == "" {
+		return def
+	}
+	if d := billing.ParsePeriod(v, 0); d > 0 {
+		return d
+	}
+	log.Warn(key+" is not a period like 30d or 10m, using the default", "value", v, "default", def)
+	return def
+}
+
 func digits(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -83,8 +110,8 @@ func main() {
 	}
 	st := store.New(pool)
 	st.Periods = billing.Periods{
-		Trial: billing.ParsePeriod(env("TRIAL_PERIOD", ""), billing.DefaultTrial),
-		Grace: billing.ParsePeriod(env("GRACE_PERIOD", ""), billing.DefaultGrace),
+		Trial: period(log, "TRIAL_PERIOD", billing.DefaultTrial),
+		Grace: period(log, "GRACE_PERIOD", billing.DefaultGrace),
 	}
 	if n, err := st.StartTrials(ctx); err != nil {
 		log.Error("start trials", "err", err)
@@ -109,20 +136,14 @@ func main() {
 		log.Warn("SUMMARY_TIME is not HH:MM, using 21:00", "value", env("SUMMARY_TIME", ""))
 	}
 	ag := &agent.Agent{Store: st, Fallback: nlu.Rules{}, SummaryAt: summaryAt, SignupURL: env("SIGNUP_URL", ""), Log: log}
-	switch mode := env("WHATSAPP_SIGNUP", "open"); mode {
-	case "code":
-		ag.SignupOnly = true
-	case "open":
-	default:
-		log.Warn("WHATSAPP_SIGNUP is open or code, using open", "value", mode)
+	if ag.SignupOnly, err = switchSetting("WHATSAPP_SIGNUP", "open", "code"); err != nil {
+		log.Error("settings", "err", err)
+		os.Exit(1)
 	}
 	srv := &web.Server{Store: st, Agent: ag, Log: log, AdminPassword: env("ADMIN_PASSWORD", ""), AdminKey: []byte(env("ADMIN_SESSION_KEY", ""))}
-	switch mode := env("WEB_LOGIN", "open"); mode {
-	case "required":
-		srv.LoginRequired = true
-	case "open":
-	default:
-		log.Warn("WEB_LOGIN is open or required, using open", "value", mode)
+	if srv.LoginRequired, err = switchSetting("WEB_LOGIN", "open", "required"); err != nil {
+		log.Error("settings", "err", err)
+		os.Exit(1)
 	}
 	ag.OnChange = srv.Notify
 	if srv.TrustProxy, err = web.ParseTrustProxy(env("TRUST_PROXY", "")); err != nil {
@@ -206,6 +227,8 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("kaya dukaan is up", "url", "http://localhost"+addr)
+	stopBy := make(chan time.Time, 1)
+	context.AfterFunc(ctx, func() { stopBy <- time.Now().Add(shutdownGrace) })
 	err = serve(ctx, httpServer(srv), ln, shutdownGrace)
 	if errors.Is(err, context.DeadlineExceeded) {
 		log.Warn("requests still open at shutdown were cut", "after", shutdownGrace)
@@ -213,19 +236,17 @@ func main() {
 		log.Error("http", "err", err)
 		os.Exit(1)
 	}
-	turns, cancel := context.WithTimeout(context.Background(), turnsGrace)
+	turns, cancel := context.WithDeadline(context.Background(), <-stopBy)
 	defer cancel()
 	if err := ag.Shutdown(turns); err != nil {
 		log.Warn("turns still running at shutdown were cut", "err", err)
 	}
 }
 
-// shutdownGrace is how long open requests get at shutdown; turnsGrace is how long the turns they
-// started then get to finish writing before the database closes.
-const (
-	shutdownGrace = 5 * time.Second
-	turnsGrace    = 20 * time.Second
-)
+// shutdownGrace is how long shutdown waits, all told, for open requests and then for the turns they
+// started to finish writing before the database closes. It covers a turn whose model call and
+// translation both run out their 8 s budgets; docker-compose.yml waits a little longer.
+const shutdownGrace = 30 * time.Second
 
 // httpServer serves the dashboard; its live streams end as soon as shutdown starts, since they
 // never finish on their own.
@@ -492,57 +513,4 @@ func contactInput(srv *web.Server, in wa.Incoming) agent.ContactInput {
 		}
 	}
 	return c
-}
-
-// dailySummaries speaks each shop's day at SUMMARY_TIME (IST): on the dashboard, and on WhatsApp
-// to the owner's phone. Helpers never get it.
-func dailySummaries(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, log *slog.Logger, at string) {
-	ist := time.FixedZone("IST", 19800)
-	done := map[int64]string{}
-	t := time.NewTicker(30 * time.Second)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		now := time.Now().In(ist)
-		if now.Format("15:04") != at {
-			continue
-		}
-		shops, err := st.Shops(ctx)
-		if err != nil {
-			continue
-		}
-		day := now.Format("2006-01-02")
-		for _, shop := range shops {
-			if !shop.Onboarded || done[shop.ID] == day {
-				continue
-			}
-			done[shop.ID] = day
-			reply, err := ag.DailySummary(ctx, shop.ID, "scheduled")
-			if errors.Is(err, agent.ErrSuspended) {
-				continue
-			}
-			if err != nil {
-				log.Warn("daily summary", "shop", shop.ID, "err", err)
-				continue
-			}
-			if srv.WA == nil || !srv.WA.Connected() || shop.Phone == "" || strings.HasPrefix(shop.Phone, "web-") {
-				continue
-			}
-			out := &wa.Outgoing{Text: reply.Text}
-			if srv.TTS != nil && voice.FFmpegAvailable() {
-				if mp3, err := srv.TTS.Speak(ctx, reply.Speak); err == nil {
-					if ogg, secs, err := voice.ToVoiceNote(ctx, mp3); err == nil {
-						out.Voice, out.Seconds = ogg, secs
-					}
-				}
-			}
-			if err := srv.WA.SendVoice(ctx, shop.Phone, out); err != nil {
-				log.Warn("daily summary send", "shop", shop.ID, "err", err)
-			}
-		}
-	}
 }

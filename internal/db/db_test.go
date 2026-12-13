@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -564,5 +566,92 @@ INSERT INTO orders (shop_id, distributor_id, qty, message, status) SELECT shop_i
 	asSystem(t, o.pool, `SELECT (SELECT count(*) FROM reminders WHERE sent_at IS NULL) + (SELECT count(*) FROM orders WHERE sent_at IS NULL)`, &missing)
 	if missing != 0 {
 		t.Fatalf("%d sent rows still have no sent_at after a migrate by a login that is not a superuser", missing)
+	}
+}
+
+func TestAHeldLockDoesNotHoldAConnectionForGood(t *testing.T) {
+	ctx := context.Background()
+	setup := dbtest.New(t)
+	u, err := url.Parse(setup.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", "1")
+	u.RawQuery = q.Encode()
+	pool, err := db.Open(ctx, u.String(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	holder, err := setup.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `LOCK TABLE messages IN ACCESS EXCLUSIVE MODE; SELECT pg_advisory_xact_lock(1801745767)`); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	waited, cancel := context.WithTimeout(ctx, 8*time.Second)
+	_, err = pool.Exec(waited, `SELECT count(*) FROM messages`)
+	cancel()
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+		t.Fatalf("a query behind a held lock: %v, want a lock timeout", err)
+	}
+	if took := time.Since(start); took > 6*time.Second {
+		t.Fatalf("a query behind a held lock waited %s", took)
+	}
+
+	migrated := make(chan error, 1)
+	go func() { migrated <- db.Migrate(ctx, pool) }()
+	time.Sleep(4 * time.Second)
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-migrated; err != nil {
+		t.Fatalf("a start waiting for another start's migrate gave up: %v", err)
+	}
+	for setting, want := range map[string]string{"statement_timeout": "10s", "lock_timeout": "3s", "idle_in_transaction_session_timeout": "30s"} {
+		var got string
+		if err := pool.QueryRow(ctx, "SHOW "+setting).Scan(&got); err != nil || got != want {
+			t.Fatalf("after migrate, %s is %q (%v), want %q", setting, got, err, want)
+		}
+	}
+}
+
+func TestAWrongPasswordOrMissingDatabaseStopsTheStartAtOnce(t *testing.T) {
+	admin := os.Getenv("KD_TEST_DB")
+	if admin == "" {
+		t.Skip("set KD_TEST_DB to run tests against Postgres")
+	}
+	wrongPassword, err := url.Parse(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongPassword.User = url.UserPassword(wrongPassword.User.Username(), "not-the-password")
+	noDatabase, _ := url.Parse(admin)
+	noDatabase.Path = "/kd_no_such_database"
+	for code, u := range map[string]*url.URL{"28P01": wrongPassword, "3D000": noDatabase} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		start := time.Now()
+		var out bytes.Buffer
+		pool, err := db.Open(ctx, u.String(), slog.New(slog.NewTextHandler(&out, nil)))
+		cancel()
+		if pool != nil {
+			pool.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), code) {
+			t.Fatalf("%s: err %v", code, err)
+		}
+		if took := time.Since(start); took > 3*time.Second {
+			t.Fatalf("%s: the start waited %s before giving up:\n%s", code, took, out.String())
+		}
+		if strings.Contains(out.String(), "waiting for postgres") {
+			t.Fatalf("%s was waited on like a server still starting:\n%s", code, out.String())
+		}
 	}
 }

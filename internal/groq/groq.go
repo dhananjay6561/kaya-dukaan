@@ -10,8 +10,10 @@ import (
 	"math"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,7 +29,28 @@ type Client struct {
 	sttModel   string
 	chatModels []string
 	http       *http.Client
+
+	budget  time.Duration // one ChatJSON call, every model together
+	attempt time.Duration // one model
+	rest    time.Duration // how long chat is skipped after restAfter outages in a row
+	stt     time.Duration // one transcription
+
+	mu        sync.Mutex
+	outages   int
+	restUntil time.Time
 }
+
+const (
+	chatBudget  = 8 * time.Second
+	chatAttempt = 5 * time.Second
+	chatRest    = time.Minute
+	sttTimeout  = 20 * time.Second
+	restAfter   = 3
+)
+
+// ErrResting is returned while chat is skipped after repeated outages, so the caller's built-in
+// parser answers at once instead of every message waiting out the budget again.
+var ErrResting = errors.New("groq: skipped for a minute after repeated outages")
 
 // New takes the chat models in order of preference. When one is rate limited or down, the next one
 // answers, since each model has its own limits. A model named twice is tried once.
@@ -38,7 +61,8 @@ func New(key, sttModel string, chatModels ...string) *Client {
 			models = append(models, m)
 		}
 	}
-	return &Client{key: key, sttModel: sttModel, chatModels: models, http: &http.Client{Timeout: 45 * time.Second}}
+	return &Client{key: key, sttModel: sttModel, chatModels: models, http: &http.Client{Timeout: 45 * time.Second},
+		budget: chatBudget, attempt: chatAttempt, rest: chatRest, stt: sttTimeout}
 }
 
 // StatusError is a non-2xx answer from Groq.
@@ -58,6 +82,18 @@ func retryable(err error) bool {
 	return err != nil
 }
 
+// outage reports an error that says Groq itself is down, as opposed to this request. A rate limit
+// answers at once and passes, so it is not one: counting it would turn the models off for every shop
+// during a busy minute.
+func outage(err error) bool {
+	var se *StatusError
+	if errors.As(err, &se) {
+		return se.Code >= 500
+	}
+	var ue *url.Error
+	return errors.As(err, &ue)
+}
+
 type Transcript struct {
 	Text       string  `json:"text"`
 	Lang       string  `json:"lang"`
@@ -70,8 +106,15 @@ var whisperLangs = map[string]string{
 }
 
 // Transcribe runs Whisper. Confidence comes from the segments' average log-probability and
-// no-speech probability, so noise and silence come back low.
+// no-speech probability, so noise and silence come back low. It shares the chat's outage rest, since
+// a hung Groq usually hangs both.
 func (c *Client) Transcribe(ctx context.Context, audio []byte, filename, lang, prompt string) (*Transcript, error) {
+	if c.resting(time.Now()) {
+		return nil, ErrResting
+	}
+	caller := ctx
+	ctx, cancel := context.WithTimeout(ctx, c.stt)
+	defer cancel()
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	part, err := w.CreateFormFile("file", filename)
@@ -107,8 +150,12 @@ func (c *Client) Transcribe(ctx context.Context, audio []byte, filename, lang, p
 		} `json:"segments"`
 	}
 	if err := c.do(req, &out); err != nil {
+		if caller.Err() == nil {
+			c.note(outage(err))
+		}
 		return nil, err
 	}
+	c.note(false)
 	t := &Transcript{Text: strings.TrimSpace(out.Text), Lang: whisperLangs[strings.ToLower(out.Language)], Confidence: 1}
 	if t.Lang == "" && len(out.Language) == 2 {
 		t.Lang = out.Language
@@ -129,14 +176,25 @@ func (c *Client) Transcribe(ctx context.Context, audio []byte, filename, lang, p
 }
 
 // ChatJSON asks for a single JSON object, falling through the model list on rate limits and outages.
+// The whole call, every model together, ends within the budget, and after a few outages in a row
+// chat is skipped for a while.
 func (c *Client) ChatJSON(ctx context.Context, system, user string) (string, error) {
 	if len(c.chatModels) == 0 {
 		return "", errors.New("groq: no chat model configured")
 	}
+	if c.resting(time.Now()) {
+		return "", ErrResting
+	}
+	caller := ctx
+	ctx, cancel := context.WithTimeout(ctx, c.budget)
+	defer cancel()
 	var lastErr error
 	for _, model := range c.chatModels {
-		out, err := c.chatOnce(ctx, model, system, user)
+		try, stop := context.WithTimeout(ctx, c.attempt)
+		out, err := c.chatOnce(try, model, system, user)
+		stop()
 		if err == nil {
+			c.note(false)
 			return out, nil
 		}
 		lastErr = err
@@ -144,7 +202,28 @@ func (c *Client) ChatJSON(ctx context.Context, system, user string) (string, err
 			break
 		}
 	}
+	if caller.Err() == nil {
+		c.note(outage(lastErr))
+	}
 	return "", lastErr
+}
+
+func (c *Client) resting(now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return now.Before(c.restUntil)
+}
+
+func (c *Client) note(down bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !down {
+		c.outages = 0
+		return
+	}
+	if c.outages++; c.outages >= restAfter {
+		c.restUntil = time.Now().Add(c.rest)
+	}
 }
 
 func (c *Client) chatOnce(ctx context.Context, model, system, user string) (string, error) {
