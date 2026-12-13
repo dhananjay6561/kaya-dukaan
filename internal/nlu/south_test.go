@@ -165,3 +165,24 @@ func TestSouthStemsNeedAnEnding(t *testing.T) {
 		t.Error("a short stem must match only with a usual ending")
 	}
 }
+
+func TestLLMSouthAmountMustMatchWhatWasSaid(t *testing.T) {
+	for _, c := range []struct {
+		text, out string
+		want      int64
+	}{
+		{"ರವಿಗೆ ಐನೂರು ಸಾಲ ಬರೆಯಿರಿ", `{"intent":"add_credit","customer":"Ravi","amount":100,"amount_words":"ಐನೂರು"}`, 0},
+		{"ರವಿಗೆ ಐನೂರು ಸಾಲ ಬರೆಯಿರಿ", `{"intent":"add_credit","customer":"Ravi","amount":100}`, 0},
+		{"Ravi moovattu kottru", `{"intent":"payment","customer":"Ravi","amount":300,"amount_words":"moovattu"}`, 0},
+		{"மீனா ஆயிரத்து இருநூறு கொடுத்தாங்க", `{"intent":"payment","customer":"Meena","amount":1020,"amount_words":"ஆயிரத்து இருநூறு"}`, 0},
+		{"Meenakku ainooru kadan", `{"intent":"add_credit","customer":"Meena","amount":5,"amount_words":"ainooru"}`, 0},
+		{"రవికి ఐదు వందలు అప్పు", `{"intent":"add_credit","customer":"Ravi","amount":500,"amount_words":"ఐదు వందలు"}`, 0},
+		{"ರವಿಗೆ ಐನೂರು ಸಾಲ ಬರೆಯಿರಿ", `{"intent":"add_credit","customer":"Ravi","amount":500,"amount_words":"ಐನೂರು"}`, 500},
+		{"மீனா ஆயிரத்து இருநூறு கொடுத்தாங்க", `{"intent":"payment","customer":"Meena","amount":1200,"amount_words":"ஆயிரத்து இருநூறு"}`, 1200},
+		{"Ravi eradu saavirada ainooru kottru", `{"intent":"payment","customer":"Ravi","amount":2500}`, 2500},
+	} {
+		if in := parseWith(t, c.out, c.text); in.Amount != c.want {
+			t.Errorf("%q with %s: amount %d, want %d", c.text, c.out, in.Amount, c.want)
+		}
+	}
+}
