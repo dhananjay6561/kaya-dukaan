@@ -276,7 +276,7 @@ func endsAmount(toks []string, i int) bool {
 		return true
 	}
 	c := Canon(toks[i+1])
-	return numberWords[c] < 0 || moneyAfter[c] || strongCredit[c] || weakCredit[c] || strongPay[c] || weakPay[c]
+	return numberWords[c] < 0 || moneyAfter[c] || strongCredit[c] || weakCredit[c] || strongPay[c] || weakPay[c] || southEntry(c)
 }
 
 func words2(toks []string, start, i int) bool {

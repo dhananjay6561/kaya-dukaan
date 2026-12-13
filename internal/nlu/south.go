@@ -59,20 +59,115 @@ var tamilStops = map[rune][4]string{
 
 var tamilNasals = map[rune]bool{'ங': true, 'ஞ': true, 'ண': true, 'ந': true, 'ம': true, 'ன': true}
 
-// caseEndings are the Kannada and Tamil endings a name takes in a sentence: "to" (ರವಿಗೆ, Ravige,
-// ரவிக்கு, Ravikku) and "of" (ರವಿಯ, ரவியோட).
-var caseEndings = []string{"ನಿಗೆ", "ಿಗೆ", "ಕ್ಕೆ", "ಗೆ", "ಯ", "ನ", "ுக்கு", "வுக்கு", "க்கு", "கு", "யோட", "வோட", "ோட", "ukku", "kku", "yoda", "voda", "oda", "ige", "kke", "ge", "ku"}
+// datives are the Kannada and Tamil "to" endings a name takes: "ರವಿಗೆ", "Ravige", "ரவிக்கு",
+// "Ravikku". The usual reading of a word comes first.
+var datives = []string{"ನಿಗೆ", "ಿಗೆ", "ಕ್ಕೆ", "ಗೆ", "வுக்கு", "ுக்கு", "க்கு", "கு", "ukku", "kku", "kke", "ge", "ige", "ku"}
 
-// caseStems is a word without each Kannada or Tamil case ending it may have, as it can be read
-// more than one way ("Ravige" is Ravi with -ge, "Rameshige" Ramesh with -ige).
-func caseStems(tok string) []string {
+// nameEndings are the datives and the Tamil "of" ("ரவியோட"); caseEndings add the Kannada "of"
+// ("ರವಿಯ", "ರಮೇಶನ"), a single letter many names end in, so it is only tried on known names.
+var (
+	nameEndings = append(append([]string(nil), datives...), "யோட", "வோட", "ோட", "yoda", "voda", "oda")
+	caseEndings = append(append([]string(nil), nameEndings...), "ಯ", "ನ")
+)
+
+// caseStems is a word without each case ending in ends it may have, as it can be read more than
+// one way ("Ravige" is Ravi with -ge, "Rameshige" Ramesh with -ige).
+func caseStems(tok string, ends []string) []string {
 	var out []string
-	for _, e := range caseEndings {
+	for _, e := range ends {
 		if bare, ok := strings.CutSuffix(tok, e); ok && len([]rune(bare)) >= 3 {
 			out = append(out, bare)
 		}
 	}
 	return out
+}
+
+// stems are Kannada and Tamil word stems, keyed like Canon. Both languages put the person, tense
+// or case on the end of the word ("kottaru", "kottidaare", "ಕೊಟ್ಟರು"), so a stem of five letters
+// or more matches with any ending, and a shorter one only with one of southEnds: "kottaru" is a
+// payment, "kotambari" is not.
+type stems []string
+
+func stemSet(words string) stems {
+	var s stems
+	for _, w := range strings.Fields(words) {
+		s = append(s, Canon(w))
+	}
+	return s
+}
+
+var southEnds = set("a aru ru anu nu alu lu e evu idare idaru idane idale ide ive idu itu u aytu ke da dali")
+
+func (s stems) has(c string) bool {
+	for _, st := range s {
+		if rest, ok := strings.CutPrefix(c, st); ok && (rest == "" || len([]rune(st)) >= 5 || southEnds[rest]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s stems) in(canon []string) bool {
+	for _, c := range canon {
+		if s.has(c) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	southCredit = stemSet("saala ಸಾಲ kadan கடன்")
+	southWrite  = stemSet("barey barkoli tagond thagond tegedukond ezhud ezhuth vaangi")
+	southPay    = stemSet("kott koduth kuduth")
+	southIn     = stemSet("band bantu vandu vandh vanth")
+	southOut    = stemSet("maarid maaraat kharch vithu vitru")
+	southLeft   = stemSet("ulid meethi மீதி")
+	southUndo   = stemSet("alisi alisb tappaag tappaay azhich")
+	southHow    = set("eshtu estu ಎಷ್ಟು evvalavu evlo evvalo எவ்வளவு எவ்ளோ")
+	southDue    = set("baaki ಬಾಕಿ பாக்கி paakki")
+	southOrder  = set("ಆರ್ಡರ್ ஆர்டர் aarder arder ardar")
+	dativeWords = set("ge ige ku kku ಗೆ கு")
+)
+
+// southUndoes reads "ಕೊನೆಯದು ಅಳಿಸಿ", "ತಪ್ಪಾಗಿದೆ", "அழிச்சிடுங்க" and "தப்பா போச்சு".
+func southUndoes(canon []string) bool {
+	return southUndo.in(canon) || anyOf(canon, "tappu", "thappu", "thappa pochu", "thappaa pochu", "azhi", "ತಪ್ಪು", "தப்பு", "அழி")
+}
+
+// southEntry is a Kannada or Tamil word for money given, taken or written.
+func southEntry(c string) bool {
+	return southCredit.has(c) || southWrite.has(c) || southPay.has(c)
+}
+
+// southWord is any Kannada or Tamil word the parser acts on.
+func southWord(c string) bool {
+	return southEntry(c) || southIn.has(c) || southOut.has(c) || southLeft.has(c) || southUndo.has(c) || southHow[c] || southDue[c] || southOrder[c]
+}
+
+// dativeName reports a name said with a "to" ending: "ರವಿಗೆ", "Meenakku".
+func dativeName(tok string) bool {
+	return len(caseStems(tok, datives)) > 0
+}
+
+// leadName is the name a Kannada or Tamil sentence starts with, where Hindi says "ne": "ರವಿ ಐನೂರು
+// ಕೊಟ್ಟರು", "Meenakku 300 kadan". It stops at the first number or word the parser knows, and drops a
+// case ending from the last word.
+func leadName(toks, canon []string) string {
+	var name []string
+	for i, c := range canon {
+		if isNumStr(toks[i]) || numberWords[c] != 0 && numberContext(toks, i, false) || southWord(c) || moneyAfter[c] || particles[c] || isUnit(toks[i]) || fillerWords[c] {
+			break
+		}
+		name = append(name, toks[i])
+	}
+	if len(name) == 0 || len(name) > 3 {
+		return ""
+	}
+	if bare := caseStems(name[len(name)-1], nameEndings); len(bare) > 0 {
+		name[len(name)-1] = bare[0]
+	}
+	return titleCase(strings.Join(name, " "))
 }
 
 func southOf(r rune) *southScript {
