@@ -707,7 +707,7 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 			}
 			return t.say(lAskCustomer.f(rupees(amount))).with("ask", nil), nil
 		}
-		if in.TooBig {
+		if in.AmountTooBig {
 			return t.say(amountTooBig()).with("unsure", nil), nil
 		}
 		return t.say(lNotSure).with("unsure", nil), nil
@@ -720,7 +720,7 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 	switch {
 	case len(ties) > 1:
 		return t.askChoose(ctx, pe, ties)
-	case cust == nil && amount <= 0 && in.TooBig:
+	case cust == nil && amount <= 0 && in.AmountTooBig:
 		return t.say(amountTooBig()).with("unsure", nil), nil
 	case cust == nil && (amount <= 0 || !plausibleName(newName)):
 		return t.say(lNotSure).with("unsure", nil), nil
@@ -732,7 +732,7 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 		if err := t.setPending(ctx, pendAskAmount, pe); err != nil {
 			return nil, err
 		}
-		if in.TooBig {
+		if in.AmountTooBig {
 			return t.say(amountTooBig().join(lAskAmount.f(call))).with("ask", nil), nil
 		}
 		return t.say(lAskAmount.f(call)).with("ask", nil), nil
@@ -902,7 +902,7 @@ func (t *turn) balanceOf(ctx context.Context, id int64, call string) (*Reply, er
 
 func (t *turn) reorder(ctx context.Context) (*Reply, error) {
 	in := t.intent
-	if in.TooBig {
+	if in.QtyTooBig {
 		return t.say(qtyTooBig()).with("unsure", nil), nil
 	}
 	var orders []pendingOrder
@@ -1019,7 +1019,7 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	if prod == nil {
 		return t.say(lWhichProduct).with("ask", nil), nil
 	}
-	if in.Qty <= 0 && in.TooBig {
+	if in.Qty <= 0 && in.QtyTooBig {
 		return t.say(qtyTooBig().join(lAskQty.f(prod.Name, prod.Unit))).with("ask", nil), nil
 	}
 	if in.Qty <= 0 {
@@ -1805,7 +1805,7 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 
 	switch pendingKind(p.Kind) {
 	case pendAskAmount:
-		amount, tooBig, unclear := in.Amount, in.TooBig, nlu.UnclearNumber(t.text)
+		amount, tooBig, unclear := in.Amount, in.AmountTooBig, nlu.UnclearNumber(t.text)
 		if amount == 0 && !unclear {
 			for _, n := range nlu.Numbers(nlu.Tokens(t.text)) {
 				amount, unclear = n.Int(), n.Unclear

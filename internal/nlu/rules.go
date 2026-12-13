@@ -543,7 +543,7 @@ func parseOnboarding(ctx context.Context, text, langHint string, canon []string,
 	if (e.Type == AddCredit || e.Type == Payment) && e.Amount > 0 && e.Customer != "" {
 		return e
 	}
-	if e.TooBig {
+	if e.AmountTooBig {
 		in.Type = Unknown
 		return in
 	}

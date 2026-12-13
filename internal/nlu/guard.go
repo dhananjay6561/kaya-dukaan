@@ -89,15 +89,15 @@ func Sanitize(in *Intent) {
 	}
 }
 
-// capNumbers drops an amount or quantity outside the caps. One that was too big is marked TooBig,
-// so Kaya says what the most is instead of asking as if nothing was said.
+// capNumbers drops an amount or quantity outside the caps. One that was too big is marked, so
+// Kaya says what the most is instead of asking as if nothing was said.
 func capNumbers(in *Intent) {
 	if in.Amount < 0 || in.Amount > limits.Amount {
-		in.TooBig = in.TooBig || in.Amount > 0
+		in.AmountTooBig = in.AmountTooBig || in.Amount > 0
 		in.Amount, in.AmountSaid = 0, ""
 	}
 	if in.Qty < 0 || in.Qty > limits.Qty {
-		in.TooBig = in.TooBig || in.Qty > 0
+		in.QtyTooBig = in.QtyTooBig || in.Qty > 0
 		in.Qty = 0
 	}
 }
@@ -112,7 +112,7 @@ func UnclearNumber(text string) bool { return unclearNumberRe.MatchString(Transl
 func guardNumbers(in *Intent, text string) {
 	capNumbers(in)
 	if UnclearNumber(text) {
-		in.Amount, in.AmountSaid, in.Qty, in.TooBig = 0, "", 0, false
+		in.Amount, in.AmountSaid, in.Qty, in.AmountTooBig, in.QtyTooBig = 0, "", 0, false, false
 	}
 }
 
