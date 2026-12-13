@@ -429,6 +429,17 @@ func followUp(toks, canon []string, c Context, products []Match, named *Match) (
 	return Intent{}, false
 }
 
+// AmountAnswer reads a reply to "how much?" the way an entry's amount is read, so "2 kilo" is no
+// amount. unclear means a number was said that Kaya should ask about again.
+func AmountAnswer(text string) (amount int64, unclear bool) {
+	toks := Tokens(text)
+	if UnclearNumber(text) || slices.ContainsFunc(Numbers(toks), func(n Number) bool { return n.Unclear }) {
+		return 0, true
+	}
+	amount, _ = pickAmount(toks, nil)
+	return amount, false
+}
+
 // pickAmount prefers a number next to a money word ("260 udhaar", "₹500") and skips quantities
 // ("do kilo", "ek tel").
 func pickAmount(toks []string, products []Match) (int64, string) {

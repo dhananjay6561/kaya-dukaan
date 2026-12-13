@@ -1805,11 +1805,9 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 
 	switch pendingKind(p.Kind) {
 	case pendAskAmount:
-		amount, tooBig, unclear := in.Amount, in.AmountTooBig, nlu.UnclearNumber(t.text)
-		if amount == 0 && !unclear {
-			for _, n := range nlu.Numbers(nlu.Tokens(t.text)) {
-				amount, unclear = n.Int(), n.Unclear
-			}
+		amount, tooBig, unclear := in.Amount, in.AmountTooBig, false
+		if amount == 0 {
+			amount, unclear = nlu.AmountAnswer(t.text)
 		}
 		if amount > limits.Amount {
 			amount, tooBig = 0, true
