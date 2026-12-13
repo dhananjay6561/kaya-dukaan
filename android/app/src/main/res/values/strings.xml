@@ -189,6 +189,32 @@
         <item quantity="one">Filled %d number from your contacts.</item>
         <item quantity="other">Filled %d numbers from your contacts.</item>
     </plurals>
+    <string name="tab_stock">Stock</string>
+    <string name="stock_note">Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.</string>
+    <string name="stock_low">low</string>
+    <string name="stock_out">out</string>
+    <string name="stock_no_distributor">No distributor yet</string>
+    <string name="stock_reorder_at">reorder at %1$s or less</string>
+    <string name="stock_reorder_qty">order %1$s</string>
+    <string name="stock_awaited">Goods on the way</string>
+    <string name="stock_came">Came</string>
+    <string name="stock_drop">Remove</string>
+    <string name="stock_came_for">Came: %1$s</string>
+    <string name="stock_drop_for">Remove: %1$s</string>
+    <string name="stock_drop_title">Stop waiting for %1$s?</string>
+    <string name="stock_drop_body">Kaya stops waiting for these goods. The stock stays as it is.</string>
+    <string name="stock_gone">These goods are no longer awaited. The list is updated.</string>
+    <plurals name="stock_low_count">
+        <item quantity="one">%d item low</item>
+        <item quantity="other">%d items low</item>
+    </plurals>
+    <string name="stock_orders">Orders</string>
+    <string name="order_sent">Sent on WhatsApp</string>
+    <string name="order_confirmed">confirmed</string>
+    <string name="order_cancelled">cancelled</string>
+    <string name="goods_awaited">goods pending</string>
+    <string name="goods_received">goods came</string>
+    <string name="goods_dropped">not coming</string>
 
     <!-- One sign-in for all of a number's shops: the picker, the switcher and adding a shop. -->
     <string name="shops_pick_title">Which shop?</string>

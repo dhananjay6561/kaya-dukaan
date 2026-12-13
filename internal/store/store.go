@@ -133,6 +133,8 @@ type Product struct {
 	Packs       units.Packs `json:"packs"`
 	StockText   string      `json:"stock_text"`
 	ReorderText string      `json:"reorder_text"`
+	// ReorderQtyText is how much one order brings, said the same way.
+	ReorderQtyText string `json:"reorder_qty_text"`
 }
 
 // The statuses an order or a reminder is stored with. The database refuses any other.
@@ -518,6 +520,7 @@ ORDER BY (p.stock <= p.reorder_level) DESC, p.name`, []any{shopID}, func(r pgx.C
 		}
 		p.StockText = units.Format(p.Stock, p.Unit, p.Packs).Hi
 		p.ReorderText = units.Format(p.ReorderLevel, p.Unit, p.Packs).Hi
+		p.ReorderQtyText = units.Format(p.ReorderQty, p.Unit, p.Packs).Hi
 		return p, err
 	})
 }

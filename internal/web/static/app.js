@@ -799,7 +799,7 @@ function renderStock(products, orders) {
   $("#orders").innerHTML = orders
     .map(
       (o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product_name)} → ${esc(o.distributor_name)}<br><span class="sm">${ago(o.created_at)}${o.status !== "cancelled" && goods[o.goods] ? " · " + esc(t(goods[o.goods])) : ""}</span></span>
-      <span class="chip ${o.status === "sent" ? "ok" : o.status === "cancelled" ? "grey" : "warn"}">${esc(o.status === "sent" ? t("sentWa") : t(o.status))}</span></li>`
+      <span class="status ${o.status === "sent" ? "ok" : o.status === "cancelled" ? "grey" : "warn"}"><span aria-hidden="true">${o.status === "sent" ? "✓" : o.status === "cancelled" ? "✕" : "•"}</span> ${esc(o.status === "sent" ? t("sentWa") : t(o.status))}</span></li>`
     )
     .join("");
   renderAwaited(S.data.awaited || []);

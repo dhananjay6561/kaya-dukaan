@@ -181,6 +181,33 @@
         <item quantity="one">தொடர்புகளிலிருந்து %d எண் நிரப்பப்பட்டது.</item>
         <item quantity="other">தொடர்புகளிலிருந்து %d எண்கள் நிரப்பப்பட்டன.</item>
     </plurals>
+    <!-- Stock tab: machine-made, to be checked by a native speaker. -->
+    <string name="tab_stock">சரக்கு</string>
+    <string name="stock_note">சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.</string>
+    <string name="stock_low">குறைவு</string>
+    <string name="stock_out">காலி</string>
+    <string name="stock_no_distributor">இன்னும் விநியோகஸ்தர் இல்லை</string>
+    <string name="stock_reorder_at">%1$s அல்லது குறைவானால் மீண்டும் ஆர்டர்</string>
+    <string name="stock_reorder_qty">வரவழைக்க: %1$s</string>
+    <string name="stock_awaited">வர வேண்டிய சரக்கு</string>
+    <string name="stock_came">வந்தது</string>
+    <string name="stock_drop">நீக்கு</string>
+    <string name="stock_came_for">வந்தது: %1$s</string>
+    <string name="stock_drop_for">நீக்கு: %1$s</string>
+    <string name="stock_drop_title">%1$s-க்காகக் காத்திருப்பதை நிறுத்தவா?</string>
+    <string name="stock_drop_body">காயா இந்தச் சரக்குக்காகக் காத்திருப்பதை நிறுத்துவாள். சரக்கு இருப்பு அப்படியே இருக்கும்.</string>
+    <string name="stock_gone">இந்தச் சரக்கு இப்போது நிலுவையில் இல்லை. பட்டியல் புதுப்பிக்கப்பட்டது.</string>
+    <plurals name="stock_low_count">
+        <item quantity="one">%d பொருள் குறைவாக உள்ளது</item>
+        <item quantity="other">%d பொருட்கள் குறைவாக உள்ளன</item>
+    </plurals>
+    <string name="stock_orders">ஆர்டர்கள்</string>
+    <string name="order_sent">WhatsApp-ல் அனுப்பியது</string>
+    <string name="order_confirmed">உறுதி</string>
+    <string name="order_cancelled">ரத்து</string>
+    <string name="goods_awaited">சரக்கு நிலுவை</string>
+    <string name="goods_received">சரக்கு வந்தது</string>
+    <string name="goods_dropped">வராது</string>
 
     <!-- One sign-in for all of a number's shops: the picker, the switcher and adding a shop. -->
     <string name="shops_pick_title">எந்தக் கடையைத் திறக்க வேண்டும்?</string>

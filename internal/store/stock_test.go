@@ -40,7 +40,7 @@ func TestStockMovesInDecimalsAndKeepsPackSizes(t *testing.T) {
 	if err != nil || len(ps) != 1 {
 		t.Fatalf("products: %+v (err %v)", ps, err)
 	}
-	if p := ps[0]; p.Stock != 98 || p.Packs["bori"] != 50 || p.StockText != "1 bori 48 kilo" || p.ReorderText != "5 kilo" {
+	if p := ps[0]; p.Stock != 98 || p.Packs["bori"] != 50 || p.StockText != "1 bori 48 kilo" || p.ReorderText != "5 kilo" || p.ReorderQtyText != "25 kilo" {
 		t.Fatalf("product after the moves: %+v", p)
 	}
 	if _, err := st.SetPacks(ctx, sh.ID+1, pid, units.Packs{"bori": 1}); err == nil {

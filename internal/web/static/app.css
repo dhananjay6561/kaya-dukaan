@@ -151,6 +151,10 @@ select:hover { border-color: var(--muted); }
 .chip.warn { background: var(--haldi-soft); color: var(--haldi-ink); }
 .chip.ok { background: var(--brand-soft); color: var(--brand-ink); }
 .chip.grey { background: var(--active); color: var(--ink-2); }
+/* an order's status is plain text, so it never looks like the buttons next to it */
+.status { flex: none; font-size: 13px; color: var(--muted); white-space: nowrap; cursor: default; user-select: text; }
+.status.ok { color: var(--brand-ink); }
+.status.warn { color: var(--haldi-ink); }
 
 /* ideas sheet */
 .sheet { position: absolute; left: 12px; right: 12px; bottom: calc(var(--mic-h, 96px) + 12px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--float-shadow); padding: 16px; z-index: 5; max-height: 60%; overflow-y: auto; }

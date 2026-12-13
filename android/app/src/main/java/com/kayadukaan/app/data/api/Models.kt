@@ -133,6 +133,9 @@ data class ShopState(
     val entries: List<Entry> = emptyList(),
     val messages: List<Message> = emptyList(),
     val today: DaySummary = DaySummary(),
+    val products: List<Product> = emptyList(),
+    val awaited: List<AwaitedGoods> = emptyList(),
+    val orders: List<Order> = emptyList(),
 )
 
 /** Only the part of a shop's billing the app shows: a suspended shop is switched off. */
@@ -239,6 +242,48 @@ data class DaySummary(
     @SerialName("customers_owing") val customersOwing: Int = 0,
     val overdue: List<Customer> = emptyList(),
 )
+
+/** A product and its stock, in its stock unit; the texts say it with packs, like "1 bori 48 kilo". */
+@Serializable
+data class Product(
+    val id: Long,
+    val name: String = "",
+    val unit: String = "",
+    val stock: Double = 0.0,
+    @SerialName("reorder_level") val reorderLevel: Double = 0.0,
+    @SerialName("reorder_qty") val reorderQty: Double = 0.0,
+    @SerialName("distributor_name") val distributorName: String = "",
+    @SerialName("stock_text") val stockText: String = "",
+    @SerialName("reorder_text") val reorderText: String = "",
+    @SerialName("reorder_qty_text") val reorderQtyText: String = "",
+)
+
+/** An order whose goods have not come yet. */
+@Serializable
+data class AwaitedGoods(
+    val id: Long,
+    val product: String = "",
+    val distributor: String = "",
+    val qty: Double = 0.0,
+    val unit: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+/** A recent order to a distributor: status is confirmed, sent or cancelled (undone). */
+@Serializable
+data class Order(
+    val id: Long,
+    @SerialName("product_name") val product: String = "",
+    @SerialName("distributor_name") val distributor: String = "",
+    val qty: Double = 0.0,
+    val unit: String = "",
+    val status: String = "",
+    val goods: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class GoodsResponse(val reply: Reply? = null)
 
 @Serializable
 data class SayRequest(

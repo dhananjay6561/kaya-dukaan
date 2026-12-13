@@ -181,6 +181,32 @@
         <item quantity="one">कॉन्टैक्ट से %d नंबर भर दिया।</item>
         <item quantity="other">कॉन्टैक्ट से %d नंबर भर दिए।</item>
     </plurals>
+    <string name="tab_stock">स्टॉक</string>
+    <string name="stock_note">“आटा खत्म हो रहा है” बोलिए, काया ऑर्डर तैयार करेगी। आपके “हाँ” के बाद ही जाएगा।</string>
+    <string name="stock_low">कम</string>
+    <string name="stock_out">खत्म</string>
+    <string name="stock_no_distributor">डिस्ट्रीब्यूटर अभी नहीं</string>
+    <string name="stock_reorder_at">दोबारा ऑर्डर: %1$s या कम पर</string>
+    <string name="stock_reorder_qty">मंगवाएँ: %1$s</string>
+    <string name="stock_awaited">माल आना बाकी</string>
+    <string name="stock_came">आ गया</string>
+    <string name="stock_drop">हटाओ</string>
+    <string name="stock_came_for">आ गया: %1$s</string>
+    <string name="stock_drop_for">हटाओ: %1$s</string>
+    <string name="stock_drop_title">%1$s का इंतज़ार बंद करें?</string>
+    <string name="stock_drop_body">काया इस माल का इंतज़ार बंद कर देगी। स्टॉक जैसा है वैसा ही रहेगा।</string>
+    <string name="stock_gone">यह माल अब बाकी नहीं है। लिस्ट नई कर दी।</string>
+    <plurals name="stock_low_count">
+        <item quantity="one">%d चीज़ कम है</item>
+        <item quantity="other">%d चीज़ें कम हैं</item>
+    </plurals>
+    <string name="stock_orders">ऑर्डर</string>
+    <string name="order_sent">WhatsApp पर भेजा</string>
+    <string name="order_confirmed">पक्का</string>
+    <string name="order_cancelled">रद्द</string>
+    <string name="goods_awaited">माल pending</string>
+    <string name="goods_received">माल आ गया</string>
+    <string name="goods_dropped">माल नहीं आएगा</string>
 
     <!-- One sign-in for all of a number's shops: the picker, the switcher and adding a shop. -->
     <string name="shops_pick_title">कौन सी दुकान खोलें?</string>

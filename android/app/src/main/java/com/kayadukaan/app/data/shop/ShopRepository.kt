@@ -2,6 +2,7 @@ package com.kayadukaan.app.data.shop
 
 import com.kayadukaan.app.data.api.KayaApi
 import com.kayadukaan.app.data.api.LangRequest
+import com.kayadukaan.app.data.api.Reply
 import com.kayadukaan.app.data.api.NoPhoneCustomer
 import com.kayadukaan.app.data.api.Outcome
 import com.kayadukaan.app.data.api.PhoneRequest
@@ -44,4 +45,9 @@ class ShopRepository(private val api: () -> KayaApi) {
     /** The shop's khatas with no number: names and ids only. */
     suspend fun customersWithoutPhone(shopId: Long): Outcome<List<NoPhoneCustomer>> =
         apiCall { api().customersWithoutPhone(shopId).customers }
+
+    /** Says the goods of an awaited order came (stock goes up) or are not coming (stock stays). */
+    suspend fun goods(shopId: Long, orderId: Long, drop: Boolean): Outcome<Reply?> = apiCall {
+        (if (drop) api().dropGoods(shopId, orderId) else api().goodsCame(shopId, orderId)).reply
+    }
 }

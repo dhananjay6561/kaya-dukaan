@@ -81,6 +81,12 @@ interface KayaApi {
         @Body body: PhoneRequest,
     ): PhoneResponse
 
+    @POST("api/shops/{id}/goods/{orderId}/came")
+    suspend fun goodsCame(@Path("id") shopId: Long, @Path("orderId") orderId: Long): GoodsResponse
+
+    @POST("api/shops/{id}/goods/{orderId}/drop")
+    suspend fun dropGoods(@Path("id") shopId: Long, @Path("orderId") orderId: Long): GoodsResponse
+
     @GET("api/shops/{id}/customers/no-phone")
     suspend fun customersWithoutPhone(@Path("id") shopId: Long): NoPhoneList
 }

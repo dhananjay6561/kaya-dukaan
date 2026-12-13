@@ -3,6 +3,7 @@ package com.kayadukaan.app.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kayadukaan.app.data.api.ApiError
+import com.kayadukaan.app.data.api.AwaitedGoods
 import com.kayadukaan.app.data.api.EventsClient
 import com.kayadukaan.app.data.api.LiveEvent
 import com.kayadukaan.app.data.api.Outcome
@@ -24,7 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
-enum class HomeNotice { LoadFailed, VoiceFailed, NoVoiceKey, Network, NotYourShop, Server }
+enum class HomeNotice { LoadFailed, VoiceFailed, NoVoiceKey, Network, NotYourShop, Server, GoodsGone }
 
 data class HomeUi(
     val loading: Boolean = true,
@@ -38,6 +39,10 @@ data class HomeUi(
     val flashEntryId: Long? = null,
     /** Signed in as the shop's owner, who alone fills numbers from the phone's contacts. */
     val owner: Boolean = false,
+    /** Awaited orders whose "came" or "remove" is on its way to the server. */
+    val goodsBusy: Set<Long> = emptySet(),
+    /** The awaited order whose "remove" waits for the confirm dialog. */
+    val askDrop: AwaitedGoods? = null,
 ) {
     /** Khatas with no number, which the nudge to allow contacts counts. */
     val missingNumbers: Int get() = data?.customers?.count { it.phone.isEmpty() } ?: 0
@@ -171,6 +176,40 @@ class HomeViewModel(
         replyJob = viewModelScope.launch {
             delay(8_000)
             _ui.update { it.copy(reply = null, flashEntryId = null) }
+        }
+    }
+
+    fun goodsCame(order: AwaitedGoods) = goods(order, drop = false)
+
+    fun askDrop(order: AwaitedGoods) = _ui.update { it.copy(askDrop = order) }
+
+    fun cancelDrop() = _ui.update { it.copy(askDrop = null) }
+
+    fun confirmDrop() {
+        val order = _ui.value.askDrop ?: return
+        _ui.update { it.copy(askDrop = null) }
+        goods(order, drop = true)
+    }
+
+    private fun goods(order: AwaitedGoods, drop: Boolean) {
+        if (shopId == 0L || order.id in _ui.value.goodsBusy) return
+        _ui.update { it.copy(goodsBusy = it.goodsBusy + order.id) }
+        viewModelScope.launch {
+            when (val r = shop.goods(shopId, order.id, drop)) {
+                is Outcome.Ok -> {
+                    r.value?.takeIf { it.text.isNotBlank() }?.let(::showReply)
+                    load()
+                }
+                is Outcome.Fail -> when {
+                    r.error.code == "no_order" -> {
+                        _notices.send(HomeNotice.GoodsGone)
+                        load()
+                    }
+                    r.error.code == "suspended" && !r.error.message.isNullOrBlank() -> showReply(Reply(text = r.error.message))
+                    else -> notice(r.error, HomeNotice.Server)
+                }
+            }
+            _ui.update { it.copy(goodsBusy = it.goodsBusy - order.id) }
         }
     }
 

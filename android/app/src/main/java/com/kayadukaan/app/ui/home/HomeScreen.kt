@@ -133,7 +133,7 @@ import com.kayadukaan.app.util.Lang
 import com.kayadukaan.app.util.Recorder
 import kotlinx.coroutines.launch
 
-private enum class Tab { Khata, Ledger, Chat }
+private enum class Tab { Khata, Ledger, Stock, Chat }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -193,6 +193,7 @@ fun HomeScreen(
                         HomeNotice.Network -> R.string.error_network
                         HomeNotice.NotYourShop -> R.string.error_not_your_shop
                         HomeNotice.Server -> R.string.error_server
+                        HomeNotice.GoodsGone -> R.string.stock_gone
                     },
                 ),
             )
@@ -256,6 +257,7 @@ fun HomeScreen(
     }
 
     SystemBarIcons(dark = true)
+    ui.askDrop?.let { DropGoodsDialog(it, onConfirm = vm::confirmDrop, onDismiss = vm::cancelDrop) }
     var typing by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
@@ -305,7 +307,7 @@ fun HomeScreen(
                     Spacer(Modifier.height(Space.s))
                 }
                 stickyHeader(key = "tabs") {
-                    Tabs(tab, onTab = { tab = it })
+                    Tabs(tab, low = lowCount(data?.products.orEmpty()), onTab = { tab = it })
                 }
                 if (data == null) {
                     item(key = "loading") {
@@ -339,6 +341,7 @@ fun HomeScreen(
                         val n = data.entries.size
                         itemsIndexed(data.entries, key = { _, e -> "e" + e.id }) { i, e -> EntryRow(e, i, n, flash = e.id == ui.flashEntryId) }
                     }
+                    Tab.Stock -> stockItems(data.products, data.awaited, data.orders, ui.goodsBusy, onCame = vm::goodsCame, onDrop = vm::askDrop)
                     Tab.Chat -> {
                         if (data.messages.isEmpty()) {
                             item(key = "empty") {
@@ -357,7 +360,7 @@ fun HomeScreen(
 
 /** The website's segmented tabs, on the ground so the list scrolls under them. */
 @Composable
-private fun Tabs(tab: Tab, onTab: (Tab) -> Unit) {
+private fun Tabs(tab: Tab, low: Int, onTab: (Tab) -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -384,17 +387,22 @@ private fun Tabs(tab: Tab, onTab: (Tab) -> Unit) {
                         .selectable(selected = on, role = Role.Tab, onClick = { onTab(t) }),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        stringResource(
-                            when (t) {
-                                Tab.Khata -> R.string.tab_khata
-                                Tab.Ledger -> R.string.tab_ledger
-                                Tab.Chat -> R.string.tab_chat
-                            },
-                        ),
-                        style = if (on) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.titleSmall,
-                        color = if (on) Kaya.Text else Kaya.Muted,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(
+                                when (t) {
+                                    Tab.Khata -> R.string.tab_khata
+                                    Tab.Ledger -> R.string.tab_ledger
+                                    Tab.Stock -> R.string.tab_stock
+                                    Tab.Chat -> R.string.tab_chat
+                                },
+                            ),
+                            style = if (on) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.titleSmall,
+                            color = if (on) Kaya.Text else Kaya.Muted,
+                            maxLines = 1,
+                        )
+                        if (t == Tab.Stock) LowBadge(low)
+                    }
                 }
             }
         }

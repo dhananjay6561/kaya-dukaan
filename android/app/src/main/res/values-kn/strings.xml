@@ -181,6 +181,33 @@
         <item quantity="one">ಸಂಪರ್ಕಗಳಿಂದ %d ಸಂಖ್ಯೆ ತುಂಬಲಾಗಿದೆ.</item>
         <item quantity="other">ಸಂಪರ್ಕಗಳಿಂದ %d ಸಂಖ್ಯೆಗಳು ತುಂಬಲಾಗಿದೆ.</item>
     </plurals>
+    <!-- Stock tab: machine-made, to be checked by a native speaker. -->
+    <string name="tab_stock">ಸ್ಟಾಕ್</string>
+    <string name="stock_note">ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.</string>
+    <string name="stock_low">ಕಡಿಮೆ</string>
+    <string name="stock_out">ಖಾಲಿ</string>
+    <string name="stock_no_distributor">ಇನ್ನೂ ಡಿಸ್ಟ್ರಿಬ್ಯೂಟರ್ ಇಲ್ಲ</string>
+    <string name="stock_reorder_at">%1$s ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್</string>
+    <string name="stock_reorder_qty">ತರಿಸುವುದು: %1$s</string>
+    <string name="stock_awaited">ಬರಬೇಕಾದ ಸರಕು</string>
+    <string name="stock_came">ಬಂತು</string>
+    <string name="stock_drop">ತೆಗೆದುಹಾಕಿ</string>
+    <string name="stock_came_for">ಬಂತು: %1$s</string>
+    <string name="stock_drop_for">ತೆಗೆದುಹಾಕಿ: %1$s</string>
+    <string name="stock_drop_title">%1$s ಗಾಗಿ ಕಾಯುವುದನ್ನು ನಿಲ್ಲಿಸಬೇಕೆ?</string>
+    <string name="stock_drop_body">ಕಾಯಾ ಈ ಸರಕಿಗಾಗಿ ಕಾಯುವುದನ್ನು ನಿಲ್ಲಿಸುತ್ತಾಳೆ. ಸ್ಟಾಕ್ ಹಾಗೆಯೇ ಇರುತ್ತದೆ.</string>
+    <string name="stock_gone">ಈ ಸರಕು ಈಗ ಬಾಕಿ ಇಲ್ಲ. ಪಟ್ಟಿಯನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ.</string>
+    <plurals name="stock_low_count">
+        <item quantity="one">%d ವಸ್ತು ಕಡಿಮೆ ಇದೆ</item>
+        <item quantity="other">%d ವಸ್ತುಗಳು ಕಡಿಮೆ ಇವೆ</item>
+    </plurals>
+    <string name="stock_orders">ಆರ್ಡರ್‌ಗಳು</string>
+    <string name="order_sent">WhatsApp ನಲ್ಲಿ ಕಳುಹಿಸಲಾಗಿದೆ</string>
+    <string name="order_confirmed">ಖಚಿತ</string>
+    <string name="order_cancelled">ರದ್ದು</string>
+    <string name="goods_awaited">ಸರಕು ಬಾಕಿ</string>
+    <string name="goods_received">ಸರಕು ಬಂತು</string>
+    <string name="goods_dropped">ಬರುವುದಿಲ್ಲ</string>
 
     <!-- One sign-in for all of a number's shops: the picker, the switcher and adding a shop. -->
     <string name="shops_pick_title">ಯಾವ ಅಂಗಡಿ ತೆರೆಯಬೇಕು?</string>

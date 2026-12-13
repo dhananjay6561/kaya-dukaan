@@ -506,6 +506,33 @@ test("the stock tab adds awaited goods once and stops waiting for goods not comi
   await close(page);
 });
 
+test("an order's status in the stock tab reads as text, not as a button", async () => {
+  const id = await freshDemo();
+  for (const text of ["aata ka order bhej do", "haan, bhej do"]) await say(id, text);
+  const page = await openPage();
+  await page.click("#tab-stock");
+  await page.waitForFunction(() => document.querySelectorAll("#orders li .status").length > 0, { timeout: WAIT, polling: 100 });
+  const looks = await page.$$eval("#orders li .status", (ss) =>
+    ss.map((s) => {
+      const st = getComputedStyle(s);
+      return {
+        text: s.textContent.trim(),
+        button: !!s.closest("button, a, [role=button]") || s.querySelector("button, a, [role=button]") !== null,
+        boxed: st.backgroundColor !== "rgba(0, 0, 0, 0)" || st.borderStyle !== "none" && parseFloat(st.borderWidth) > 0,
+        pointer: st.cursor === "pointer",
+      };
+    })
+  );
+  for (const l of looks) {
+    assert.ok(/^[✓✕•] /.test(l.text), l.text);
+    assert.equal(l.button, false, l.text);
+    assert.equal(l.boxed, false, l.text);
+    assert.equal(l.pointer, false, l.text);
+  }
+  assert.equal(await page.$$eval("#orders button, #orders [role=button]", (bs) => bs.length), 0);
+  await close(page);
+});
+
 test("nothing errored in any page", () => {
   assert.deepEqual(errors, []);
 });
