@@ -321,17 +321,24 @@ var (
 
 var (
 	ofWords     = set("wali wala wale ki ke ka")
-	notOneWords = set("ye yeh wo woh is us pichhli pichhla last aakhri galat entry entri meri mera apni apna")
+	notOneWords = set("ye yeh wo woh is us galat entry entri meri mera apni apna")
+	pointWords  = set("aaj abhi kal upar upper neeche niche pehli pehla pehle doosri dusri doosra dusra teesri tisri pichhli pichhla pichhle aakhri akhri last previous agli agla wahi yahi wohi isi usi sabse")
 )
 
 // undoName is the name an undo is about when no khata matched it: "Mahesh" in "Mahesh wali entry
-// hata do", so a name Kaya does not know is never taken for no name at all.
+// hata do", so a name Kaya does not know is never taken for no name at all. A pointing word ("aaj
+// wali", "upar wali", "pehli wali") names no one, and the undo is a plain one.
 func undoName(toks, canon []string) string {
 	for i := 1; i < len(canon); i++ {
 		if !ofWords[canon[i]] {
 			continue
 		}
 		start := max(0, i-2)
+		for j := start; j < i; j++ {
+			if pointWords[canon[j]] {
+				return ""
+			}
+		}
 		for j := start; j < i; j++ {
 			if notOneWords[canon[j]] || helperWords[canon[j]] || isDigitStr(canon[j]) {
 				start = j + 1
