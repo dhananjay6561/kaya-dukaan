@@ -24,6 +24,7 @@ var (
 	strongCredit  = set("udhar udhaar credit took khate khata add")
 	weakPay       = set("diye die diya de mile mila mil gave given")
 	weakCredit    = set("likh likho likhdo liya li le gaye gaya gayi lekar le gaya")
+	timeWords     = set("tarikh tareekh date din dino baje ghante ghanta minute mahine mahina hafte hafta saal days months weeks years")
 	unitWords     = set("kilo kg kgs kilogram gram gm grams litre liter ltr litres packet packets pack bori bag bags peti dibba dabba box boxes carton dozen darjan piece pieces pc bottle botal quintal katta kattha thaili")
 	moneyAfter    = set("rupaye rupay rupees rupee rs ₹ ka ki ke udhar udhaar likh likho jama diye de mile total ruppe rupye")
 	particles     = set("ne ko ka ke ki se took paid gave has owes owe gives")
@@ -442,7 +443,7 @@ func pickAmount(toks []string, products []Match) (int64, string) {
 		if n.Value <= 0 {
 			continue
 		}
-		if n.End < len(toks) && (unitWords[Canon(toks[n.End])] || productStart[n.End]) {
+		if n.End < len(toks) && (unitWords[Canon(toks[n.End])] || timeWords[Canon(toks[n.End])] || productStart[n.End]) {
 			continue
 		}
 		if n.Start > 0 && (toks[n.Start-1] == "₹" || Canon(toks[n.Start-1]) == "rs") {

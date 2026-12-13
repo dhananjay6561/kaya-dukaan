@@ -100,7 +100,7 @@ func Numbers(toks []string) []Number {
 			t := toks[i]
 			c := Canon(t)
 			if v, ok := digits(t); ok {
-				if got && (lastBig == 0 || current != 0 || v >= lastBig) {
+				if got && (lastBig == 0 || current != 0 || v >= lastBig || !endsAmount(toks, i)) {
 					break
 				}
 				current += v
@@ -167,6 +167,16 @@ func Numbers(toks []string) []Number {
 		}
 	}
 	return out
+}
+
+// endsAmount reports whether the digits at i close an amount after lakh or hazaar, as in
+// "2 lakh 50 hazaar" or "1 hazaar 500 udhaar", and not "5 hazaar 15 tarikh ko".
+func endsAmount(toks []string, i int) bool {
+	if i+1 >= len(toks) {
+		return true
+	}
+	c := Canon(toks[i+1])
+	return numberWords[c] < 0 || moneyAfter[c] || strongCredit[c] || weakCredit[c] || strongPay[c] || weakPay[c]
 }
 
 func words2(toks []string, start, i int) bool {
