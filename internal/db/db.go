@@ -150,12 +150,16 @@ UPDATE orders SET sent_at = created_at WHERE status = 'sent' AND sent_at IS NULL
 
 // undoHugeEntries marks entries above the ₹10 lakh cap as undone, with their undo actions, and
 // logs each one. Older versions saved any amount the built-in parser read, and one huge entry made
-// every load of its shop fail. Undone keeps the row, so a real one can be put back by hand.
+// every load of its shop fail. Undone keeps the row, so a real one can be put back by hand. Once
+// the check on entries is validated there can be none, so the table is not scanned again.
 const undoHugeEntries = `
 DO $$
 DECLARE
     e record;
 BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'entries'::regclass AND conname = 'entries_amount_cap' AND convalidated) THEN
+        RETURN;
+    END IF;
     FOR e IN UPDATE entries SET undone_at = now() WHERE amount > 1000000 AND undone_at IS NULL
         RETURNING id, shop_id, customer_id, amount
     LOOP
