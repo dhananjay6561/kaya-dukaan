@@ -77,23 +77,29 @@ func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 		return
 	}
 	_ = cli.SendChatPresence(ctx, info.Chat, types.ChatPresenceComposing, types.ChatPresenceMediaAudio)
-	out := c.handle(ctx, in)
-	_ = cli.SendChatPresence(ctx, info.Chat, types.ChatPresencePaused, "")
-	defer func() { _ = cli.MarkRead(ctx, []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender) }()
-	if out == nil {
-		return
-	}
-	to := info.Chat
-	if len(out.Voice) > 0 {
-		if err := c.sendVoice(ctx, to, out.Voice, out.Seconds); err != nil {
-			c.log.Warn("voice reply failed", "err", err)
+	c.answer(ctx, in, func(out *Outgoing) {
+		_ = cli.SendChatPresence(ctx, info.Chat, types.ChatPresencePaused, "")
+		if out == nil {
+			return
 		}
-	}
-	if out.Text != "" {
-		if err := c.send(ctx, to, &waE2E.Message{Conversation: proto.String(out.Text)}); err != nil {
-			c.log.Warn("text reply failed", "err", err)
+		if len(out.Voice) > 0 {
+			if err := c.sendVoice(ctx, info.Chat, out.Voice, out.Seconds); err != nil {
+				c.log.Warn("voice reply failed", "err", err)
+			}
 		}
-	}
+		if out.Text != "" {
+			if err := c.send(ctx, info.Chat, &waE2E.Message{Conversation: proto.String(out.Text)}); err != nil {
+				c.log.Warn("text reply failed", "err", err)
+			}
+		}
+	}, func() { _ = cli.MarkRead(ctx, []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender) })
+}
+
+// answer handles in, sends what it says back with reply (nil for silence), and only then marks
+// the message read, so blue ticks never show on a message Kaya has not handled.
+func (c *Client) answer(ctx context.Context, in Incoming, reply func(*Outgoing), read func()) {
+	reply(c.handle(ctx, in))
+	read()
 }
 
 // handle runs the handler, again after a pause when it failed before saving anything, and turns a
