@@ -59,6 +59,20 @@ var tamilStops = map[rune][4]string{
 
 var tamilNasals = map[rune]bool{'ங': true, 'ஞ': true, 'ண': true, 'ந': true, 'ம': true, 'ன': true}
 
+// caseEndings are the Kannada and Tamil endings a name takes in a sentence: "to" (ರವಿಗೆ, Ravige,
+// ரவிக்கு, Ravikku) and "of" (ರವಿಯ, ரவியோட). Longer ones come first.
+var caseEndings = []string{"ನಿಗೆ", "ಿಗೆ", "ಕ್ಕೆ", "ಗೆ", "ಯ", "ನ", "ுக்கு", "க்கு", "கு", "யோட", "ோட", "ukku", "kku", "yoda", "oda", "ige", "kke", "ge", "ku"}
+
+// dropCase is a word without a Kannada or Tamil case ending, or the word itself when it has none.
+func dropCase(tok string) string {
+	for _, e := range caseEndings {
+		if bare, ok := strings.CutSuffix(tok, e); ok && len([]rune(bare)) >= 3 {
+			return bare
+		}
+	}
+	return tok
+}
+
 func southOf(r rune) *southScript {
 	for _, s := range []*southScript{kannadaScript, tamilScript} {
 		if r >= s.from && r <= s.to {

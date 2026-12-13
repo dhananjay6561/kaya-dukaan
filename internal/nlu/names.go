@@ -85,8 +85,9 @@ func levenshtein(a, b string) int {
 // one of its names appear in order; honorifics ("ji", "bhaiya") count half and never match alone.
 func FindNames(toks []string, cands []Candidate) []Match {
 	canon := make([]string, len(toks))
+	bare := make([]string, len(toks))
 	for i, t := range toks {
-		canon[i] = Canon(t)
+		canon[i], bare[i] = Canon(t), Canon(dropCase(t))
 	}
 	var out []Match
 	for _, c := range cands {
@@ -94,7 +95,7 @@ func FindNames(toks []string, cands []Candidate) []Match {
 		phrases := append([]string{c.Name}, c.Aliases...)
 		for _, p := range phrases {
 			words := strings.Fields(Translit(strings.ToLower(p)))
-			score, start, end := matchPhrase(canon, words)
+			score, start, end := matchPhrase(canon, bare, words)
 			if score > best.Score {
 				best.Score, best.Start, best.End, best.Phrase = score, start, end, p
 			}
@@ -107,7 +108,9 @@ func FindNames(toks []string, cands []Candidate) []Match {
 	return out
 }
 
-func matchPhrase(canon []string, words []string) (float64, int, int) {
+// matchPhrase finds words in order in canon. A word may carry a Kannada or Tamil case ending,
+// bare being each word without it, so "Ravige" and "ರವಿಗೆ" still name Ravi.
+func matchPhrase(canon, bare []string, words []string) (float64, int, int) {
 	var bestScore float64
 	bestStart, bestEnd := -1, -1
 	for i := range canon {
@@ -116,7 +119,7 @@ func matchPhrase(canon []string, words []string) (float64, int, int) {
 		start := -1
 		for j < len(words) && k < len(canon) {
 			w := Canon(words[j])
-			if similar(canon[k], w) {
+			if similar(canon[k], w) || bare[k] != canon[k] && similar(bare[k], w) {
 				if start < 0 {
 					start = k
 				}
@@ -140,6 +143,28 @@ func matchPhrase(canon []string, words []string) (float64, int, int) {
 		}
 	}
 	return bestScore, bestStart, bestEnd
+}
+
+// SaidName is the name a match covers as the owner said it, without a Kannada or Tamil case
+// ending the last word took ("Ravige" is Ravi). A name that only looks like it has one ("Meena")
+// is kept whole.
+func SaidName(toks []string, m Match, first bool) string {
+	end := m.End
+	if first {
+		end = m.Start + 1
+	}
+	words := append([]string(nil), toks[m.Start:end]...)
+	last := words[len(words)-1]
+	if bare := dropCase(last); bare != last {
+		whole := false
+		for _, w := range strings.Fields(Translit(strings.ToLower(m.Phrase))) {
+			whole = whole || similar(Canon(last), Canon(w))
+		}
+		if !whole {
+			words[len(words)-1] = bare
+		}
+	}
+	return strings.TrimSpace(strings.Join(words, " "))
 }
 
 // Resolve picks a single match, or returns several when the top ones tie.

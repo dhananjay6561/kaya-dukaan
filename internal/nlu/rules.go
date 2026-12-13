@@ -191,9 +191,9 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 	people := 0
 	if len(matches) > 0 {
 		named = &matches[0]
-		in.Customer = strings.TrimSpace(strings.Join(toks[named.Start:named.End], " "))
+		in.Customer = SaidName(toks, *named, false)
 		if one, ties := Resolve(matches); one == nil && len(ties) > 1 {
-			in.Customer = toks[named.Start]
+			in.Customer = SaidName(toks, *named, true)
 		}
 		// Different people named in different places ("Ramesh ... Sharma ji") is never one entry.
 		spans := map[int]bool{}
