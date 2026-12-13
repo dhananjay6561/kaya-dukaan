@@ -47,7 +47,8 @@ var ErrResting = errors.New("elevenlabs: skipped for a minute after repeated out
 
 // Options shape how Kaya sounds. The defaults aim for a warm, friendly shopkeeper's helper rather
 // than a crisp announcer: a less rigid delivery, no speaker boost (it sharpens the clone), and a
-// soft EQ afterwards that tames the harsh highs.
+// soft EQ afterwards that tames the harsh highs. The model is Flash, the cheaper per-character
+// tier; it reads no audio tags, so Tag only applies when ELEVENLABS_MODEL picks v3 or v4.
 type Options struct {
 	Model        string
 	Stability    float64
@@ -60,7 +61,7 @@ type Options struct {
 }
 
 func DefaultOptions() Options {
-	return Options{Model: "eleven_v4", Stability: 0.5, Similarity: 0.65, Style: 0.3, Speed: 1.05, Tag: "[warm, friendly]", Warm: true}
+	return Options{Model: "eleven_flash_v2_5", Stability: 0.5, Similarity: 0.65, Style: 0.3, Speed: 1.05, Tag: "[warm, friendly]", Warm: true}
 }
 
 func NewElevenLabs(key, voiceID string, opts Options) *TTS {
