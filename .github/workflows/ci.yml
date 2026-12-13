@@ -117,6 +117,7 @@ jobs:
       CHROME_PATH: /usr/bin/google-chrome
       ADMIN_PASSWORD: e2e-admin-password
       KD_ADMIN_PASSWORD: e2e-admin-password
+      MAIL_DEV_LOG: "true"
       KD_DB_EXEC: docker compose -f ../docker-compose.yml exec -T db psql -U dukaan -d dukaan -v ON_ERROR_STOP=1
     steps:
       - uses: actions/checkout@v7

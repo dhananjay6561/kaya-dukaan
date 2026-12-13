@@ -60,16 +60,37 @@ body.signin {
 .signin h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; font-weight: 600; letter-spacing: -.3px; }
 .signin .sub { margin: 0 0 26px; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .signin label { display: block; font-size: 14px; font-weight: 500; color: var(--ink-2); margin-bottom: 8px; }
-.signin .phone {
+.signin .phone, .signin .field {
   display: flex; align-items: center; border: 1.5px solid var(--control); border-radius: 12px; overflow: hidden; background: var(--surface);
   transition: border-color .15s, box-shadow .15s;
 }
-.signin .phone:focus-within { border-color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }
+.signin .phone:focus-within, .signin .field:focus-within { border-color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }
 .signin .cc { padding: 0 14px; color: var(--ink-2); border-right: 1px solid var(--border); font-size: 18px; font-weight: 500; }
 .signin .phone input {
   flex: 1; border: 0; outline: 0; font: inherit; font-size: 21px; letter-spacing: 1px; padding: 14px; min-width: 0; background: transparent; color: var(--text);
 }
-.signin .phone input:focus-visible { outline: 0; }
+.signin .phone input:focus-visible, .signin .field input:focus-visible { outline: 0; }
+.signin .field input {
+  flex: 1; border: 0; outline: 0; font: inherit; font-size: 19px; padding: 14px; width: 100%; min-width: 0; background: transparent; color: var(--text);
+}
+.signin .field.code input {
+  font-family: ui-monospace, Menlo, monospace; font-size: 28px; font-weight: 600; letter-spacing: .45em; text-indent: .45em;
+  text-align: center; font-variant-numeric: tabular-nums; padding: 12px 14px;
+}
+.signin .field.code input::placeholder { color: var(--control); letter-spacing: .45em; }
+.signin .sub b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.signin .or { display: flex; align-items: center; gap: 12px; margin: 22px 0 0; color: var(--muted); font-size: 13px; }
+.signin .or::before, .signin .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.signin .textlink {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 10px; padding: 10px;
+  font: inherit; font-size: 15px; font-weight: 500; color: var(--brand); background: none; border: 0; border-radius: 12px; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px;
+}
+.signin .textlink:hover { background: var(--brand-soft); }
+.signin .textlink svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.signin .hint { display: flex; align-items: flex-start; gap: 8px; margin: 18px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--haldi-soft); color: var(--haldi-ink); font-size: 14px; line-height: 1.45; }
+.signin .note { color: var(--brand); background: var(--brand-soft); border-radius: 10px; padding: 10px 12px; margin: 12px 0 0; font-size: 14px; }
+.signin .ghost[disabled] { opacity: .65; cursor: default; }
 .signin .primary {
   display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-top: 18px; box-sizing: border-box;
   font: inherit; font-size: 17px; font-weight: 600; padding: 15px 16px; border: 0; border-radius: 12px;

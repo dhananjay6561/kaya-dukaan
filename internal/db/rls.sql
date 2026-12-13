@@ -31,7 +31,7 @@ BEGIN
             EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO %I', t, sys);
             EXECUTE format('GRANT SELECT ON %I TO %I', t, app);
             EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON %I FROM %I', t, app);
-            EXECUTE format('GRANT UPDATE (removed_at) ON %I TO %I', t, app);
+            EXECUTE format('GRANT UPDATE (removed_at, email) ON %I TO %I', t, app);
         ELSIF t <> 'shops' THEN
             EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO %I, %I', t, app, sys);
         END IF;
@@ -103,5 +103,24 @@ BEGIN
             AND roles = ARRAY[sys]::name[] AND cmd = 'ALL' AND permissive = 'PERMISSIVE' AND qual = 'true' AND with_check = 'true') THEN
         DROP POLICY IF EXISTS contact_state_system ON contact_state;
         EXECUTE format('CREATE POLICY contact_state_system ON contact_state TO %I USING (true) WITH CHECK (true)', sys);
+    END IF;
+
+    EXECUTE format('REVOKE ALL ON email_codes FROM %I', app);
+    EXECUTE format('REVOKE TRUNCATE, REFERENCES, TRIGGER ON email_codes FROM %I', sys);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON email_codes TO %I', sys);
+    EXECUTE format('GRANT USAGE ON SEQUENCE %s TO %I', pg_get_serial_sequence('email_codes', 'id'), sys);
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = 'email_codes'::regclass AND relrowsecurity AND relforcerowsecurity) THEN
+        ALTER TABLE email_codes ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+    END IF;
+    FOR pol IN
+        SELECT policyname FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'email_codes'
+            AND permissive = 'PERMISSIVE' AND policyname <> 'email_codes_system'
+    LOOP
+        EXECUTE format('DROP POLICY %I ON email_codes', pol);
+    END LOOP;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'email_codes' AND policyname = 'email_codes_system'
+            AND roles = ARRAY[sys]::name[] AND cmd = 'ALL' AND permissive = 'PERMISSIVE' AND qual = 'true' AND with_check = 'true') THEN
+        DROP POLICY IF EXISTS email_codes_system ON email_codes;
+        EXECUTE format('CREATE POLICY email_codes_system ON email_codes TO %I USING (true) WITH CHECK (true)', sys);
     END IF;
 END $$;

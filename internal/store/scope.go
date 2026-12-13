@@ -63,7 +63,7 @@ func (s *Store) Atomic(ctx context.Context, shopID int64, fn func(ctx context.Co
 
 // inSystem runs fn as the system role, which sees every shop. Only the few calls that must work
 // across shops use it: finding a shop by phone, listing shops, creating shops, the demo shop, the
-// reminder queue and billing trials.
+// reminder queue, billing trials and email sign-in.
 func (s *Store) inSystem(ctx context.Context, fn func(pgx.Tx) error) error {
 	_, system, err := s.roles(ctx)
 	if err != nil {

@@ -39,6 +39,7 @@ async function api(path, opts = {}) {
     const err = new Error((body && body.message) || res.statusText);
     err.code = body && body.error;
     err.status = res.status;
+    err.body = body;
     throw err;
   }
   return body;
@@ -78,6 +79,7 @@ const T = {
     more: "और", mSummary: "आज का हिसाब सुनिए", mNew: "नई दुकान (शुरू से सेट करके देखिए)", mReset: "डेमो दुकान पहले जैसी करें", mSignin: "WhatsApp से लॉगिन करें", mDevices: "लॉगिन वाले डिवाइस", mLogout: "लॉग आउट",
     resetAsk: "डेमो दुकान का खाता पहले जैसा कर दें?", newShopMade: "नई दुकान बन गई। सेट करने के लिए “नमस्ते” बोलिए।",
     devApp: "काया ऐप", devBrowser: "ब्राउज़र", devThis: "यही वाला", devHelper: "हेल्पर", devAppKind: "ऐप", devWeb: "वेबसाइट", lastUsed: "आखिरी बार {n}", devSignOut: "इसे लॉग आउट करें", devNone: "कोई डिवाइस लॉगिन नहीं है।", devEnded: "उस डिवाइस से लॉग आउट हो गया।", close: "बंद करें", justNow: "अभी",
+    mAddEmail: "ईमेल जोड़ें", mChangeEmail: "ईमेल बदलें", emAddSub: "ईमेल से भी लॉगिन कीजिए, लैपटॉप पर या फ़ोन खो जाए तो। हम उस पर एक कोड भेजेंगे।", emChangeSub: "अभी आप {n} से लॉगिन करते हैं। नया ईमेल डालिए, उस पर आया कोड डालते ही वही चलेगा।", emCodeTitle: "कोड डालिए", emCodeSub: "6 अंकों का कोड {n} पर भेजा है। नहीं मिला? Spam फ़ोल्डर भी चेक करें।", emCodePh: "6 अंकों का कोड", emCodeLabel: "कोड", emEmailLabel: "ईमेल", emSend: "कोड भेजिए", emSave: "सेव करें", emWrong: "कोड गलत है।", emWrongLeft: "कोड गलत है। {n} बार और डाल सकते हैं।", emWrongLeft1: "कोड गलत है। 1 बार और डाल सकते हैं।", emDead: "यह कोड अब नहीं चलेगा। नया कोड भेजिए।", emSaved: "ईमेल सेव हो गया। अब {n} से भी लॉगिन कर सकते हैं।", emBadEmail: "सही ईमेल डालिए, जैसे ramesh@example.com।", emTaken: "यह ईमेल पहले से किसी और दुकान में लॉगिन होता है।", emTooMany: "अभी बहुत बार कोशिश हो गई। एक घंटे बाद कोशिश कीजिए।", emMailFailed: "ईमेल नहीं भेज पाए। एक मिनट बाद कोशिश कीजिए।", emBusy: "आज और ईमेल कोड नहीं भेज सकते। बाद में कोशिश कीजिए।",
     minAgo: "{n} मिनट पहले", hoursAgo: "{n} घंटे पहले", yesterday: "कल", daysAgo: "{n} दिन पहले",
     shop: "दुकान", demo: "डेमो", newShop: "नई दुकान", shopUnset: "नई दुकान (सेट नहीं हुई)", notSetUp: "अभी सेट नहीं हुई। शुरू करने के लिए “नमस्ते” बोलिए।", paused: "रुकी हुई है। फिर चलाने के लिए “चालू करो” बोलिए।",
     fullVoice: "पूरी आवाज़", noKey: "बिना key के", waLinked: "WhatsApp जुड़ा है", waNotLinked: "WhatsApp नहीं जुड़ा", lSpeech: "सुनना", lUnderstand: "समझना", lVoice: "जवाब की आवाज़",
@@ -109,6 +111,7 @@ const T = {
     more: "More", mSummary: "Play today's summary", mNew: "New shop (try onboarding)", mReset: "Reset demo shop", mSignin: "Sign in with WhatsApp", mDevices: "Signed-in devices", mLogout: "Log out",
     resetAsk: "Reset the demo shop to its starting khata?", newShopMade: "New shop created. Say “namaste” to set it up.",
     devApp: "Kaya app", devBrowser: "Browser", devThis: "this one", devHelper: "Helper", devAppKind: "App", devWeb: "Website", lastUsed: "last used {n}", devSignOut: "Sign out this device", devNone: "No devices signed in.", devEnded: "Signed out of that device.", close: "Close", justNow: "just now",
+    mAddEmail: "Add email", mChangeEmail: "Change email", emAddSub: "Sign in with an email too, on a laptop or if you lose your phone. We'll send it a code.", emChangeSub: "You sign in with {n}. A new email replaces it once you type the code we send it.", emCodeTitle: "Enter the code", emCodeSub: "We sent a 6-digit code to {n}. Can't find it? Check the Spam folder too.", emCodePh: "6-digit code", emCodeLabel: "Code", emEmailLabel: "Email", emSend: "Send code", emSave: "Save", emWrong: "That code is wrong.", emWrongLeft: "That code is wrong. {n} tries left.", emWrongLeft1: "That code is wrong. 1 try left.", emDead: "That code no longer works. Send a new one.", emSaved: "Email saved. You can sign in with {n} now.", emBadEmail: "Type a valid email, like ramesh@example.com.", emTaken: "This email already signs in to another shop.", emTooMany: "Too many tries for now. Try again in an hour.", emMailFailed: "The email could not be sent. Try again in a minute.", emBusy: "No more email codes can be sent today. Try again later.",
     minAgo: "{n} min ago", hoursAgo: "{n} h ago", yesterday: "yesterday", daysAgo: "{n} days ago",
     shop: "Shop", demo: "demo", newShop: "New shop", shopUnset: "New shop (not set up)", notSetUp: "Not set up yet. Say “namaste” to begin.", paused: "Paused. Say “chalu karo” to resume.",
     fullVoice: "Full voice", noKey: "No-key mode", waLinked: "WhatsApp linked", waNotLinked: "WhatsApp not linked", lSpeech: "Speech", lUnderstand: "Understanding", lVoice: "Reply voice",
@@ -140,6 +143,7 @@ const T = {
     more: "ಇನ್ನಷ್ಟು", mSummary: "ಇವತ್ತಿನ ಲೆಕ್ಕ ಕೇಳಿ", mNew: "ಹೊಸ ಅಂಗಡಿ (ಮೊದಲಿಂದ ಹೊಂದಿಸಿ ನೋಡಿ)", mReset: "ಡೆಮೊ ಅಂಗಡಿಯನ್ನು ಮೊದಲಿನಂತೆ ಮಾಡಿ", mSignin: "WhatsApp ಮೂಲಕ ಲಾಗಿನ್ ಆಗಿ", mDevices: "ಲಾಗಿನ್ ಆಗಿರುವ ಸಾಧನಗಳು", mLogout: "ಲಾಗ್ ಔಟ್",
     resetAsk: "ಡೆಮೊ ಅಂಗಡಿಯ ಖಾತೆಯನ್ನು ಮೊದಲಿನಂತೆ ಮಾಡಬೇಕೆ?", newShopMade: "ಹೊಸ ಅಂಗಡಿ ಆಯಿತು. ಹೊಂದಿಸಲು “ನಮಸ್ತೆ” ಹೇಳಿ.",
     devApp: "ಕಾಯಾ ಆ್ಯಪ್", devBrowser: "ಬ್ರೌಸರ್", devThis: "ಇದೇ", devHelper: "ಸಹಾಯಕ", devAppKind: "ಆ್ಯಪ್", devWeb: "ವೆಬ್\u200cಸೈಟ್", lastUsed: "ಕೊನೆಯ ಬಳಕೆ {n}", devSignOut: "ಇದನ್ನು ಲಾಗ್ ಔಟ್ ಮಾಡಿ", devNone: "ಯಾವ ಸಾಧನವೂ ಲಾಗಿನ್ ಆಗಿಲ್ಲ.", devEnded: "ಆ ಸಾಧನದಿಂದ ಲಾಗ್ ಔಟ್ ಆಯಿತು.", close: "ಮುಚ್ಚಿ", justNow: "ಈಗಷ್ಟೇ",
+    mAddEmail: "ಇಮೇಲ್ ಸೇರಿಸಿ", mChangeEmail: "ಇಮೇಲ್ ಬದಲಿಸಿ", emAddSub: "ಇಮೇಲ್ ಮೂಲಕವೂ ಲಾಗಿನ್ ಆಗಿ, ಲ್ಯಾಪ್‌ಟಾಪ್‌ನಲ್ಲಿ ಅಥವಾ ಫೋನ್ ಕಳೆದುಹೋದರೆ. ನಾವು ಅದಕ್ಕೆ ಒಂದು ಕೋಡ್ ಕಳುಹಿಸುತ್ತೇವೆ.", emChangeSub: "ಈಗ ನೀವು {n} ಮೂಲಕ ಲಾಗಿನ್ ಆಗುತ್ತೀರಿ. ಹೊಸ ಇಮೇಲ್‌ಗೆ ಬಂದ ಕೋಡ್ ಹಾಕಿದ ಮೇಲೆ ಅದೇ ಬಳಕೆಯಾಗುತ್ತದೆ.", emCodeTitle: "ಕೋಡ್ ಹಾಕಿ", emCodeSub: "6 ಅಂಕಿಯ ಕೋಡ್ {n} ಗೆ ಕಳುಹಿಸಲಾಗಿದೆ. ಸಿಗಲಿಲ್ಲವೇ? Spam ಫೋಲ್ಡರ್ ಕೂಡ ನೋಡಿ.", emCodePh: "6 ಅಂಕಿಯ ಕೋಡ್", emCodeLabel: "ಕೋಡ್", emEmailLabel: "ಇಮೇಲ್", emSend: "ಕೋಡ್ ಕಳುಹಿಸಿ", emSave: "ಉಳಿಸಿ", emWrong: "ಕೋಡ್ ತಪ್ಪಾಗಿದೆ.", emWrongLeft: "ಕೋಡ್ ತಪ್ಪಾಗಿದೆ. ಇನ್ನೂ {n} ಪ್ರಯತ್ನ ಉಳಿದಿದೆ.", emWrongLeft1: "ಕೋಡ್ ತಪ್ಪಾಗಿದೆ. ಇನ್ನೂ 1 ಪ್ರಯತ್ನ ಉಳಿದಿದೆ.", emDead: "ಈ ಕೋಡ್ ಇನ್ನು ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ. ಹೊಸ ಕೋಡ್ ಕಳುಹಿಸಿ.", emSaved: "ಇಮೇಲ್ ಉಳಿಸಲಾಗಿದೆ. ಈಗ {n} ಮೂಲಕವೂ ಲಾಗಿನ್ ಆಗಬಹುದು.", emBadEmail: "ಸರಿಯಾದ ಇಮೇಲ್ ಹಾಕಿ, ಉದಾ: ramesh@example.com.", emTaken: "ಈ ಇಮೇಲ್ ಈಗಾಗಲೇ ಇನ್ನೊಂದು ಅಂಗಡಿಗೆ ಲಾಗಿನ್ ಆಗುತ್ತದೆ.", emTooMany: "ಈಗ ತುಂಬಾ ಸಲ ಪ್ರಯತ್ನಿಸಲಾಗಿದೆ. ಒಂದು ಗಂಟೆ ಬಿಟ್ಟು ಪ್ರಯತ್ನಿಸಿ.", emMailFailed: "ಇಮೇಲ್ ಕಳುಹಿಸಲು ಆಗಲಿಲ್ಲ. ಒಂದು ನಿಮಿಷ ಬಿಟ್ಟು ಪ್ರಯತ್ನಿಸಿ.", emBusy: "ಇವತ್ತು ಇನ್ನು ಇಮೇಲ್ ಕೋಡ್ ಕಳುಹಿಸಲು ಆಗುವುದಿಲ್ಲ. ನಂತರ ಪ್ರಯತ್ನಿಸಿ.",
     minAgo: "{n} ನಿಮಿಷಗಳ ಹಿಂದೆ", hoursAgo: "{n} ಗಂಟೆಗಳ ಹಿಂದೆ", yesterday: "ನಿನ್ನೆ", daysAgo: "{n} ದಿನಗಳ ಹಿಂದೆ",
     shop: "ಅಂಗಡಿ", demo: "ಡೆಮೊ", newShop: "ಹೊಸ ಅಂಗಡಿ", shopUnset: "ಹೊಸ ಅಂಗಡಿ (ಹೊಂದಿಸಿಲ್ಲ)", notSetUp: "ಇನ್ನೂ ಹೊಂದಿಸಿಲ್ಲ. ಶುರು ಮಾಡಲು “ನಮಸ್ತೆ” ಹೇಳಿ.", paused: "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಮತ್ತೆ ಶುರು ಮಾಡಲು “chalu karo” ಹೇಳಿ.",
     fullVoice: "ಪೂರ್ಣ ಧ್ವನಿ", noKey: "ಕೀ ಇಲ್ಲದೆ", waLinked: "WhatsApp ಜೋಡಣೆ ಆಗಿದೆ", waNotLinked: "WhatsApp ಜೋಡಣೆ ಆಗಿಲ್ಲ", lSpeech: "ಕೇಳುವುದು", lUnderstand: "ಅರ್ಥ ಮಾಡುವುದು", lVoice: "ಉತ್ತರದ ಧ್ವನಿ",
@@ -172,6 +176,7 @@ const T = {
     more: "மேலும்", mSummary: "இன்றைய கணக்கைக் கேளுங்கள்", mNew: "புதிய கடை (முதலிலிருந்து அமைத்துப் பாருங்கள்)", mReset: "டெமோ கடையை முதல் நிலைக்கு மாற்று", mSignin: "WhatsApp மூலம் உள்நுழையுங்கள்", mDevices: "உள்நுழைந்த சாதனங்கள்", mLogout: "வெளியேறு",
     resetAsk: "டெமோ கடையின் கணக்கை முதல் நிலைக்கு மாற்றவா?", newShopMade: "புதிய கடை தயார். அமைக்க “நமஸ்தே” என்று சொல்லுங்கள்.",
     devApp: "காயா ஆப்", devBrowser: "பிரவுசர்", devThis: "இதுதான்", devHelper: "உதவியாளர்", devAppKind: "ஆப்", devWeb: "வெப்சைட்", lastUsed: "கடைசியாக {n}", devSignOut: "இதை வெளியேற்று", devNone: "எந்தச் சாதனமும் உள்நுழையவில்லை.", devEnded: "அந்தச் சாதனத்திலிருந்து வெளியேற்றப்பட்டது.", close: "மூடு", justNow: "இப்போதுதான்",
+    mAddEmail: "மின்னஞ்சலைச் சேருங்கள்", mChangeEmail: "மின்னஞ்சலை மாற்றுங்கள்", emAddSub: "மின்னஞ்சல் மூலமும் உள்நுழையுங்கள், லேப்டாப்பில் அல்லது போன் தொலைந்தால். அதற்கு ஒரு குறியீட்டை அனுப்புவோம்.", emChangeSub: "இப்போது {n} மூலம் உள்நுழைகிறீர்கள். புதிய மின்னஞ்சலுக்கு வரும் குறியீட்டை உள்ளிட்டதும் அதுவே பயன்படும்.", emCodeTitle: "குறியீட்டை உள்ளிடுங்கள்", emCodeSub: "6 இலக்கக் குறியீடு {n} க்கு அனுப்பப்பட்டது. கிடைக்கவில்லையா? Spam கோப்புறையையும் பாருங்கள்.", emCodePh: "6 இலக்கக் குறியீடு", emCodeLabel: "குறியீடு", emEmailLabel: "மின்னஞ்சல்", emSend: "குறியீட்டை அனுப்புங்கள்", emSave: "சேமியுங்கள்", emWrong: "குறியீடு தவறு.", emWrongLeft: "குறியீடு தவறு. இன்னும் {n} முயற்சிகள் உள்ளன.", emWrongLeft1: "குறியீடு தவறு. இன்னும் 1 முயற்சி உள்ளது.", emDead: "இந்தக் குறியீடு இனி வேலை செய்யாது. புதிய குறியீட்டை அனுப்புங்கள்.", emSaved: "மின்னஞ்சல் சேமிக்கப்பட்டது. இனி {n} மூலமும் உள்நுழையலாம்.", emBadEmail: "சரியான மின்னஞ்சலை உள்ளிடுங்கள், எ.கா: ramesh@example.com.", emTaken: "இந்த மின்னஞ்சல் ஏற்கனவே வேறொரு கடையில் உள்நுழைகிறது.", emTooMany: "இப்போது நிறைய முறை முயற்சிக்கப்பட்டது. ஒரு மணி நேரம் கழித்து முயலுங்கள்.", emMailFailed: "மின்னஞ்சல் அனுப்ப முடியவில்லை. ஒரு நிமிடம் கழித்து முயலுங்கள்.", emBusy: "இன்று இனி மின்னஞ்சல் குறியீடுகள் அனுப்ப முடியாது. பிறகு முயலுங்கள்.",
     minAgo: "{n} நிமிடங்களுக்கு முன்", hoursAgo: "{n} மணிநேரம் முன்", yesterday: "நேற்று", daysAgo: "{n} நாட்களுக்கு முன்",
     shop: "கடை", demo: "டெமோ", newShop: "புதிய கடை", shopUnset: "புதிய கடை (அமைக்கவில்லை)", notSetUp: "இன்னும் அமைக்கவில்லை. தொடங்க “நமஸ்தே” என்று சொல்லுங்கள்.", paused: "நிறுத்தி வைக்கப்பட்டுள்ளது. மீண்டும் தொடங்க “chalu karo” என்று சொல்லுங்கள்.",
     fullVoice: "முழு குரல்", noKey: "கீ இல்லாமல்", waLinked: "WhatsApp இணைந்தது", waNotLinked: "WhatsApp இணைக்கவில்லை", lSpeech: "கேட்பது", lUnderstand: "புரிந்துகொள்வது", lVoice: "பதில் குரல்",
@@ -212,6 +217,8 @@ function applyLang() {
   if (S.cfg) renderStatus();
   renderMic();
   if (!$("#devicesPop").hidden) showDevices().catch(() => {});
+  if (S.cfg) emailLabel();
+  if (!$("#emailPop").hidden) showEmail($("#addEmailCode") ? "code" : "email");
 }
 
 /* ---------- boot ---------- */
@@ -251,6 +258,9 @@ function applyLogin() {
   $("#signinItem").hidden = !!S.me;
   $("#devicesItem").hidden = !S.me;
   $("#logoutItem").hidden = !S.me;
+  // Only the owner adds an email, and only when the server can send one.
+  $("#emailItem").hidden = !S.me || S.me.role !== "owner" || !S.cfg.email;
+  emailLabel();
   for (const id of ["#newItem", "#resetItem"]) if (required) $(id).hidden = true;
   // A helper's session can't hear the daily summary, as on WhatsApp.
   $('[data-act="summary"]').hidden = !!S.me && S.me.role !== "owner";
@@ -273,6 +283,56 @@ async function showDevices() {
       ${d.current ? "" : `<button data-end="${d.id}">${esc(t("devSignOut"))}</button>`}
     </div>`).join("") + `<button class="close" data-close>${esc(t("close"))}</button>`;
   pop.hidden = false;
+}
+
+// showEmail asks for the email, then for the code sent to it, and saves it on the owner.
+// emailLabel names the menu item for what it does now; applyLang calls it too, so a language switch
+// keeps "Change email" once there is one.
+function emailLabel() {
+  $("#emailItem").textContent = t(S.me?.email ? "mChangeEmail" : "mAddEmail");
+}
+
+function showEmail(step, msg = "") {
+  const pop = $("#emailPop");
+  const err = `<p class="msg" ${msg ? "" : "hidden"}>${esc(msg)}</p>`;
+  const bold = (v) => `<b>${esc(v)}</b>`;
+  pop.innerHTML = step === "code"
+    ? `<h2>${esc(t("emCodeTitle"))}</h2><p class="sub">${esc(t("emCodeSub", "{n}")).replace("{n}", bold(S.addEmail))}</p>
+      <form data-step="code"><input id="addEmailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="${esc(t("emCodePh"))}" aria-label="${esc(t("emCodeLabel"))}"><button type="submit">${esc(t("emSave"))}</button></form>${err}
+      <button class="close" data-close>${esc(t("close"))}</button>`
+    : `<h2>${esc(t(S.me.email ? "mChangeEmail" : "mAddEmail"))}</h2><p class="sub">${S.me.email ? esc(t("emChangeSub", "{n}")).replace("{n}", bold(S.me.email)) : esc(t("emAddSub"))}</p>
+      <form data-step="email"><input id="addEmail" type="email" autocomplete="email" placeholder="ramesh@example.com" aria-label="${esc(t("emEmailLabel"))}" value="${esc(S.addEmail || "")}"><button type="submit">${esc(t("emSend"))}</button></form>${err}
+      <button class="close" data-close>${esc(t("close"))}</button>`;
+  pop.hidden = false;
+  pop.querySelector("input").focus();
+}
+
+async function emailStep(form) {
+  const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const btn = form.querySelector("button");
+  btn.disabled = true;
+  try {
+    if (form.dataset.step === "email") {
+      S.addEmail = $("#addEmail").value.trim();
+      await post("/api/auth/email/add", { email: S.addEmail });
+      showEmail("code");
+      return;
+    }
+    const res = await post("/api/auth/email/add/verify", { email: S.addEmail, code: $("#addEmailCode").value.replace(/\D/g, "") });
+    S.me.email = res.email;
+    S.addEmail = "";
+    $("#emailPop").hidden = true;
+    applyLogin();
+    toast(t("emSaved", res.email));
+  } catch (err) {
+    const left = err.body?.tries_left;
+    const other = { bad_email: "emBadEmail", email_taken: "emTaken", too_many: "emTooMany", mail_failed: "emMailFailed", mail_busy: "emBusy" }[err.code];
+    if (err.code === "bad_code") showEmail("code", t(!left ? "emWrong" : left === 1 ? "emWrongLeft1" : "emWrongLeft", left));
+    else if (err.code === "expired" || err.code === "locked") showEmail("email", t("emDead"));
+    else showEmail(form.dataset.step, other ? t(other) : err.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function measureMic() {
@@ -1304,6 +1364,8 @@ function bindUI() {
         location.href = "/login.html";
       } else if (act === "devices") {
         await showDevices();
+      } else if (act === "email") {
+        showEmail("email");
       } else if (act === "logout") {
         if (!confirm(t("logoutAsk"))) return;
         await api("/api/auth/logout", { method: "POST" });
@@ -1342,6 +1404,8 @@ function bindUI() {
       pairBusy = false;
     }
   });
+  $("#emailPop").addEventListener("click", (e) => { if (e.target.closest("[data-close]")) $("#emailPop").hidden = true; });
+  $("#emailPop").addEventListener("submit", (e) => { e.preventDefault(); emailStep(e.target); });
   $("#devicesPop").addEventListener("click", async (e) => {
     if (e.target.closest("[data-close]")) {
       devicesSeq++;

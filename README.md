@@ -220,7 +220,7 @@ sequenceDiagram
 
 ## 🧾 Database schema
 
-Every shop lives in one shared Postgres database, and every row belongs to a shop through `shop_id`, except the super admin's `admin_audit` log and `contact_state`, what Kaya keeps about a customer's or distributor's number across shops. The whole schema is [`internal/db/schema.sql`](internal/db/schema.sql). It runs on every start, so new columns are added with `ALTER TABLE … ADD COLUMN IF NOT EXISTS`, and two app instances starting at once take turns under a Postgres advisory lock. A check on an existing table is added `NOT VALID` and validated once every old row passes it, so an old row never stops a start. Until then Postgres refuses every new row that breaks it and every change that leaves an old row breaking it, even a change to another column, and the app logs a warning on each start. Rows from before a column existed are filled in by the system role after the schema runs, because row-level security hides them from a login that is not a superuser. Every connection has a 10 s statement timeout, a 3 s lock wait and a 30 s limit on an idle transaction (a `DATABASE_URL` parameter such as `?statement_timeout=30s` overrides one), so a stuck query or a held lock frees its connection instead of stalling every request; the schema run on start has none. The WhatsApp session store opens its own connection and keeps Postgres' defaults.
+Every shop lives in one shared Postgres database, and every row belongs to a shop through `shop_id`, except the super admin's `admin_audit` log, `contact_state`, what Kaya keeps about a customer's or distributor's number across shops, and `email_codes`, the email sign-in codes sent before anyone is signed in. The whole schema is [`internal/db/schema.sql`](internal/db/schema.sql). It runs on every start, so new columns are added with `ALTER TABLE … ADD COLUMN IF NOT EXISTS`, and two app instances starting at once take turns under a Postgres advisory lock. A check on an existing table is added `NOT VALID` and validated once every old row passes it, so an old row never stops a start. Until then Postgres refuses every new row that breaks it and every change that leaves an old row breaking it, even a change to another column, and the app logs a warning on each start. Rows from before a column existed are filled in by the system role after the schema runs, because row-level security hides them from a login that is not a superuser. Every connection has a 10 s statement timeout, a 3 s lock wait and a 30 s limit on an idle transaction (a `DATABASE_URL` parameter such as `?statement_timeout=30s` overrides one), so a stuck query or a held lock frees its connection instead of stalling every request; the schema run on start has none. The WhatsApp session store opens its own connection and keeps Postgres' defaults.
 
 ```mermaid
 erDiagram
@@ -228,6 +228,7 @@ erDiagram
     shops ||--o| join_codes : "invites with"
     shops ||--o| shop_locks : "takes turns with"
     shop_members ||--o{ sessions : "signed in on"
+    shop_members |o--o{ email_codes : "adds an email with"
     shop_members |o--o{ shop_members : "added"
     shop_members |o--o{ entries : wrote
     shop_members |o--o{ actions : did
@@ -492,8 +493,9 @@ Index `messages_shop` on `(shop_id, id DESC)`, `messages_member` on `(member_id)
 | `added_by` | `BIGINT` | FK `shop_members`, set null | The owner who made the helper's code. Null for owners. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 | `removed_at` | `TIMESTAMPTZ` | nullable | Set when the owner removes a helper. The row stays so the helper's entries still say who wrote them, and the number is free: its next message starts a shop of its own. |
+| `email` | `TEXT` | nullable, unique among current members | A verified email that signs in as this member, saved lowercase. Only owners have one: a shop made by email, or an owner who added one on the dashboard. A shop made by email has a `web-…` placeholder in `phone` until WhatsApp is linked. Never shown to helpers. |
 
-Unique indexes `shop_members_phone` on `(phone)` and `shop_members_one_owner` on `(shop_id) WHERE role = 'owner'`, both only over rows with no `removed_at`. Index `shop_members_shop` on `(shop_id)`, and `shop_members_added_by` on `(added_by)`.
+Unique indexes `shop_members_phone` on `(phone)`, `shop_members_email` on `(email)` and `shop_members_one_owner` on `(shop_id) WHERE role = 'owner'`, all only over rows with no `removed_at`. Index `shop_members_shop` on `(shop_id)`, and `shop_members_added_by` on `(added_by)`.
 
 Every new shop gets its owner row in the same transaction. On start, a shop with a `phone` and no owner row (one from before members) gets one, unless the number already belongs to another shop's member; running it again changes nothing.
 
@@ -525,6 +527,25 @@ A code is deleted when a helper uses it, so it works once. Index `join_codes_cre
 | `expires_at` | `TIMESTAMPTZ` | not null | After this the row counts as gone: 1 hour for `ask`, 24 hours for `pick` and `ack`. Expired rows of every number are deleted every 30 seconds. |
 
 Indexes `contact_state_phone_expires` on `(phone, expires_at)` and `contact_state_expires` on `(expires_at)`. The state is about a number across shops, before any one shop is known, so it has no `shop_id`: only `<db>_system` can reach it, `<db>_app` has no grant, and row-level security is forced with one `contact_state_system` policy. The shop ids in it are only those that wrote to the number.
+
+</details>
+
+<details>
+<summary><b>email_codes</b>: email sign-in codes (not a shop table)</summary>
+
+| Column | Type | Key / constraint | Meaning |
+| --- | --- | --- | --- |
+| `id` | `BIGSERIAL` | primary key | |
+| `email` | `TEXT` | not null | Where the code was sent, lowercase. |
+| `purpose` | `TEXT` | not null, `CHECK` in (`login`, `add`) | `login` signs in or makes a shop; `add` puts the email on the owner who asked. |
+| `member_id` | `BIGINT` | FK `shop_members`, cascade | For `add`, the owner who asked; only their session can use the code. Null for `login`. |
+| `code_hash` | `TEXT` | not null | SHA-256 of the email and the 6-digit code. The code itself is only in the email. |
+| `tries` | `INT` | not null, default `0` | Wrong codes typed for it. At 5 it stops working. |
+| `created_at` | `TIMESTAMPTZ` | not null, default `now()` | At most 3 codes per email in any hour. |
+| `expires_at` | `TIMESTAMPTZ` | not null | 10 minutes after it was made. |
+| `used_at` | `TIMESTAMPTZ` | nullable | Set when it is used, so it works once. Only an email's newest code works. |
+
+Indexes `email_codes_email` on `(email, created_at DESC)`, `email_codes_member` on `(member_id)` and `email_codes_created` on `(created_at)`. Rows older than a day are deleted when a new code is asked for. A code is asked for before anyone is signed in, so the table has no `shop_id`: only `<db>_system` can reach it, `<db>_app` has no grant, and row-level security is forced with one `email_codes_system` policy.
 
 </details>
 
@@ -647,6 +668,17 @@ Sign-ups are kept in memory, not in the database: a code lives 10 minutes, so af
 
 Like any one-time code, sign-up can be phished: someone who starts a sign-up with your number and talks you into sending their "KAYA" code is signed in to your shop. The sign-in reply warns about this, and the owner can see every signed-in device and sign any of them out.
 
+### Signing in with email
+
+Email is the second way in, for a laptop without the phone, for someone who prefers email, and for getting back in when the phone or number is lost. It needs a mail server (`SMTP_HOST`, see [Settings](#️-settings)); without one, `/api/config` says `"email": false`, the sign-in page hides the link and the endpoints answer `503 email_off`.
+
+1. `POST /api/auth/email/start` with `{"email": "ramesh@example.com"}` sends a 6-digit code to that address, in Hindi and English. The answer is always `{"sent": true, "expires_at": ..., "resend_after": 60}`, whether or not the email belongs to a shop, so nobody can use it to find out who is on Kaya. One client gets at most 2 codes an hour for one email and 10 in all, and an email at most 10 an hour from everyone (`429 too_many`). The newest 3 live codes all work, so one stranger asking for codes cannot push out or use up the owner's; several addresses still can, for up to an hour. The whole server sends at most `MAIL_DAILY_LIMIT` codes in 24 hours (`503 mail_busy` past it, with a warning in the log from 80%), so the mail plan's daily quota is not used up; it also means enough strangers asking can stop email sign-in for everyone until the day rolls on. These per-client limits are kept in memory and count a client by its address, so many phones behind one mobile carrier address share them; behind a proxy, set `TRUST_PROXY` or every visitor counts as one client. If the mail server refuses, the answer is `502 mail_failed` and the code is forgotten, so it does not count.
+2. `POST /api/auth/email/verify` with `{"email": "...", "code": "482913", "client": "app" or "web", "device": "Pixel 7", "lang": "hi"}`. A code works once and for 10 minutes, and any of the newest 3 live codes works. One client can type 5 wrong codes for an email (`400 bad_code` with `tries_left`, then `429 locked` until it asks for a new code), and an email takes 10 wrong codes an hour from everyone, so a single stranger cannot lock the owner out, and guessing stays below 30 chances in a million an hour. Each try is counted before it is checked, so tries sent at once count too. When no code is live the answer is `400 expired`. One client can fail 30 times an hour; right codes do not count. A right code signs in exactly like a WhatsApp sign-up (`signed_in`, the app's `session` token or the website's cookie), as whoever has that email, or, for an email no one has, makes a new shop with it as the owner (`"new": true`). Its first chat line asks the shop's name, in `lang`.
+3. A shop made by email has no WhatsApp yet: its `phone` is a `web-…` placeholder, as for a shop made from the dashboard, so it gets no WhatsApp summary or messages and works on the website and the app. Linking a WhatsApp number to it later is not built yet; a WhatsApp sign-up with a new number makes a separate shop.
+4. A signed-in owner adds an email from the dashboard menu (**Add email**): `POST /api/auth/email/add` with `{"email": "..."}` sends a code the same way, and `POST /api/auth/email/add/verify` with `{"email": "...", "code": "..."}` saves it (`409 email_taken` if it already signs in to another shop, which only the inbox's owner can learn). The one exception is a shop the email made that was never set up, as when the owner tried "Start with email" before adding it: the email moves from that empty shop to this one. Whenever an email is added or changed, the owner is told in the shop's chat and, when the shop has WhatsApp, on WhatsApp; a changed email also sends a notice to the old address. Each names the new email masked, so an owner whose session was used by someone else hears about it. After that either the phone or the email signs in. Helpers get `403 owner_only`. `GET /api/me` shows the member's `email`.
+
+All four refuse requests from another site's page (`403 cross_site`), and the website's cookie is set only for Kaya's own page, as for WhatsApp. They work without a session with `WEB_LOGIN=required`. Codes are kept in `email_codes` as a hash.
+
 ### Staying signed in
 
 The website at `/login.html` does all of this: the number, a **Send on WhatsApp** button (and, on a laptop, a QR code of the same link to scan with the phone), then a countdown while it waits, in Hindi, English, Kannada or Tamil.
@@ -662,7 +694,7 @@ With `WEB_LOGIN=required` the website and the app see only the shop they signed 
 | --- | --- | --- |
 | `/api/shops/{id}/…` | any shop, as before | `401 login` without a session, `403 not_your_shop` for another shop |
 | `GET /api/shops` | every shop | only your own |
-| `POST /api/shops` (New shop) | makes a shop | `403 sign_up`: new shops sign up on WhatsApp |
+| `POST /api/shops` (New shop) | makes a shop | `403 sign_up`: new shops sign up on WhatsApp or by email |
 | `GET /api/events` | every shop's changes and Kaya's WhatsApp status | a session needed; only your shop's changes, and the status without the QR code |
 | `POST /api/tts` | open | a session needed |
 | `/api/whatsapp/qr.png`, `/repair`, `/pair-code` | the super admin with `ADMIN_PASSWORD`; without it, only a page on the machine Kaya runs on (see [WhatsApp](#-whatsapp)) | the super admin only (`ADMIN_PASSWORD`), so no shop can link Kaya's number to their own phone |
@@ -766,7 +798,13 @@ All optional. See [.env.example](.env.example).
 | `WHATSAPP_ENABLED` | `false` | Link WhatsApp from the dashboard |
 | `WHATSAPP_OWNER_PHONE` | not set | Owner number that maps to the demo shop |
 | `WHATSAPP_SIGNUP` | `open` | `open`: any number that messages Kaya starts a shop. `code`: only a sign-up code or a helper code lets a new number in. Any other value stops the start |
-| `WEB_LOGIN` | `open` | `open`: the dashboard can open any shop. `required`: the website and the app sign in with WhatsApp and see only their own shop (see [Staying signed in](#staying-signed-in)). Any other value stops the start, so a typo never leaves it open |
+| `WEB_LOGIN` | `open` | `open`: the dashboard can open any shop. `required`: the website and the app sign in (with WhatsApp, or email when it is set up) and see only their own shop (see [Staying signed in](#staying-signed-in)). Any other value stops the start, so a typo never leaves it open |
+| `SMTP_HOST` | not set | Mail server for [email sign-in](#signing-in-with-email) codes, like `smtp-relay.brevo.com` or `smtp.gmail.com`. Email sign-in is off while it is unset |
+| `SMTP_PORT` | `587` | `587` uses STARTTLS (required, so the password and codes never go out in the clear); `465` uses TLS from the start |
+| `SMTP_USER`, `SMTP_PASS` | not set | The mail server login (for Gmail, the address and an app password) |
+| `MAIL_FROM` | `SMTP_USER` | Who the emails come from, like `Kaya Dukaan <codes@yourdomain.in>`. It must be an address or domain the mail service lets you send from |
+| `MAIL_DAILY_LIMIT` | `250` | Most code emails sent in 24 hours, to stay inside the mail plan (Brevo's free plan sends 300 a day, Gmail about 500). Past it, email sign-in answers `503 mail_busy`. `0` is no cap |
+| `MAIL_DEV_LOG` | `false` | `true` with no `SMTP_HOST`: email sign-in is on, but codes are written to the server log instead of sent. For local testing only: anyone who can read the log can sign in |
 | `SIGNUP_URL` | not set | Where a number that belongs to no shop is sent to sign up (the app's download page) with `WHATSAPP_SIGNUP=code`; left out of the reply when empty |
 | `DEMO_DISTRIBUTOR_PHONE` | not set | Real number that receives Gupta Traders' orders |
 | `DEMO_CUSTOMER_PHONE` | not set | Real number that receives payment reminders |
@@ -786,9 +824,9 @@ Every shop lives in one shared database, so Postgres itself keeps them apart wit
   - `shop_isolation` for the app role: a row is visible and writable only when its `shop_id` (for `shops`, its `id`) equals the `app.shop_id` setting. With no shop set nothing is visible, and a write with another shop's id is refused.
   - `system_access` for the system role: every row, so cross-shop access is spelled out table by table.
 - **Per-call scope.** Each store call runs in a transaction that switches to the app role and sets `app.shop_id` for that transaction only, so a pooled connection never carries a shop into the next request.
-- **Cross-shop calls.** A few calls run as the system role: finding a member and their shop by WhatsApp number, finding which shops saved a number as a customer or distributor and wrote to it in the last 30 days (it returns only shop ids, row ids and whether the shop wrote in the last 72 hours; names are then read inside each shop), whether a number belongs to any member (a yes or no), a contact's which-shop state in `contact_state`, joining a shop with a helper code, listing shops (dashboard, summaries and suspended shops), creating a shop, the demo seed and reset, linking a phone, the reminder queue, starting trials for shops from before billing, and the super admin's table of shops and audit log.
-- **Not shop tables.** `admin_audit` has a `shop_id` but belongs to no shop, so it is left out of the shop policies: the app role has no grant on it, and the system role can only add and read lines. `contact_state` belongs to no shop either: the app role has no grant on it, and only the system role reads and writes it.
-- **Narrow grants.** The app role can read `shops` but update only `name`, `owner_name`, `lang`, `onboarded`, `paused` and the billing columns, never `is_demo`, `phone` or `id`, and it cannot create or delete shops. On `shop_members` it can only read and set `removed_at`, so it can remove a helper but never add a number, change a role or move a member; members are added as the system role.
+- **Cross-shop calls.** A few calls run as the system role: finding a member and their shop by WhatsApp number or verified email, email sign-in codes (`email_codes`), finding which shops saved a number as a customer or distributor and wrote to it in the last 30 days (it returns only shop ids, row ids and whether the shop wrote in the last 72 hours; names are then read inside each shop), whether a number belongs to any member (a yes or no), a contact's which-shop state in `contact_state`, joining a shop with a helper code, listing shops (dashboard, summaries and suspended shops), creating a shop, the demo seed and reset, linking a phone, the reminder queue, starting trials for shops from before billing, and the super admin's table of shops and audit log.
+- **Not shop tables.** `admin_audit` has a `shop_id` but belongs to no shop, so it is left out of the shop policies: the app role has no grant on it, and the system role can only add and read lines. `contact_state` and `email_codes` belong to no shop either: the app role has no grant on them, and only the system role reads and writes them.
+- **Narrow grants.** The app role can read `shops` but update only `name`, `owner_name`, `lang`, `onboarded`, `paused` and the billing columns, never `is_demo`, `phone` or `id`, and it cannot create or delete shops. On `shop_members` it can only read and set `removed_at` and `email`, so it can remove a helper or save a verified email but never add a number, change a role or move a member; members are added as the system role.
 
 The policies are in [`internal/db/rls.sql`](internal/db/rls.sql), the roles in [`internal/db/roles.sql`](internal/db/roles.sql). Start-up leaves policies that are already right alone, so it takes no table locks once they are in place. It puts back a policy that was changed and drops any other permissive policy on a shop table, since an extra one could only let a shop see more. Restrictive policies are kept, because they can only narrow what is visible.
 
@@ -818,6 +856,7 @@ internal/
   db/              the schema, roles and row-level security policies
   groq/            Whisper and LLM client
   voice/           ElevenLabs text to speech and WhatsApp voice notes
+  mail/            email sign-in codes over SMTP
   wa/              WhatsApp linked device
   web/             the API, server-sent events, the dashboard (static/) and the super admin page (admin/)
 e2e/               browser tests for the live dashboard
@@ -856,6 +895,7 @@ gofmt -l . && go vet ./... && golangci-lint run && govulncheck ./...
 - `internal/agent` signing up: Indian mobiles only, reading "KAYA 482913" in its forms, a number's last five codes, expiry, the waiting-list cap, the 30-minute verified window, and the stranger line once a day (with and without `SIGNUP_URL`, and its cap).
 - `internal/web`: the sign-up endpoints (Kaya's WhatsApp missing or not linked, the code and wa.me link, status, bad input, bodies over 1 KiB, 20 codes an hour per client), live updates (every page gets the WhatsApp status and a hello on connect, slow pages never block others, a page that falls behind is dropped so it reloads, closed pages are dropped, `Notify` racing server start, and every event type, admin action, audit line and error code the pages read still being handled by `app.js` and `admin.js`), a said message's origin kept to `web`, `typed`, `tap` or `whatsapp`, the WhatsApp endpoints, and listing and removing members.
 - `internal/store` and `internal/web` sessions (with `KD_TEST_DB`): a session only for a member of its own shop, expiry and staying signed in while used, ending one and never another shop's, a removed helper signed out; one session per verified sign-up, the app's token and the website's cookie (only from Kaya's own page), `/api/me` and logout, shops kept apart with `WEB_LOGIN=required` (state, members, writing, the shop list, New shop, text to speech), cookie changes from other sites refused, a helper's session writing as the helper and unable to remove helpers, signing out another device, and Kaya's QR code kept from shops in the config, the routes and live updates.
+- `internal/store` and `internal/web` email sign-in (with `KD_TEST_DB`, and a fake mail sender): codes kept only as a hash of the email and code, expiring at 10 minutes, locked after 5 wrong tries, working once, only the newest one working, 3 an hour per email (also when asked for at once) and 10 an hour per client, a code that could not be sent not counting, the same answer for a known and an unknown email, signing in to the shop with that email and making a new shop (its first chat line asking the name), adding an email as the owner (never as a helper, never one another shop has, and an add code never signing in), `WEB_LOGIN=required`, and requests and cookies from other sites refused. `email_codes` is reachable by the system role only. `internal/mail`: which addresses are accepted, the Hindi and English email, safe headers, and SMTP against a fake server, which must offer STARTTLS before the password or the code is sent.
 
 The browser tests drive the real dashboard in Chrome against a running app:
 
@@ -870,6 +910,8 @@ Set `CHROME_PATH` if Chrome is not at the default macOS path.
 For the admin page tests, start the app with `ADMIN_PASSWORD` and pass the same password as `KD_ADMIN_PASSWORD`; without it they are skipped. `KD_DB_EXEC`, a `psql` command that reads SQL on stdin (like `docker compose -f ../docker-compose.yml exec -T db psql -U dukaan -d dukaan`), also seeds a shop name with markup to check it shows as text.
 
 They check live updates from another source, two tabs staying in step, refresh keeping the shop, language and chat, catching up after a dropped connection, a real server restart, a reset from another tab, a stale saved shop, the WhatsApp tab matching the server, and on the admin page: the password, a new shop appearing live, marking it paid and suspending it with the result and audit line shown, the demo shop's disabled actions, and a 360px phone.
+
+`email.test.mjs` signs up a new shop with an email code at laptop and phone width (the spam hint, the resend countdown, a wrong code's error, the chat asking the shop's name), adds an email from the dashboard menu and signs in with it in another browser. It needs the app started with `MAIL_DEV_LOG=true` and `KD_DB_EXEC`, which it uses to swap the code's hash for one of a code it knows; without them it is skipped.
 
 `state.test.mjs` checks the page's own state when things arrive out of order: an older khata load answering last never replacing the shop on screen, a failed catch-up not stopping the next one, the live stream coming back after an HTTP error, a phone link code going away when its QR session ends, the mic label and typed text surviving a busy moment, a reply staying with the shop it was sent from (also when the switch happens while its khata loads), a reply on a slow network still flashing its row and keeping its helper code, a reply made while the live stream was refused or could not connect showing once it is back, a second mic press never changing a note still being sent, letting go off the mic still sending, a refused quick tap not leaving the mic waiting for a second tap, only the newest reply being spoken with its audio freed, and on the admin page a live shop surviving a late reload, an older list answering last being dropped, a lost session leaving no "Saving…" line, a late answer or session check neither showing in nor ending the next session, and logging out hiding shown numbers.
 

@@ -1,7 +1,8 @@
 "use strict";
 
 // Sign in with WhatsApp: the number gets a code, the owner sends "KAYA <code>" to Kaya from that
-// phone, and this page signs in as soon as Kaya has it.
+// phone, and this page signs in as soon as Kaya has it. Or, when the server can send email, with a
+// 6-digit code sent to an email address.
 
 const T = {
   hi: {
@@ -33,6 +34,30 @@ const T = {
     expired: "कोड का समय खत्म हो गया। नया कोड लीजिए।",
     failed: "कुछ गड़बड़ हुई। फिर से कोशिश कीजिए।",
     left: (m, s) => `${m}:${String(s).padStart(2, "0")} बाकी`,
+    or: "या",
+    useEmail: "ईमेल से शुरू करें",
+    emailTitle: "ईमेल से लॉगिन या नई दुकान",
+    emailSub: "अपना ईमेल डालिए, हम 6 अंकों का कोड भेजेंगे। पहले से दुकान है तो लॉगिन होगा, नहीं तो नई दुकान बन जाएगी।",
+    emailLabel: "ईमेल",
+    sendCode: "कोड भेजिए",
+    useWa: "WhatsApp से करें",
+    codeTitle: "ईमेल में कोड देखिए",
+    codeSub: "6 अंकों का कोड यहाँ भेजा है:",
+    codeLabel: "कोड",
+    verify: "लॉगिन कीजिए",
+    spam: "ईमेल नहीं मिला? Spam फ़ोल्डर भी चेक करें।",
+    resend: "नया कोड भेजिए",
+    resendIn: (s) => `नया कोड ${s} सेकंड में`,
+    changeEmail: "दूसरा ईमेल डालिए",
+    sentAgain: "नया कोड भेज दिया।",
+    newSubEmail: "डैशबोर्ड पर काया आपकी दुकान का नाम पूछेगी। बोलकर या लिखकर जवाब दीजिए, 30 सेकंड में सेटअप हो जाएगा।",
+    badEmail: "सही ईमेल डालिए, जैसे ramesh@example.com।",
+    codeShort: "ईमेल में आया 6 अंकों का कोड डालिए।",
+    badCode: (n) => `कोड गलत है। ${n} कोशिश बाकी।`,
+    locked: "बहुत बार गलत कोड डाला गया। नया कोड लीजिए।",
+    codeExpired: "ये कोड पुराना हो गया या इस्तेमाल हो चुका। नया कोड लीजिए।",
+    mailFailed: "ईमेल नहीं जा सका। एक मिनट बाद फिर कोशिश कीजिए।",
+    emailOff: "ईमेल से लॉगिन अभी चालू नहीं है। WhatsApp से कीजिए।",
   },
   en: {
     tag: "You speak.\nKaya writes.",
@@ -63,7 +88,32 @@ const T = {
     expired: "The code expired. Get a new one.",
     failed: "Something went wrong. Please try again.",
     left: (m, s) => `${m}:${String(s).padStart(2, "0")} left`,
-  },  kn: {
+    or: "or",
+    useEmail: "Start with email",
+    emailTitle: "Sign in or open your shop with email",
+    emailSub: "Enter your email and we'll send a 6-digit code. Already on Kaya? You'll sign in. New? Your shop is made in the same step.",
+    emailLabel: "Email",
+    sendCode: "Send code",
+    useWa: "Use WhatsApp instead",
+    codeTitle: "Check your email",
+    codeSub: "We sent a 6-digit code to",
+    codeLabel: "Code",
+    verify: "Sign in",
+    spam: "Can't find it? Check your Spam folder too.",
+    resend: "Send a new code",
+    resendIn: (s) => `New code in ${s}s`,
+    changeEmail: "Use a different email",
+    sentAgain: "A new code is on its way.",
+    newSubEmail: "Kaya will ask your shop's name on the dashboard. Answer by voice or typing; setup takes 30 seconds.",
+    badEmail: "Enter a valid email, like ramesh@example.com.",
+    codeShort: "Enter the 6-digit code from the email.",
+    badCode: (n) => `That code is wrong. ${n} ${n === 1 ? "try" : "tries"} left.`,
+    locked: "Too many wrong codes. Get a new one.",
+    codeExpired: "This code has expired or was already used. Get a new one.",
+    mailFailed: "The email couldn't be sent. Try again in a minute.",
+    emailOff: "Email sign-in isn't available right now. Use WhatsApp.",
+  },
+  kn: {
     tag: "ನೀವು ಹೇಳಿ,\nಕಾಯಾ ಬರೆಯುತ್ತಾಳೆ.",
     perk1: "ಸಾಲ, ಪಾವತಿ, ಸ್ಟಾಕ್: ಹೇಳಿದರೆ ಸಾಕು",
     perk2: "WhatsApp, ಆ್ಯಪ್, ವೆಬ್: ಎಲ್ಲೆಡೆ ಒಂದೇ ಖಾತೆ",
@@ -92,6 +142,30 @@ const T = {
     expired: "ಕೋಡ್‌ನ ಸಮಯ ಮುಗಿದಿದೆ. ಹೊಸ ಕೋಡ್ ಪಡೆಯಿರಿ.",
     failed: "ಏನೋ ತಪ್ಪಾಯಿತು. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     left: (m, s) => `${m}:${String(s).padStart(2, "0")} ಉಳಿದಿದೆ`,
+    or: "ಅಥವಾ",
+    useEmail: "ಇಮೇಲ್ ಮೂಲಕ ಶುರು ಮಾಡಿ",
+    emailTitle: "ಇಮೇಲ್ ಮೂಲಕ ಲಾಗಿನ್ ಅಥವಾ ಹೊಸ ಅಂಗಡಿ",
+    emailSub: "ನಿಮ್ಮ ಇಮೇಲ್ ಹಾಕಿ, ನಾವು 6 ಅಂಕಿಯ ಕೋಡ್ ಕಳುಹಿಸುತ್ತೇವೆ. ಈಗಾಗಲೇ ಅಂಗಡಿ ಇದ್ದರೆ ಲಾಗಿನ್ ಆಗುತ್ತೀರಿ, ಇಲ್ಲದಿದ್ದರೆ ಹೊಸ ಅಂಗಡಿ ಆಗುತ್ತದೆ.",
+    emailLabel: "ಇಮೇಲ್",
+    sendCode: "ಕೋಡ್ ಕಳುಹಿಸಿ",
+    useWa: "WhatsApp ಮೂಲಕ ಮಾಡಿ",
+    codeTitle: "ನಿಮ್ಮ ಇಮೇಲ್ ನೋಡಿ",
+    codeSub: "6 ಅಂಕಿಯ ಕೋಡ್ ಇಲ್ಲಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
+    codeLabel: "ಕೋಡ್",
+    verify: "ಲಾಗಿನ್ ಆಗಿ",
+    spam: "ಇಮೇಲ್ ಸಿಗಲಿಲ್ಲವೇ? Spam ಫೋಲ್ಡರ್ ಕೂಡ ನೋಡಿ.",
+    resend: "ಹೊಸ ಕೋಡ್ ಕಳುಹಿಸಿ",
+    resendIn: (s) => `${s} ಸೆಕೆಂಡಿನಲ್ಲಿ ಹೊಸ ಕೋಡ್`,
+    changeEmail: "ಬೇರೆ ಇಮೇಲ್ ಹಾಕಿ",
+    sentAgain: "ಹೊಸ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ.",
+    newSubEmail: "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಕಾಯಾ ನಿಮ್ಮ ಅಂಗಡಿಯ ಹೆಸರು ಕೇಳುತ್ತಾಳೆ. ಮಾತನಾಡಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ ಉತ್ತರಿಸಿ, 30 ಸೆಕೆಂಡಿನಲ್ಲಿ ಸೆಟಪ್ ಮುಗಿಯುತ್ತದೆ.",
+    badEmail: "ಸರಿಯಾದ ಇಮೇಲ್ ಹಾಕಿ, ಉದಾ: ramesh@example.com.",
+    codeShort: "ಇಮೇಲ್‌ನಲ್ಲಿ ಬಂದ 6 ಅಂಕಿಯ ಕೋಡ್ ಹಾಕಿ.",
+    badCode: (n) => `ಕೋಡ್ ತಪ್ಪಾಗಿದೆ. ಇನ್ನೂ ${n} ಪ್ರಯತ್ನ ಉಳಿದಿದೆ.`,
+    locked: "ತುಂಬಾ ಬಾರಿ ತಪ್ಪು ಕೋಡ್ ಹಾಕಲಾಗಿದೆ. ಹೊಸ ಕೋಡ್ ಪಡೆಯಿರಿ.",
+    codeExpired: "ಈ ಕೋಡ್‌ನ ಸಮಯ ಮುಗಿದಿದೆ ಅಥವಾ ಈಗಾಗಲೇ ಬಳಸಲಾಗಿದೆ. ಹೊಸ ಕೋಡ್ ಪಡೆಯಿರಿ.",
+    mailFailed: "ಇಮೇಲ್ ಕಳುಹಿಸಲು ಆಗಲಿಲ್ಲ. ಒಂದು ನಿಮಿಷದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.",
+    emailOff: "ಇಮೇಲ್ ಲಾಗಿನ್ ಈಗ ಲಭ್ಯವಿಲ್ಲ. WhatsApp ಬಳಸಿ.",
   },
   ta: {
     tag: "சொல்லுங்கள்,\nகாயா எழுதுவாள்.",
@@ -122,6 +196,30 @@ const T = {
     expired: "குறியீட்டின் நேரம் முடிந்தது. புதிய குறியீடு பெறுங்கள்.",
     failed: "ஏதோ தவறு நடந்தது. மீண்டும் முயலுங்கள்.",
     left: (m, s) => `${m}:${String(s).padStart(2, "0")} மீதம்`,
+    or: "அல்லது",
+    useEmail: "மின்னஞ்சல் மூலம் தொடங்குங்கள்",
+    emailTitle: "மின்னஞ்சல் மூலம் உள்நுழைவு அல்லது புதிய கடை",
+    emailSub: "உங்கள் மின்னஞ்சலை உள்ளிடுங்கள், 6 இலக்கக் குறியீட்டை அனுப்புவோம். ஏற்கனவே கடை இருந்தால் உள்நுழைவீர்கள், இல்லையெனில் புதிய கடை உருவாகும்.",
+    emailLabel: "மின்னஞ்சல்",
+    sendCode: "குறியீட்டை அனுப்புங்கள்",
+    useWa: "WhatsApp மூலம் செய்யுங்கள்",
+    codeTitle: "உங்கள் மின்னஞ்சலைப் பாருங்கள்",
+    codeSub: "6 இலக்கக் குறியீடு இங்கே அனுப்பப்பட்டது:",
+    codeLabel: "குறியீடு",
+    verify: "உள்நுழையுங்கள்",
+    spam: "கிடைக்கவில்லையா? Spam கோப்புறையையும் பாருங்கள்.",
+    resend: "புதிய குறியீடு அனுப்புங்கள்",
+    resendIn: (s) => `${s} வினாடிகளில் புதிய குறியீடு`,
+    changeEmail: "வேறு மின்னஞ்சலை உள்ளிடுங்கள்",
+    sentAgain: "புதிய குறியீடு அனுப்பப்பட்டது.",
+    newSubEmail: "டாஷ்போர்டில் காயா உங்கள் கடையின் பெயரைக் கேட்பாள். பேசி அல்லது தட்டச்சு செய்து பதில் சொல்லுங்கள், 30 வினாடிகளில் அமைப்பு முடியும்.",
+    badEmail: "சரியான மின்னஞ்சலை உள்ளிடுங்கள், எ.கா. ramesh@example.com.",
+    codeShort: "மின்னஞ்சலில் வந்த 6 இலக்கக் குறியீட்டை உள்ளிடுங்கள்.",
+    badCode: (n) => `குறியீடு தவறு. இன்னும் ${n} முயற்சிகள் உள்ளன.`,
+    locked: "பலமுறை தவறான குறியீடு. புதிய குறியீடு பெறுங்கள்.",
+    codeExpired: "இந்தக் குறியீட்டின் நேரம் முடிந்தது அல்லது ஏற்கனவே பயன்படுத்தப்பட்டது. புதிய குறியீடு பெறுங்கள்.",
+    mailFailed: "மின்னஞ்சல் அனுப்ப முடியவில்லை. ஒரு நிமிடம் கழித்து முயலுங்கள்.",
+    emailOff: "மின்னஞ்சல் உள்நுழைவு இப்போது இல்லை. WhatsApp பயன்படுத்துங்கள்.",
   },
 };
 
@@ -130,6 +228,7 @@ const saved = (() => { try { return localStorage.getItem("kd.signinLang"); } cat
 const browserLang = (navigator.language || "").toLowerCase().slice(0, 2);
 let lang = T[saved] ? saved : T[browserLang] ? browserLang : "hi";
 let token = null, expires = 0, pollTimer = null, tickTimer = null;
+let email = "", resendAt = 0, resendTimer = null;
 
 function setLang(l) {
   lang = l;
@@ -138,14 +237,16 @@ function setLang(l) {
   document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = T[l][el.dataset.t]; });
   document.querySelectorAll("#langs button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.lang === l)));
   tick();
+  resendTick();
 }
 
 function show(step) {
-  for (const id of ["stepPhone", "stepWait", "stepDone"]) $("#" + id).hidden = id !== step;
+  for (const id of ["stepPhone", "stepWait", "stepDone", "stepEmail", "stepCode"]) $("#" + id).hidden = id !== step;
 }
 
-function showErr(el, key) {
-  el.textContent = T[lang][key] || T[lang].failed;
+function showErr(el, key, ...args) {
+  const v = T[lang][key] || T[lang].failed;
+  el.textContent = typeof v === "function" ? v(...args) : v;
   el.hidden = false;
 }
 
@@ -216,17 +317,7 @@ async function poll() {
     }
     if (r.ok && r.data.status === "verified") {
       stop();
-      try { localStorage.setItem("kd.signedIn", "1"); } catch {}
-      show("stepDone");
-      if (r.data.new) {
-        // A new shop finishes setup on WhatsApp, so say so before opening the dashboard.
-        $("#stepDone h1").textContent = T[lang].newTitle;
-        $("#stepDone .sub").textContent = T[lang].newSub;
-        $("#openShop").hidden = false;
-        return;
-      }
-      setTimeout(() => location.replace("/"), 700);
-      return;
+      return signedIn(r.data.new, "newSub");
     }
     if (r.ok && r.data.status === "expired") {
       stop();
@@ -242,6 +333,88 @@ function stop() {
   token = null;
 }
 
+function signedIn(isNew, sub) {
+  try { localStorage.setItem("kd.signedIn", "1"); } catch {}
+  show("stepDone");
+  if (isNew) {
+    // A new shop still needs its name, so say where Kaya asks before opening the dashboard.
+    $("#stepDone h1").textContent = T[lang].newTitle;
+    $("#stepDone .sub").textContent = T[lang][sub];
+    $("#openShop").hidden = false;
+    return;
+  }
+  setTimeout(() => location.replace("/"), 700);
+}
+
+const emailErrors = { bad_email: "badEmail", too_many: "tooMany", email_off: "emailOff", mail_failed: "mailFailed" };
+
+async function sendEmail(e) {
+  e?.preventDefault();
+  const again = !e;
+  const err = again ? $("#codeErr") : $("#emailErr");
+  err.hidden = true;
+  $("#codeNote").hidden = true;
+  const typed = again ? email : $("#email").value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)) return showErr(err, "badEmail");
+  const btn = again ? $("#resendBtn") : $("#emailBtn");
+  btn.disabled = true;
+  try {
+    const r = await post("/api/auth/email/start", { email: typed, lang });
+    if (!r.ok) return showErr(err, emailErrors[r.data.error]);
+    email = r.data.email || typed;
+    $("#emailShown").textContent = email;
+    resendAt = Date.now() + (r.data.resend_after || 60) * 1000;
+    clearInterval(resendTimer);
+    resendTimer = setInterval(resendTick, 1000);
+    $("#code").value = "";
+    $("#codeErr").hidden = true;
+    if (again) {
+      $("#codeNote").textContent = T[lang].sentAgain;
+      $("#codeNote").hidden = false;
+    }
+    show("stepCode");
+    $("#code").focus();
+  } catch {
+    showErr(err, "failed");
+  } finally {
+    btn.disabled = false;
+    resendTick();
+  }
+}
+
+function resendTick() {
+  const btn = $("#resendBtn");
+  const s = Math.ceil((resendAt - Date.now()) / 1000);
+  btn.disabled = s > 0;
+  btn.textContent = s > 0 ? T[lang].resendIn(s) : T[lang].resend;
+  if (s <= 0) clearInterval(resendTimer);
+}
+
+async function verifyEmail(e) {
+  e?.preventDefault();
+  const err = $("#codeErr");
+  err.hidden = true;
+  $("#codeNote").hidden = true;
+  const code = $("#code").value.replace(/\D/g, "");
+  if (code.length !== 6) return showErr(err, "codeShort");
+  $("#codeBtn").disabled = true;
+  try {
+    const r = await post("/api/auth/email/verify", { email, code, client: "web", device: deviceName(), lang });
+    if (r.ok && r.data.signed_in) {
+      clearInterval(resendTimer);
+      return signedIn(r.data.new, "newSubEmail");
+    }
+    $("#code").value = "";
+    $("#code").focus();
+    const key = { bad_code: r.data.tries_left ? "badCode" : "codeShort", locked: "locked", expired: "codeExpired", ...emailErrors }[r.data.error];
+    showErr(err, key, r.data.tries_left);
+  } catch {
+    showErr(err, "failed");
+  } finally {
+    $("#codeBtn").disabled = false;
+  }
+}
+
 function deviceName() {
   const ua = navigator.userAgent;
   const browser = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
@@ -254,6 +427,19 @@ $("#openShop").addEventListener("click", () => location.replace("/"));
 $("#againBtn").addEventListener("click", () => { stop(); show("stepPhone"); $("#phone").focus(); });
 $("#langs").addEventListener("click", (e) => { const b = e.target.closest("[data-lang]"); if (b) setLang(b.dataset.lang); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && token) poll(); });
+$("#emailLink").addEventListener("click", () => { show("stepEmail"); $("#emailErr").hidden = true; $("#email").focus(); });
+$("#backToWa").addEventListener("click", () => { show("stepPhone"); $("#phone").focus(); });
+$("#changeEmail").addEventListener("click", () => { show("stepEmail"); $("#email").value = email; $("#email").focus(); });
+$("#emailForm").addEventListener("submit", sendEmail);
+$("#codeForm").addEventListener("submit", verifyEmail);
+$("#resendBtn").addEventListener("click", () => sendEmail());
+$("#code").addEventListener("input", (e) => {
+  const d = e.target.value.replace(/\D/g, "").slice(0, 6);
+  if (e.target.value !== d) e.target.value = d;
+  if (d.length === 6 && !$("#codeBtn").disabled) verifyEmail();
+});
+// Email is the second way in, offered only when the server can send it.
+fetch("/api/config").then((r) => r.json()).then((c) => { $("#emailWay").hidden = !c.email; }).catch(() => {});
 
 // Already signed in: straight to the shop.
 if ((() => { try { return localStorage.getItem("kd.signedIn"); } catch { return null; } })()) {

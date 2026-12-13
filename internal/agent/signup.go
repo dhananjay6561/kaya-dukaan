@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dhananjay6561/kaya-dukaan/internal/mail"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 	"github.com/dhananjay6561/kaya-dukaan/internal/store"
 )
@@ -376,6 +377,51 @@ func (a *Agent) VerifySignup(ctx context.Context, phone, text string, shop *stor
 	}
 	a.changed(shop.ID)
 	return r, true, nil
+}
+
+// WelcomeByEmail starts setup in a shop just made from a verified email, in the language the page
+// was set to: as after a WhatsApp sign-up, Kaya's first line asks the shop's name, here in the chat.
+func (a *Agent) WelcomeByEmail(ctx context.Context, shopID int64, lang string) error {
+	if signupLangs[lang] {
+		if err := a.Store.SetLang(ctx, shopID, lang); err != nil {
+			return err
+		}
+	} else {
+		lang = "hi"
+	}
+	r := sayRich(rEmailSignedUp.then(rIntro).then(rPitch).then(rAskShop), lang).with("welcome", nil)
+	a.finish(ctx, r)
+	if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "kaya", Text: r.Text, Speak: r.Speak, Lang: r.Lang, Source: "web"}); err != nil {
+		return err
+	}
+	a.changed(shopID)
+	return nil
+}
+
+// EmailAdded tells the owner, in the shop's chat and on WhatsApp when the shop has it, that an email
+// now signs in to the shop, so an owner whose session was used by someone else hears about it. The
+// email is saved already, so a failure here is only logged.
+func (a *Agent) EmailAdded(ctx context.Context, shopID int64, email string) {
+	shop, err := a.Store.Shop(ctx, shopID)
+	if err != nil {
+		a.Log.Warn("email added", "shop", shopID, "err", err)
+		return
+	}
+	owner, err := a.Store.Owner(ctx, shopID)
+	if err != nil {
+		a.Log.Warn("email added", "shop", shopID, "err", err)
+	}
+	r := sayRich(rEmailAdded.shows(mail.Mask(email)), shop.Lang).with("email_added", nil)
+	a.finish(ctx, r)
+	if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "kaya", Text: r.Text, Speak: r.Speak, Lang: r.Lang, Source: "web", MemberID: memberID(owner)}); err != nil {
+		a.Log.Warn("email added", "shop", shopID, "err", err)
+	}
+	if owner != nil && !store.IsWebPhone(owner.Phone) && a.Sender != nil && a.Sender.Connected() {
+		if err := a.Sender.SendText(ctx, owner.Phone, r.Text); err != nil {
+			a.Log.Warn("email added", "shop", shopID, "err", err)
+		}
+	}
+	a.changed(shopID)
 }
 
 // signupShop makes a signed-up number's shop and its owner, in lang ("" leaves it to setup), or

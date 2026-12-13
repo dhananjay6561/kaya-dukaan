@@ -262,6 +262,24 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS sessions_member ON sessions (member_id) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS sessions_shop ON sessions (shop_id);
 
+ALTER TABLE shop_members ADD COLUMN IF NOT EXISTS email TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS shop_members_email ON shop_members (email) WHERE removed_at IS NULL AND email IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS email_codes (
+    id          BIGSERIAL PRIMARY KEY,
+    email       TEXT NOT NULL,
+    purpose     TEXT NOT NULL CHECK (purpose IN ('login', 'add')),
+    member_id   BIGINT REFERENCES shop_members(id) ON DELETE CASCADE,
+    code_hash   TEXT NOT NULL,
+    tries       INT NOT NULL DEFAULT 0,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at  TIMESTAMPTZ NOT NULL,
+    used_at     TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS email_codes_email ON email_codes (email, created_at DESC);
+CREATE INDEX IF NOT EXISTS email_codes_member ON email_codes (member_id);
+CREATE INDEX IF NOT EXISTS email_codes_created ON email_codes (created_at);
+
 CREATE TABLE IF NOT EXISTS shop_locks (
     shop_id     BIGINT PRIMARY KEY,
     holder      TEXT NOT NULL,

@@ -367,3 +367,10 @@ code { font-size: 13px; background: var(--raised); padding: 1px 6px; border-radi
 .pop.devices .device .sub { color: var(--muted); font-size: 13px; }
 .pop.devices button { font: inherit; font-size: 14px; padding: 6px 10px; border-radius: var(--radius-control); border: 1px solid var(--border); background: var(--surface); color: var(--udhaar-ink); cursor: pointer; }
 .pop.devices button.close { width: 100%; margin-top: 8px; color: var(--ink-2); }
+.pop.email .sub { color: var(--muted); font-size: 13px; margin: 0 0 10px; line-height: 1.45; }
+.pop.email .sub b { color: var(--text); overflow-wrap: anywhere; }
+.pop.email form { display: flex; gap: 8px; }
+.pop.email input { flex: 1; min-width: 0; font: inherit; font-size: 15px; padding: 7px 10px; border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); color: var(--text); }
+.pop.email input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.pop.email form button { color: #fff; background: var(--brand); border-color: var(--brand); }
+.pop.email .msg { font-size: 13px; color: var(--udhaar-ink); margin: 8px 0 0; }

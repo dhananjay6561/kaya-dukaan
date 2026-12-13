@@ -207,6 +207,14 @@ var (
 		line{"Number verify ho gaya ✅", "नंबर वेरिफ़ाई हो गया ✅", "Your number is verified ✅"},
 		line{"Number verify ho gaya.", "नंबर वेरिफ़ाई हो गया।", "Your number is verified."},
 	}
+	rEmailSignedUp = rich{
+		line{"Email verify ho gaya ✅", "ईमेल वेरिफ़ाई हो गया ✅", "Your email is verified ✅"},
+		line{"Email verify ho gaya.", "ईमेल वेरिफ़ाई हो गया।", "Your email is verified."},
+	}
+	rEmailAdded = rich{
+		line{"📧 Aapki dukaan mein ab is email se bhi login hota hai: %s\n🔒 Agar yeh aapne nahi kiya, to menu mein email badliye aur anjaan device sign out kijiye.", "📧 आपकी दुकान में अब इस ईमेल से भी लॉगिन होता है: %s\n🔒 अगर यह आपने नहीं किया, तो मेन्यू में ईमेल बदलिए और अनजान डिवाइस साइन आउट कीजिए।", "📧 Your shop now also signs in with this email: %s\n🔒 If this wasn't you, change the email from the menu and sign out any device you don't know."},
+		line{"Aapki dukaan mein ab ek email se bhi login hota hai. Agar yeh aapne nahi kiya, to menu mein email badliye aur anjaan device sign out kijiye.", "आपकी दुकान में अब एक ईमेल से भी लॉगिन होता है। अगर यह आपने नहीं किया, तो मेन्यू में ईमेल बदलिए और अनजान डिवाइस साइन आउट कीजिए।", "Your shop now also signs in with an email. If this wasn't you, change the email from the menu and sign out any device you don't know."},
+	}
 	rIntro = rich{
 		line{"Namaste 🙏 Main Kaya hoon, aapki dukaan ki munim.", "नमस्ते 🙏 मैं काया हूँ, आपकी दुकान की मुनीम।", "Namaste 🙏 I'm Kaya, your shop's munim."},
 		line{"Namaste, main Kaya hoon, aapki dukaan ki munim.", "नमस्ते, मैं काया हूँ, आपकी दुकान की मुनीम।", "Namaste, I'm Kaya, your shop's munim."},

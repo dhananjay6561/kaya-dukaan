@@ -267,9 +267,15 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "login", "sign in first")
 		return
 	}
+	email, err := s.Store.MemberEmail(r.Context(), x.ShopID, x.MemberID)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "db", err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"shop_id": shop.ID, "member_id": x.MemberID, "role": x.Role, "session_id": x.ID,
 		"shop_name": shop.Name, "owner_name": shop.OwnerName, "lang": shop.Lang, "onboarded": shop.Onboarded,
+		"email": email,
 	})
 }
 
