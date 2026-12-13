@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -789,8 +790,38 @@ type pendingOrder struct {
 
 var honorificRe = regexp.MustCompile(`(?i)\b(ji|bhaiya|bhai|didi|aunty|uncle|akka|anna|sahab|seth|bhabhi|chacha)\b`)
 
-// findCustomer matches what was said against the khata. call is how the owner refers to them.
+// findCustomer matches what was said against the khata. call is how the owner refers to them. A
+// name two khatas share in the owner's words ("Ramesh" for Ramesh Yadav and Ramesh Kumar) is
+// always asked about, even when the model picked one of them.
 func (t *turn) findCustomer(said string) (cust *store.Customer, call string, ties []nlu.Match, newName string) {
+	cust, call, ties, newName = t.matchCustomer(said)
+	if cust != nil {
+		if shared := t.sharedName(cust.ID); len(shared) > 1 {
+			return nil, "", shared, ""
+		}
+	}
+	return cust, call, ties, newName
+}
+
+// sharedName is every customer the owner's message names as well as it names id, in the same
+// words. It is empty when the message names id best, or does not name id at all.
+func (t *turn) sharedName(id int64) []nlu.Match {
+	matches := nlu.FindNames(nlu.Tokens(t.text), t.data.customerCands())
+	i := slices.IndexFunc(matches, func(m nlu.Match) bool { return m.ID == id })
+	if i < 0 {
+		return nil
+	}
+	mine := matches[i]
+	var ties []nlu.Match
+	for _, m := range matches {
+		if m.Start < mine.End && mine.Start < m.End && m.Score >= mine.Score {
+			ties = append(ties, m)
+		}
+	}
+	return ties
+}
+
+func (t *turn) matchCustomer(said string) (cust *store.Customer, call string, ties []nlu.Match, newName string) {
 	if known := strings.TrimSpace(t.intent.Known); known != "" {
 		for i := range t.data.customers {
 			if strings.EqualFold(t.data.customers[i].Name, known) {
