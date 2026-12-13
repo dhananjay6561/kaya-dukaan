@@ -1,6 +1,9 @@
 package nlu
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // southScript spells the Kannada or Tamil script in roman. Neither drops the inherent "a" the way
 // Hindi does, so a consonant with no vowel sign and no virama always gets one.
@@ -148,6 +151,19 @@ func southWord(c string) bool {
 // dativeName reports a name said with a "to" ending: "ರವಿಗೆ", "Meenakku".
 func dativeName(tok string) bool {
 	return len(caseStems(tok, datives)) > 0
+}
+
+// notKeywords drops names that only matched a Kannada or Tamil word the parser acts on, as
+// "ಆರ್ಡರ್" (order) reads close to "arhar".
+func notKeywords(matches []Match, canon []string) []Match {
+	return slices.DeleteFunc(matches, func(m Match) bool {
+		for _, c := range canon[m.Start:m.End] {
+			if !southWord(c) && !honorifics[c] {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // leadName is the name a Kannada or Tamil sentence starts with, where Hindi says "ne": "ರವಿ ಐನೂರು

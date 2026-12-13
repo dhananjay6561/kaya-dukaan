@@ -186,7 +186,7 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		return in
 	}
 
-	matches := FindNames(toks, c.Customers)
+	matches := notKeywords(FindNames(toks, c.Customers), canon)
 	var named *Match
 	people := 0
 	if len(matches) > 0 {
@@ -237,7 +237,7 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		return in
 	}
 
-	products := FindNames(toks, c.Products)
+	products := notKeywords(FindNames(toks, c.Products), canon)
 	if f, ok := followUp(toks, canon, c, products, named); ok {
 		in.Type, in.Confidence = f.Type, 0.85
 		in.Product, in.Customer = f.Product, f.Customer
