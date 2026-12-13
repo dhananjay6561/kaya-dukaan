@@ -15,7 +15,7 @@
 <header class="top">
   <div class="brand">
     <span class="wordmark"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#17633d"/><path d="M7 9h18v3.5a3 3 0 0 1-4.5 2.6 3 3 0 0 1-4.5 0 3 3 0 0 1-4.5 0A3 3 0 0 1 7 12.5Z" fill="#fff"/><path d="M9 17.5V24h14v-6.5" fill="none" stroke="#fff" stroke-width="2"/><path d="M14 24v-4h4v4" fill="#fff"/></svg><span class="wm">Kaya Dukaan</span></span>
-    <select id="shopSelect" aria-label="Shop"></select>
+    <select id="shopSelect" aria-label="Shop" data-t-label="shop"></select>
   </div>
   <div class="top-right">
     <div class="pop-wrap">
@@ -23,16 +23,16 @@
       <div class="pop" id="statusPop" hidden></div>
     </div>
     <div class="pop-wrap">
-      <button class="icon-round" id="menuBtn" aria-label="More" aria-expanded="false" aria-controls="menuPop">
+      <button class="icon-round" id="menuBtn" aria-label="More" data-t-label="more" aria-expanded="false" aria-controls="menuPop">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
       </button>
       <div class="pop menu" id="menuPop" hidden>
-        <button data-act="summary">Play today's summary</button>
-        <button data-act="new" id="newItem">New shop (try onboarding)</button>
-        <button data-act="reset" id="resetItem">Reset demo shop</button>
-        <button data-act="signin" id="signinItem">Sign in with WhatsApp</button>
-        <button data-act="devices" id="devicesItem" hidden>Signed-in devices</button>
-        <button data-act="logout" id="logoutItem" hidden>Log out</button>
+        <button data-act="summary" data-t="mSummary">Play today's summary</button>
+        <button data-act="new" id="newItem" data-t="mNew">New shop (try onboarding)</button>
+        <button data-act="reset" id="resetItem" data-t="mReset">Reset demo shop</button>
+        <button data-act="signin" id="signinItem" data-t="mSignin">Sign in with WhatsApp</button>
+        <button data-act="devices" id="devicesItem" data-t="mDevices" hidden>Signed-in devices</button>
+        <button data-act="logout" id="logoutItem" data-t="mLogout" hidden>Log out</button>
       </div>
       <div class="pop devices" id="devicesPop" hidden></div>
     </div>
@@ -40,7 +40,7 @@
 </header>
 
 <main class="layout">
-  <section class="talk" aria-label="Talk to Kaya">
+  <section class="talk" aria-label="Talk to Kaya" data-t-label="talk">
     <div class="talk-head">
       <div class="who">
         <h1 id="shopName">Apna Kirana Store</h1>
@@ -48,7 +48,7 @@
       </div>
       <div class="lang-wrap">
       <span class="lang-label" data-t="speakIn">Bolne ki bhasha</span>
-      <div class="langs" role="radiogroup" aria-label="Language you speak" id="langs">
+      <div class="langs" role="radiogroup" aria-label="Language you speak" data-t-label="langs" id="langs">
         <button role="radio" data-lang="hi-IN" lang="hi" aria-checked="true">हिंदी</button>
         <button role="radio" data-lang="en-IN" lang="en" aria-checked="false">English</button>
         <button role="radio" data-lang="kn-IN" lang="kn" aria-checked="false">ಕನ್ನಡ</button>
@@ -68,7 +68,7 @@
 
     <div class="mic-zone">
       <div class="mic-row">
-        <button class="mic" id="micBtn" aria-label="Hold to speak">
+        <button class="mic" id="micBtn" aria-label="Hold to speak" data-t-label="hold">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z"/><path d="M18.5 11.5a6.5 6.5 0 0 1-13 0M12 18v3.2" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
         <div class="mic-help">
@@ -76,24 +76,24 @@
           <span id="micHint" data-t="hint">or hold the space bar</span>
         </div>
         <div class="mic-tools">
-          <button class="tool" id="ideasBtn" aria-expanded="false" aria-controls="sheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" fill="none" stroke-width="1.6" stroke-linejoin="round"/></svg><span data-t="ideas">What can I say?</span></button>
-          <button class="icon-round" id="typeBtn" aria-label="Type instead" title="Type instead">
+          <button class="tool" id="ideasBtn" data-t-label="ideas" aria-expanded="false" aria-controls="sheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" fill="none" stroke-width="1.6" stroke-linejoin="round"/></svg><span data-t="ideas">What can I say?</span></button>
+          <button class="icon-round" id="typeBtn" aria-label="Type instead" title="Type instead" data-t-label="typeInstead">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke-width="1.6"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
           </button>
         </div>
       </div>
       <form id="typeForm" hidden>
         <input id="typeInput" autocomplete="off" placeholder="रमेश भैया ने 260 उधार लिया">
-        <button type="submit">Send</button>
+        <button type="submit" data-t="send">Send</button>
       </form>
     </div>
   </section>
 
-  <aside class="board" aria-label="Khata">
+  <aside class="board" aria-label="Khata" data-t-label="tabKhata">
     <button class="wa-banner" id="waBanner" hidden>
       <span class="wa-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.2a8.8 8.8 0 0 0-7.6 13.2L3.2 20.8l4.5-1.2A8.8 8.8 0 1 0 12 3.2Z" stroke-linejoin="round"/></svg></span>
-      <span><b>Link WhatsApp</b><span class="muted"> so owners can just send voice notes</span></span>
-      <span class="go">Show QR →</span>
+      <span><b data-t="waLink">Link WhatsApp</b> <span class="muted" data-t="waLinkWhy">so owners can just send voice notes</span></span>
+      <span class="go" data-t="showQR">Show QR →</span>
     </button>
     <div class="stats" id="stats"></div>
     <div class="tabs" role="tablist" id="tabs">

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
+	"github.com/dhananjay6561/kaya-dukaan/internal/limits"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 	"github.com/dhananjay6561/kaya-dukaan/internal/store"
 )
@@ -706,6 +707,9 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 			}
 			return t.say(lAskCustomer.f(rupees(amount))).with("ask", nil), nil
 		}
+		if in.AmountTooBig {
+			return t.say(amountTooBig()).with("unsure", nil), nil
+		}
 		return t.say(lNotSure).with("unsure", nil), nil
 	}
 	if in.Confidence > 0 && in.Confidence < minSure {
@@ -716,6 +720,8 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 	switch {
 	case len(ties) > 1:
 		return t.askChoose(ctx, pe, ties)
+	case cust == nil && amount <= 0 && in.AmountTooBig:
+		return t.say(amountTooBig()).with("unsure", nil), nil
 	case cust == nil && (amount <= 0 || !plausibleName(newName)):
 		return t.say(lNotSure).with("unsure", nil), nil
 	case cust == nil:
@@ -725,6 +731,9 @@ func (t *turn) write(ctx context.Context, kind string, amount int64, items strin
 		pe.CustomerID, pe.Call = cust.ID, call
 		if err := t.setPending(ctx, pendAskAmount, pe); err != nil {
 			return nil, err
+		}
+		if in.AmountTooBig {
+			return t.say(amountTooBig().join(lAskAmount.f(call))).with("ask", nil), nil
 		}
 		return t.say(lAskAmount.f(call)).with("ask", nil), nil
 	}
@@ -893,6 +902,9 @@ func (t *turn) balanceOf(ctx context.Context, id int64, call string) (*Reply, er
 
 func (t *turn) reorder(ctx context.Context) (*Reply, error) {
 	in := t.intent
+	if in.QtyTooBig {
+		return t.say(qtyTooBig()).with("unsure", nil), nil
+	}
 	var orders []pendingOrder
 	if in.Product != "" {
 		var prod *store.Product
@@ -1006,6 +1018,9 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	prod := t.findProduct(in.Product)
 	if prod == nil {
 		return t.say(lWhichProduct).with("ask", nil), nil
+	}
+	if in.Qty <= 0 && in.QtyTooBig {
+		return t.say(qtyTooBig().join(lAskQty.f(prod.Name, prod.Unit))).with("ask", nil), nil
 	}
 	if in.Qty <= 0 {
 		return t.say(lAskQty.f(prod.Name, prod.Unit)).with("ask", nil), nil
@@ -1790,13 +1805,22 @@ func (t *turn) resolvePending(ctx context.Context, p *store.Pending) (*Reply, er
 
 	switch pendingKind(p.Kind) {
 	case pendAskAmount:
-		amount := in.Amount
+		amount, tooBig, unclear := in.Amount, in.AmountTooBig, false
 		if amount == 0 {
-			for _, n := range nlu.Numbers(nlu.Tokens(t.text)) {
-				amount = n.Int()
-			}
+			amount, unclear = nlu.AmountAnswer(t.text)
 		}
-		if amount > 0 && (in.Customer == "" || in.Type == nlu.Unknown || in.Type == nlu.Yes) {
+		if amount > limits.Amount {
+			amount, tooBig = 0, true
+		}
+		answer := in.Type == nlu.Unknown || in.Type == nlu.Yes || in.Customer == "" && (in.Type == nlu.AddCredit || in.Type == nlu.Payment)
+		if answer && (tooBig || unclear) {
+			l := lAskAmount.f(pe.Call)
+			if tooBig {
+				l = amountTooBig().join(l)
+			}
+			return t.say(l).with("ask", nil), nil
+		}
+		if amount > 0 && answer {
 			if err := clear(); err != nil {
 				return nil, err
 			}
@@ -1942,6 +1966,9 @@ var rupeeRe = regexp.MustCompile(`₹\s?([\d,]+)`)
 // lastFourRe finds the shown "(…0002)" or ", …0002" of a number, which is never spoken.
 var lastFourRe = regexp.MustCompile(`,?\s*\(?…\p{Nd}{4}\)?`)
 
+// linkRe finds links, which a translated reply shows but its voice note does not read out.
+var linkRe = regexp.MustCompile(`https?://\S+`)
+
 // finish fills in the spoken form and translates replies for languages without a written template.
 func (a *Agent) finish(ctx context.Context, r *Reply) {
 	r.Options = localOptions(r.Options, r.Lang)
@@ -1961,7 +1988,7 @@ func (a *Agent) finish(ctx context.Context, r *Reply) {
 	default:
 		if a.Translate != nil {
 			if text, err := a.translate(ctx, r.Text, r.Lang); err == nil && text != "" {
-				r.Text, r.Speak = text, speakable(lastFourRe.ReplaceAllString(text, ""))
+				r.Text, r.Speak = text, speakable(linkRe.ReplaceAllString(lastFourRe.ReplaceAllString(text, ""), ""))
 				return
 			}
 		}
@@ -1978,7 +2005,7 @@ func (a *Agent) translate(ctx context.Context, text, lang string) (string, error
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	raw, err := a.Translate.ChatJSON(ctx,
-		"You translate short replies of a friendly shop assistant named Kaya into "+name+" in native script. Keep person names, ₹ amounts and dates unchanged. Return JSON {\"text\": \"...\"}.",
+		"You translate short replies of a friendly shop assistant named Kaya into "+name+" in native script. Keep person names, ₹ amounts and dates unchanged. Keep every emoji, line break, link and the symbols ⋯ and → where they are. Return JSON {\"text\": \"...\"}.",
 		"Hinglish reply: "+text)
 	if err != nil {
 		return "", err

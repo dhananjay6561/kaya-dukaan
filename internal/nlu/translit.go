@@ -192,7 +192,8 @@ func Canon(word string) string {
 	return string(out)
 }
 
-// Tokens splits text into lowercase words, keeping digits joined ("1,140" -> "1140", "₹260" -> "260").
+// Tokens splits text into lowercase words, keeping digits joined ("1,140" -> "1140", "₹260" -> "260",
+// "260.50" -> "260.50").
 func Tokens(text string) []string {
 	text = strings.ToLower(Translit(text))
 	text = strings.NewReplacer("₹", " ₹ ", "rs.", " rs ", "/-", " ").Replace(text)
@@ -208,13 +209,15 @@ func Tokens(text string) []string {
 	for i, r := range runes {
 		switch {
 		case r == ',' && cur.Len() > 0 && isDigitStr(cur.String()) && i+1 < len(runes) && unicode.IsDigit(runes[i+1]):
+		case r == '.' && cur.Len() > 0 && numeric(cur.String()) && i+1 < len(runes) && unicode.IsDigit(runes[i+1]):
+			cur.WriteRune(r)
 		case unicode.IsDigit(r):
-			if cur.Len() > 0 && !isDigitStr(cur.String()) {
+			if cur.Len() > 0 && !numeric(cur.String()) {
 				flush()
 			}
 			cur.WriteRune(r)
 		case unicode.IsLetter(r) || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r):
-			if cur.Len() > 0 && isDigitStr(cur.String()) {
+			if cur.Len() > 0 && numeric(cur.String()) {
 				flush()
 			}
 			cur.WriteRune(r)
@@ -236,4 +239,14 @@ func isDigitStr(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+func numeric(s string) bool {
+	return strings.Trim(s, ".") != "" && isDigitStr(strings.ReplaceAll(s, ".", ""))
+}
+
+// isNumStr reports whether s is a number token: digits, with at most one decimal point inside.
+func isNumStr(s string) bool {
+	whole, frac, dot := strings.Cut(s, ".")
+	return isDigitStr(whole) && (!dot || isDigitStr(frac))
 }
