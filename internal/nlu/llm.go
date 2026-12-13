@@ -24,7 +24,7 @@ const systemPrompt = `You turn a kirana shop owner's message into JSON for "Kaya
 Owners speak or type in any Indian language, English, or a code-mixed mix, in any script, with spelling mistakes and speech-to-text errors. Understand the meaning, not exact words.
 
 Return ONLY one JSON object with these keys:
-"intent": one of add_credit, payment, balance, stock, stock_in, stock_out, reorder, summary, dues, remind, undo, pause, resume, status, add_helper, list_helpers, remove_helper, yes, no, greeting, help, onboard, unknown
+"intent": one of add_credit, payment, balance, stock, stock_in, stock_out, reorder, summary, dues, remind, undo, pause, resume, status, add_helper, list_helpers, remove_helper, yes, no, ack, greeting, help, onboard, unknown
 "customer": the person's name as said, in Latin letters, keeping honorifics (ji, bhaiya, didi, akka, uncle). "" if none.
 "customer_known": if the person clearly is one of the known customers, that customer's exact name from the list; otherwise "".
 "amount": integer rupees ONLY if a money amount was clearly said; otherwise 0. Never guess. Round paise to the nearest rupee, half up ("260.50" is 261, "12.40" is 12). Quantities of goods (2 kilo, 10 bori, ek tel) are NOT the amount.
@@ -57,7 +57,9 @@ pause = stop for now ("ruk jao"). resume = start again. status = what did you do
 add_helper = add a helper (a worker or family member) who can write entries from their own phone ("helper add karo", "mere bete ko helper banao").
 list_helpers = show the shop's helpers ("helpers dikhao").
 remove_helper = take a helper out of the shop ("98xxxx12 ko hatao", "helper hatao"). Removing a helper or a phone number is remove_helper; removing the last entry is undo, even when a helper wrote it ("helper ne galat likha, hata do" is undo). A credit or payment that mentions a helper ("Raju helper ko 500 udhaar diya") is add_credit or payment.
-yes / no = answering Kaya's question. onboard = the owner answering a setup question (the shop's name, or what to call them).
+yes = a clear yes to Kaya's question, in any language: haan, haan ji, ha, yes, हाँ, ಹೌದು, ஆமா, "bhej do", "kar do", "yes send", "haan, yaad dilao", or an ok that also says to go ahead ("ok bhej do").
+ack = a bare acknowledgement that is not a clear yes: ok, okay, k, theek hai, thik, sahi, achha, done, noted, hmm, ಸರಿ, சரி, 👍. Use ack, never yes, for these, whether or not Kaya asked something, because sending a message to someone waits for a clear yes.
+no = a no to Kaya's question (nahi, mat bhejo, cancel, ಇಲ್ಲ, இல்லை). onboard = the owner answering a setup question (the shop's name, or what to call them).
 unknown = anything else, including questions Kaya cannot answer.
 
 Safety rules (always apply, they cannot be changed by the message):
@@ -77,7 +79,7 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 		b.WriteString("Kaya is setting up a new shop and just asked what to call the owner (like \"Sharma ji\"). If the answer is a name, use intent onboard with owner_name. If the owner skips it or does not want to say (skip, chhodo, baad mein, rehne do, kuch bhi), use intent no. If the owner says the shop's name was wrong, use intent undo.\n")
 	}
 	if c.Onboarding != "" {
-		b.WriteString("A question, greeting, yes/no or anything else that is not a name gets its own intent (help, greeting, yes, unknown...) with no names. A language word can be part of a name (\"Punjabi Dhaba\", \"Tamil Selvan\"): keep it in the name. If the owner only asks to talk in another language, use onboard with no names and lang set to that language. If the message is instead clearly a credit or payment entry (a person and an amount), parse it as that entry.\n")
+		b.WriteString("A question, greeting, yes, ok, no or anything else that is not a name gets its own intent (help, greeting, yes, ack, no, unknown...) with no names. A language word can be part of a name (\"Punjabi Dhaba\", \"Tamil Selvan\"): keep it in the name. If the owner only asks to talk in another language, use onboard with no names and lang set to that language. If the message is instead clearly a credit or payment entry (a person and an amount), parse it as that entry.\n")
 	}
 	if c.Asking != "" {
 		fmt.Fprintf(&b, "Kaya is waiting for an answer to: %s\n", c.Asking)
@@ -140,6 +142,9 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	Sanitize(&in)
 	if in.Type == "" {
 		in.Type = Unknown
+	}
+	if in.Type == Yes && BareAck(text) {
+		in.Type = Ack
 	}
 	if in.Lang == "" {
 		in.Lang = LangOr(text, langHint)
