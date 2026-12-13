@@ -21,13 +21,18 @@ func TestShopLocksAreFreedOnceNobodyHoldsThem(t *testing.T) {
 	}
 
 	// A lock still serialises a shop's messages while it is held, and is freed after the last one.
-	unlock := r.a.lockShop(r.shop)
+	_, unlock, err := r.a.lockShop(ctx, r.shop)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	got := make(chan struct{})
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		r.a.lockShop(r.shop)()
+		if _, done, err := r.a.lockShop(ctx, r.shop); err == nil {
+			done()
+		}
 		close(got)
 	}()
 	select {

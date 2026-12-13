@@ -223,7 +223,8 @@ BEGIN
         ('reminders', 'reminders_status_check', $q$status IN ('approved', 'sent', 'no_phone', 'expired', 'opted_out')$q$),
         ('actions', 'actions_ref_table_check', $q$ref_table IN ('', 'customers', 'entries', 'orders', 'reminders', 'stock_moves', 'shop_members')$q$),
         ('shops', 'shops_plan_check', $q$plan IN ('trial', 'paid')$q$),
-        ('shops', 'shops_paid_has_end', $q$plan <> 'paid' OR paid_until IS NOT NULL$q$)
+        ('shops', 'shops_paid_has_end', $q$plan <> 'paid' OR paid_until IS NOT NULL$q$),
+        ('entries', 'entries_amount_cap', $q$amount <= 1000000 OR undone_at IS NOT NULL$q$)
     ) v(tbl, name, def) LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = c.tbl::regclass AND conname = c.name) THEN
             EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID', c.tbl, c.name, c.def);
@@ -259,3 +260,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_member ON sessions (member_id) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS sessions_shop ON sessions (shop_id);
+
+CREATE TABLE IF NOT EXISTS shop_locks (
+    shop_id     BIGINT PRIMARY KEY,
+    holder      TEXT NOT NULL,
+    until       TIMESTAMPTZ NOT NULL
+);

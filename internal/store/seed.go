@@ -144,12 +144,66 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, shopID, p.name, p.aliases, p.unit, p.s
 	})
 }
 
-// ResetDemo deletes the demo shop and seeds it again.
+// ResetDemo deletes the demo shop and seeds it again. The phones a presenter attached (the owner's,
+// and the distributors' and customers' by name, with a customer's STOP) are put back, so WhatsApp
+// keeps reaching the demo and never a number that opted out.
 func (s *Store) ResetDemo(ctx context.Context) error {
-	if _, err := s.system().exec(ctx, `DELETE FROM shops WHERE is_demo`); err != nil {
+	type phone struct {
+		table, name, phone string
+		replied, off       bool
+	}
+	var owner string
+	var phones []phone
+	err := s.inSystem(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT m.phone FROM shop_members m JOIN shops s ON s.id = m.shop_id
+WHERE s.is_demo AND m.role = 'owner' AND m.removed_at IS NULL ORDER BY s.id LIMIT 1`).Scan(&owner)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+SELECT 'distributors', d.name, d.phone, false, false FROM distributors d JOIN shops s ON s.id = d.shop_id WHERE s.is_demo AND COALESCE(d.phone, '') <> ''
+UNION ALL
+SELECT 'customers', c.name, c.phone, c.replied_at IS NOT NULL, c.reminders_off_at IS NOT NULL FROM customers c JOIN shops s ON s.id = c.shop_id WHERE s.is_demo AND COALESCE(c.phone, '') <> ''`)
+		if err != nil {
+			return err
+		}
+		if phones, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (phone, error) {
+			var p phone
+			err := r.Scan(&p.table, &p.name, &p.phone, &p.replied, &p.off)
+			return p, err
+		}); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM shops WHERE is_demo`)
+		return err
+	})
+	if err != nil {
 		return err
 	}
-	return s.SeedDemo(ctx)
+	if err := s.SeedDemo(ctx); err != nil {
+		return err
+	}
+	demo, err := s.DemoShop(ctx)
+	if err != nil || demo == nil {
+		return err
+	}
+	if owner != "" {
+		if err := s.AttachPhone(ctx, demo.ID, owner); err != nil {
+			return err
+		}
+	}
+	for _, p := range phones {
+		if p.table == "distributors" {
+			err = s.SetDistributorPhone(ctx, demo.ID, p.name, p.phone)
+		} else {
+			_, err = s.shop(demo.ID).exec(ctx, `UPDATE customers SET phone = $3, replied_at = CASE WHEN $4 THEN now() END,
+  reminders_off_at = CASE WHEN $5 THEN now() END WHERE shop_id = $1 AND name = $2`, demo.ID, p.name, p.phone, p.replied, p.off)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetDistributorPhone points a distributor at a real WhatsApp number, so confirmed orders are delivered.

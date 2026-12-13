@@ -583,7 +583,7 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 	}
 	var audioID *int64
 	if aid, err := s.Store.SaveAudio(ctx, id, mime, data); errors.Is(err, store.ErrAudioQuota) {
-		fail(w, http.StatusTooManyRequests, "audio_quota", agent.VoiceUsedUp("en"))
+		fail(w, http.StatusTooManyRequests, "audio_quota", agent.VoiceRefused("en", true))
 		return
 	} else if err != nil {
 		s.broke(w, "db", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -26,7 +27,7 @@ Return ONLY one JSON object with these keys:
 "intent": one of add_credit, payment, balance, stock, stock_in, stock_out, reorder, summary, dues, remind, undo, pause, resume, status, add_helper, list_helpers, remove_helper, yes, no, greeting, help, onboard, unknown
 "customer": the person's name as said, in Latin letters, keeping honorifics (ji, bhaiya, didi, akka, uncle). "" if none.
 "customer_known": if the person clearly is one of the known customers, that customer's exact name from the list; otherwise "".
-"amount": integer rupees ONLY if a money amount was clearly said; otherwise 0. Never guess. Quantities of goods (2 kilo, 10 bori, ek tel) are NOT the amount.
+"amount": integer rupees ONLY if a money amount was clearly said; otherwise 0. Never guess. Round paise to the nearest rupee, half up ("260.50" is 261, "12.40" is 12). Quantities of goods (2 kilo, 10 bori, ek tel) are NOT the amount.
 "amount_words": the exact words or digits from the message that state the amount, "" if none.
 "items": goods mentioned for a credit sale, short, Latin letters, "" if none.
 "product": for stock or reorder, the exact product name from the shop's product list if it matches (aate/atta/flour = Aata), else as said; "" if none.
@@ -51,7 +52,7 @@ reorder = order stock from a distributor, or stock is running out and should be 
 summary = today's summary / "aaj ka hisaab".
 dues = who all owe money.
 remind = send payment reminders.
-undo = the last entry was wrong, remove it ("galat hai, hata do").
+undo = the last entry was wrong, remove it ("galat hai, hata do"). When the owner names whose entry to remove ("Ramesh wali entry hata do"), set customer to that name; otherwise leave customer empty.
 pause = stop for now ("ruk jao"). resume = start again. status = what did you do recently.
 add_helper = add a helper (a worker or family member) who can write entries from their own phone ("helper add karo", "mere bete ko helper banao").
 list_helpers = show the shop's helpers ("helpers dikhao").
@@ -133,6 +134,9 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 		return Intent{}, fmt.Errorf("llm returned bad json: %w", err)
 	}
 	in.Engine = EngineLLM
+	if in.Amount > 0 && !amountSpoken(text, in.Amount, in.AmountSaid) {
+		in.Amount, in.AmountSaid = 0, ""
+	}
 	Sanitize(&in)
 	if in.Type == "" {
 		in.Type = Unknown
@@ -149,22 +153,22 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	if in.Type == RemoveHelper {
 		in.Helper = HelperRef(text)
 	}
-	if in.Amount > 0 && !amountSpoken(text, in.Amount, in.AmountSaid) {
-		in.Amount, in.AmountSaid = 0, ""
-	}
-	if in.Amount < 0 {
-		in.Amount = 0
-	}
+	guardNumbers(&in, text)
 	return in, nil
 }
 
+// amountSpoken reports whether the model's amount is a number in the message, or comes from words
+// in it that read as that amount ("260.50" never vouches for 26050).
 func amountSpoken(text string, amount int64, said string) bool {
-	for _, n := range Numbers(Tokens(text)) {
-		if n.Int() == amount {
-			return true
-		}
+	same := func(n Number) bool { return n.Int() == amount }
+	if slices.ContainsFunc(Numbers(Tokens(text)), same) {
+		return true
 	}
-	return said != "" && strings.Contains(strings.ToLower(text), strings.ToLower(said))
+	if said == "" || !strings.Contains(strings.ToLower(text), strings.ToLower(said)) {
+		return false
+	}
+	nums := Numbers(Tokens(said))
+	return len(nums) == 0 || slices.ContainsFunc(nums, same)
 }
 
 const contactPrompt = `A customer of an Indian kirana shop replied on WhatsApp to an automatic payment reminder that "Kaya" sent on the shop's behalf. Decide only whether the customer asks to stop or to restart these reminder messages, or says the message reached the wrong number.

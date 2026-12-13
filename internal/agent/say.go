@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/limits"
 )
 
 // line is one reply in Hinglish (shown), Hindi in Devanagari (spoken) and English.
@@ -69,8 +71,14 @@ var (
 	lStockAdded     = line{"%s ki %d %s jod di. Ab %d %s hai.", "%s की %d %s जोड़ दी। अब %d %s है।", "Added %[2]d %[3]s of %[1]s. Now %[4]d %[5]s."}
 	lStockRemoved   = line{"%s ki %d %s ghata di. Ab %d %s stock mein hai.", "%s की %d %s घटा दी। अब %d %s स्टॉक में है।", "Took %[2]d %[3]s of %[1]s off. %[4]d %[5]s left."}
 	lStockNowLow    = line{"Ab kam hai. %s ko %d %s ka order bhejun?", "अब कम है। %s को %d %s का ऑर्डर भेजूँ?", "That's low now. Send %s an order for %d %s?"}
+	lAmountTooBig   = line{"Ek baar mein %s se zyada nahi likhti, isliye kuch nahi likha.", "एक बार में %s रुपये से ज़्यादा नहीं लिखती, इसलिए कुछ नहीं लिखा।", "I write at most %s at a time, so I saved nothing."}
+	lQtyTooBig      = line{"Ek baar mein %d se zyada nahi le sakti, isliye kuch nahi likha.", "एक बार में %d से ज़्यादा नहीं ले सकती, इसलिए कुछ नहीं लिखा।", "I take at most %d at a time, so I saved nothing."}
 	lAskQty         = line{"%s kitni %s?", "%s कितनी %s?", "How many %[2]s of %[1]s?"}
 	lTooLong        = line{"Message bahut lamba hai. Chhota karke boliye, jaise: 'Ramesh ne 200 udhaar liya'.", "मैसेज बहुत लंबा है। छोटा करके बोलिए।", "That message is too long. Please keep it short, like 'Ramesh took 200 on credit'."}
+	lVoiceTooLong   = line{"Voice note bahut lamba hai. Chhota karke bhejiye, ya likh kar.", "वॉइस नोट बहुत लंबा है। छोटा करके भेजिए, या लिखकर।", "That voice note is too long. Please send a shorter one, or type it."}
+	lVoiceUsedUp    = line{"Aaj ke voice notes ki seema poori ho gayi. Abhi likh kar bhejiye, kuch der baad voice note phir chalega.", "आज के वॉइस नोट की सीमा पूरी हो गई। अभी लिखकर भेजिए, कुछ देर बाद वॉइस नोट फिर चलेगा।", "Voice notes for today are used up. Please type for now; voice notes work again in a while."}
+	lFailedNothing  = line{"Abhi kuch dikkat aa gayi, isliye ye message likha nahi gaya. Thodi der baad phir bhejiye.", "अभी कुछ दिक्कत आ गई, इसलिए ये मैसेज लिखा नहीं गया। थोड़ी देर बाद फिर भेजिए।", "Something went wrong, so this message was not saved. Please send it again in a little while."}
+	lFailedMaybe    = line{"Abhi kuch dikkat aa gayi. Dobara bhejne se pehle 'status batao' bolkar dekh lijiye ki kya likha gaya.", "अभी कुछ दिक्कत आ गई। दोबारा भेजने से पहले स्टेटस बताओ बोलकर देख लीजिए कि क्या लिखा गया।", "Something went wrong. Before sending it again, say 'status' to see what was saved."}
 	lSlowDown       = line{"Thoda ruk kar boliye, main ek-ek karke likh rahi hoon.", "थोड़ा रुककर बोलिए, मैं एक-एक करके लिख रही हूँ।", "Please slow down a little, I'm writing them one by one."}
 	lOrderAskShort  = line{"%s ko %d %s ka order bhejun?", "%s को %d %s का ऑर्डर भेजूँ?", "Send %s an order for %d %s?"}
 	lStockOut       = line{"%s ka stock khatam ho gaya hai.", "%s का स्टॉक खत्म हो गया है।", "%s is out of stock."}
@@ -109,10 +117,10 @@ var (
 	lCancelled      = line{"Theek hai, cancel kar diya.", "ठीक है, कैंसल कर दिया।", "Okay, cancelled."}
 	lWhatFor        = line{"Kis baat ke liye? Boliye kya likhna hai.", "किस बात के लिए? बोलिए क्या लिखना है।", "For what? Tell me what to write."}
 	lHello          = line{"Namaste %s!", "नमस्ते %s!", "Hello %s!"}
-	lVoiceUsedUp    = line{"Aaj ke voice notes ki seema poori ho gayi. Abhi likh kar bhejiye, kuch der baad voice note phir chalega.", "आज के वॉइस नोट की सीमा पूरी हो गई। अभी लिखकर भेजिए, कुछ देर बाद वॉइस नोट फिर चलेगा।", "Voice notes for today are used up. Please type for now; voice notes work again in a while."}
 	lSuspended      = line{"Service abhi band hai. Dobara chalu karne ke liye admin se sampark karein.", "सर्विस अभी बंद है। दोबारा चालू करने के लिए एडमिन से संपर्क करें।", "Service is off right now. Please contact the admin to turn it back on."}
 	lPlanDue        = line{"Aapka plan khatam ho gaya hai, %s mein service ruk jayegi.", "आपका प्लान खत्म हो गया है, %s में सर्विस रुक जाएगी।", "Your plan has ended. Service stops in %s."}
 	lOwnerOnly      = line{"Ye sirf malik kar sakte hain.", "ये सिर्फ़ मालिक कर सकते हैं।", "Only the owner can do that."}
+	lUndoOthers     = line{"Aapki likhi koi entry hatane ko nahi bachi. Pichhli entry helper ki hai: %s. Wo hatani ho to boliye: 'helper wali entry hata do'.", "आपकी लिखी कोई एंट्री हटाने को नहीं बची। पिछली एंट्री हेल्पर की है: %s। वो हटानी हो तो बोलिए, हेल्पर वाली एंट्री हटा दो।", "Nothing you wrote is left to undo. The last entry is a helper's: %s. To remove it, say 'undo the helper's entry'."}
 	lUndoNotYours   = line{"Pichhli entry kisi aur ne likhi thi. Use sirf malik hata sakte hain.", "पिछली एंट्री किसी और ने लिखी थी। उसे सिर्फ़ मालिक हटा सकते हैं।", "Someone else wrote the last entry. Only the owner can remove it."}
 	lHelperCode     = line{"Helper ke phone se mujhe ye code bhejiye: %s. Ye 10 minute chalega.", "हेल्पर के फ़ोन से मुझे ये कोड भेजिए: %s। ये दस मिनट चलेगा।", "From your helper's phone, send me this code: %s. It works for 10 minutes."}
 	lJoinWelcome    = line{"Namaste! Ab aap %s mein helper hain. Udhaar aur jama likhwa sakte hain, aur baaki ya stock pooch sakte hain.", "नमस्ते! अब आप %s में हेल्पर हैं। उधार और जमा लिखवा सकते हैं, और बाकी या स्टॉक पूछ सकते हैं।", "Namaste! You are now a helper at %s. You can write credit and payments, and ask about balances or stock."}
@@ -125,6 +133,7 @@ var (
 	lHelperRemoved  = line{"%s ko hata diya. Ye number ab is dukaan mein kuch nahi likh payega.", "%s को हटा दिया। ये नंबर अब इस दुकान में कुछ नहीं लिख पाएगा।", "Removed %s. That number can no longer write in this shop."}
 	lConfirmHelper  = line{"%s ko hata dun?", "%s को हटा दूँ?", "Remove %s?"}
 	lWhichHelper    = line{"Kise hataun? %s", "किसे हटाऊँ? %s", "Which helper should I remove? %s"}
+	lJoinAskHeld    = line{"Setup ke dauraan boli %d entry abhi likhi nahi gayi. Helper banne par wo hat jayengi. Phir bhi judna hai to code ek baar aur bhejiye.", "सेटअप के दौरान बोली %d एंट्री अभी लिखी नहीं गई। हेल्पर बनने पर वो हट जाएँगी। फिर भी जुड़ना है तो कोड एक बार और भेजिए।", "The %d entries you said during setup are not written yet. Joining as a helper drops them. To join anyway, send the code once more."}
 	lJoinDropped    = line{"Judne se pehle boli %d entry nahi likhi gayi, unhe phir se boliye.", "जुड़ने से पहले बोली %d एंट्री नहीं लिखी गई, उन्हें फिर से बोलिए।", "The %d entries you said before joining were not written. Please say them again."}
 	lNoSuchHelper   = line{"%s wala koi helper nahi mila. Aapke helper: %s.", "%s वाला कोई हेल्पर नहीं मिला। आपके हेल्पर: %s।", "No helper matches %s. Your helpers: %s."}
 )
@@ -337,6 +346,10 @@ func localOptions(opts []string, lang string) []string {
 	}
 	return out
 }
+
+func amountTooBig() line { return lAmountTooBig.f(rupees(limits.Amount)) }
+
+func qtyTooBig() line { return lQtyTooBig.f(limits.Qty) }
 
 // rupees formats with Indian digit grouping: 125000 -> ₹1,25,000.
 func rupees(n int64) string {

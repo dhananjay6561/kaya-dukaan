@@ -25,7 +25,11 @@ func (a *Agent) SuspendedReply(ctx context.Context, shop *store.Shop, in Input) 
 	if shop.Billing.Status != billing.Suspended {
 		return nil, false, nil
 	}
-	defer a.lockShop(shop.ID)()
+	ctx, unlock, err := a.lockShop(ctx, shop.ID)
+	if err != nil {
+		return nil, true, err
+	}
+	defer unlock()
 	m, err := a.member(ctx, shop.ID, in.Member)
 	if err != nil {
 		return nil, true, err
@@ -73,16 +77,6 @@ func (a *Agent) offLineDue(shopID int64, m *store.Member, now time.Time) bool {
 	return true
 }
 
-// VoiceUsedUp is the reply to a voice note past the shop's recordings for the day, which Kaya does
-// not hear. Like the off line it is only Hindi or English.
-func VoiceUsedUp(lang string) string {
-	if lang != "en" {
-		lang = "hi"
-	}
-	text, _ := lVoiceUsedUp.in(lang)
-	return text
-}
-
 // OffLine is what a suspended shop is told, in its language.
 func OffLine(lang string) string { return suspendedLine(lang).Text }
 
@@ -95,6 +89,20 @@ func suspendedLine(lang string) *Reply {
 	r := say(lSuspended, lang).with("suspended", nil)
 	r.Speak = ""
 	return r
+}
+
+// VoiceRefused is the reply to a voice note Kaya will not hear: too long, or past the shop's voice
+// notes for the day. Like the off line it is only Hindi or English.
+func VoiceRefused(lang string, usedUp bool) string {
+	l := lVoiceTooLong
+	if usedUp {
+		l = lVoiceUsedUp
+	}
+	if lang != "en" {
+		lang = "hi"
+	}
+	text, _ := l.in(lang)
+	return text
 }
 
 // warnDue adds the plan-ended line to the reply of an onboarded due shop, at most once a day, and

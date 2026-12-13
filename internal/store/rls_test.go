@@ -17,7 +17,7 @@ import (
 	"github.com/dhananjay6561/kaya-dukaan/internal/dbtest"
 )
 
-var shopTables = []string{"actions", "audio", "customers", "distributors", "entries", "join_codes", "messages", "orders", "pending", "products", "reminders", "sessions", "shop_members", "stock_moves"}
+var shopTables = []string{"actions", "audio", "customers", "distributors", "entries", "join_codes", "messages", "orders", "pending", "products", "reminders", "sessions", "shop_locks", "shop_members", "stock_moves"}
 
 // fill makes a shop with a row in every shop table.
 func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
@@ -60,6 +60,8 @@ func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
 	_, err = st.AddMessage(ctx, shop, Message{Role: "owner", Text: "hi", Source: "web", MemberID: &helper.ID})
 	ok(err)
 	_, _, err = st.MoveStock(ctx, shop, prod, 3, "")
+	ok(err)
+	_, err = pool.Exec(ctx, `INSERT INTO shop_locks (shop_id, holder, until) VALUES ($1, 'fill', now() + interval '1 hour')`, shop)
 	ok(err)
 	return shop
 }

@@ -24,6 +24,7 @@ var (
 	strongCredit  = set("udhar udhaar credit took khate khata add")
 	weakPay       = set("diye die diya de mile mila mil gave given")
 	weakCredit    = set("likh likho likhdo liya li le gaye gaya gayi lekar le gaya")
+	timeWords     = set("tarikh tareekh date din dino baje ghante ghanta minute mahine mahina hafte hafta saal days months weeks years")
 	unitWords     = set("kilo kg kgs kilogram gram gm grams litre liter ltr litres packet packets pack bori bag bags peti dibba dabba box boxes carton dozen darjan piece pieces pc bottle botal quintal katta kattha thaili")
 	moneyAfter    = set("rupaye rupay rupees rupee rs ₹ ka ki ke udhar udhaar likh likho jama diye de mile total ruppe rupye")
 	particles     = set("ne ko ka ke ki se took paid gave has owes owe gives")
@@ -105,7 +106,13 @@ func countIn(canon []string, m map[string]bool) int {
 	return n
 }
 
-func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Intent, error) {
+func (r Rules) Parse(ctx context.Context, text, langHint string, c Context) (Intent, error) {
+	in := r.parse(ctx, text, langHint, c)
+	guardNumbers(&in, text)
+	return in, nil
+}
+
+func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent {
 	in := Intent{Type: Unknown, Engine: EngineRules, Lang: LangOr(text, langHint)}
 	toks := Tokens(text)
 	canon := make([]string, len(toks))
@@ -113,11 +120,11 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 		canon[i] = Canon(t)
 	}
 	if len(toks) == 0 {
-		return in, nil
+		return in
 	}
 
 	if c.Onboarding != "" {
-		return parseOnboarding(ctx, text, langHint, canon, in, c.Onboarding), nil
+		return parseOnboarding(ctx, text, langHint, canon, in, c.Onboarding)
 	}
 
 	short := len(toks) <= 5
@@ -126,30 +133,30 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 		if countIn(canon, noWords) > 0 {
 			in.Type = No
 		}
-		return in, nil
+		return in
 	}
 	if short && c.Asking != "" {
 		if countIn(canon, noWords) > 0 {
 			in.Type, in.Confidence = No, 0.95
-			return in, nil
+			return in
 		}
 		if countIn(canon, firstWords) > 0 && c.Asking == AskChoose {
 			in.Type, in.Choice, in.Confidence = Yes, 1, 0.9
-			return in, nil
+			return in
 		}
 		if countIn(canon, secondWords) > 0 && c.Asking == AskChoose {
 			in.Type, in.Choice, in.Confidence = Yes, 2, 0.9
-			return in, nil
+			return in
 		}
 		if countIn(canon, yesWords) > 0 || (countIn(canon, fillerWords) == len(canon)) {
 			in.Type, in.Confidence = Yes, 0.95
-			return in, nil
+			return in
 		}
 	}
 
 	if kind := helperIntent(toks, canon, text, c); kind != "" {
 		in.Type, in.Confidence, in.Helper = kind, 0.9, HelperRef(text)
-		return in, nil
+		return in
 	}
 
 	matches := FindNames(toks, c.Customers)
@@ -173,35 +180,38 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	case anyOf(canon, "galat", "galti", "hata", "hatao", "hata do", "undo", "mita", "mitao", "wrong", "remove last") ||
 		(c.Asking == "" && has(canon, "cancel")):
 		in.Type, in.Confidence = Undo, 0.9
-		return in, nil
+		if in.Customer == "" {
+			in.Customer = undoName(toks, canon)
+		}
+		return in
 	case anyOf(canon, "ruk jao", "ruko", "ruk ja", "pause", "band karo", "stop"):
 		in.Type, in.Confidence = Pause, 0.9
-		return in, nil
+		return in
 	case anyOf(canon, "chalu", "shuru", "resume", "start", "wapas aa", "continue"):
 		in.Type, in.Confidence = Resume, 0.9
-		return in, nil
+		return in
 	case anyOf(canon, "status", "kya kiya", "last actions", "kya kya kiya"):
 		in.Type, in.Confidence = Status, 0.9
-		return in, nil
+		return in
 	case anyOf(canon, "help", "madad", "kya kar sakti", "kya kar sakte", "what can you", "kaise use"):
 		in.Type, in.Confidence = Help, 0.9
-		return in, nil
+		return in
 	case named == nil && anyOf(canon, "aaj ka hisab", "aaj ka hisaab", "summary", "aaj kitna", "din ka", "report", "today", "aaj ki", "hisab sunao", "hisaab sunao", "hisab batao", "aaj ka"):
 		in.Type, in.Confidence = Summary, 0.9
-		return in, nil
+		return in
 	case anyOf(canon, "yaad", "remind", "reminder", "tagada", "tagaada"):
 		in.Type, in.Confidence = Remind, 0.85
-		return in, nil
+		return in
 	case named == nil && anyOf(canon, "kis kis", "kaun kaun", "sabse jyada", "sabse zyada", "who owes", "sab ka baki", "kitne log", "list", "kiska kitna", "sabka"):
 		in.Type, in.Confidence = Dues, 0.9
-		return in, nil
+		return in
 	}
 
 	products := FindNames(toks, c.Products)
 	if f, ok := followUp(toks, canon, c, products, named); ok {
 		in.Type, in.Confidence = f.Type, 0.85
 		in.Product, in.Customer = f.Product, f.Customer
-		return in, nil
+		return in
 	}
 	orderWords := anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "reorder", "bhej", "bhejo")
 	if len(products) > 0 && named == nil {
@@ -220,7 +230,7 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 					}
 				}
 			}
-			return in, nil
+			return in
 		}
 	}
 	stockWords := anyOf(canon, "kitna", "kitni", "kitne", "bacha", "bachi", "bache", "left", "how much", "how many", "stock")
@@ -229,7 +239,7 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 		if len(products) > 0 {
 			in.Product = products[0].Name
 		}
-		return in, nil
+		return in
 	}
 	if anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "khatam", "khatm", "reorder", "stock", "kam ho", "kam hai", "khatam hone", "khatm hone", "khatm ho") ||
 		(len(products) > 0 && anyOf(canon, "bhej", "bhejo")) {
@@ -246,7 +256,7 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 				}
 			}
 		}
-		return in, nil
+		return in
 	}
 
 	amount, said := pickAmount(toks, products)
@@ -260,7 +270,7 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 				in.Type = Dues
 			}
 		}
-		return in, nil
+		return in
 	}
 
 	kind := ""
@@ -292,22 +302,22 @@ func (Rules) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 			in.Confidence = 0.5
 		}
 		in.Items = itemsSaid(toks, canon)
-		return in, nil
+		return in
 	}
 
 	if countIn(canon, greetingWords) > 0 && short {
 		in.Type, in.Confidence = Greeting, 0.95
-		return in, nil
+		return in
 	}
 	if named != nil && amount > 0 {
 		in.Type, in.Confidence = Unknown, 0.6
-		return in, nil
+		return in
 	}
 	if named != nil {
 		in.Type, in.Confidence = Balance, 0.7
-		return in, nil
+		return in
 	}
-	return in, nil
+	return in
 }
 
 var (
@@ -315,6 +325,48 @@ var (
 	entryWords  = set("entry entri entries likha likhi likhe galat galti")
 	moneyWords  = set("udhar udhaar credit rupaye rupees rs")
 )
+
+var (
+	ofWords     = set("wali wala wale ki ke ka")
+	notOneWords = set("ye yeh wo woh is us galat entry entri meri mera apni apna")
+	pointWords  = set("aaj abhi kal upar upper neeche niche pehli pehla pehle doosri dusri doosra dusra teesri tisri pichhli pichhla pichhle aakhri akhri last previous agli agla wahi yahi wohi isi usi sabse")
+)
+
+// undoName is the name an undo is about when no khata matched it: "Mahesh" in "Mahesh wali entry
+// hata do", so a name Kaya does not know is never taken for no name at all. A pointing word ("aaj
+// wali", "upar wali", "pehli wali") names no one, and the undo is a plain one.
+func undoName(toks, canon []string) string {
+	for i := 1; i < len(canon); i++ {
+		if !ofWords[canon[i]] {
+			continue
+		}
+		start := max(0, i-2)
+		for j := start; j < i; j++ {
+			if pointWords[canon[j]] {
+				return ""
+			}
+		}
+		for j := start; j < i; j++ {
+			if notOneWords[canon[j]] || helperWords[canon[j]] || isNumStr(canon[j]) {
+				start = j + 1
+			}
+		}
+		if start < i {
+			return strings.Join(toks[start:i], " ")
+		}
+	}
+	return ""
+}
+
+// MentionsHelper reports whether text talks about a helper, as in "helper wali entry hata do".
+func MentionsHelper(text string) bool {
+	for _, t := range Tokens(text) {
+		if helperWords[Canon(t)] {
+			return true
+		}
+	}
+	return false
+}
 
 // helperIntent reads "Helper add karo", "Helpers dikhao", "helper hatao" and "98xxxx12 ko hatao".
 // A number alone only removes, so "hata do" after an entry is still an undo. A sentence about an
@@ -422,6 +474,17 @@ func followUp(toks, canon []string, c Context, products []Match, named *Match) (
 	return Intent{}, false
 }
 
+// AmountAnswer reads a reply to "how much?" the way an entry's amount is read, so "2 kilo" is no
+// amount. unclear means a number was said that Kaya should ask about again.
+func AmountAnswer(text string) (amount int64, unclear bool) {
+	toks := Tokens(text)
+	if UnclearNumber(text) || slices.ContainsFunc(Numbers(toks), func(n Number) bool { return n.Unclear }) {
+		return 0, true
+	}
+	amount, _ = pickAmount(toks, nil)
+	return amount, false
+}
+
 // pickAmount prefers a number next to a money word ("260 udhaar", "₹500") and skips quantities
 // ("do kilo", "ek tel").
 func pickAmount(toks []string, products []Match) (int64, string) {
@@ -436,7 +499,7 @@ func pickAmount(toks []string, products []Match) (int64, string) {
 		if n.Value <= 0 {
 			continue
 		}
-		if n.End < len(toks) && (unitWords[Canon(toks[n.End])] || productStart[n.End]) {
+		if n.End < len(toks) && (unitWords[Canon(toks[n.End])] || timeWords[Canon(toks[n.End])] || productStart[n.End]) {
 			continue
 		}
 		if n.Start > 0 && (toks[n.Start-1] == "₹" || Canon(toks[n.Start-1]) == "rs") {
@@ -454,7 +517,7 @@ func pickAmount(toks []string, products []Match) (int64, string) {
 	if best == nil {
 		best = fallback
 	}
-	if best == nil {
+	if best == nil || best.Unclear {
 		return 0, ""
 	}
 	return best.Int(), strings.Join(toks[best.Start:best.End], " ")
@@ -470,7 +533,7 @@ func guessName(toks, canon []string) string {
 			var name []string
 			for _, t := range toks[start:i] {
 				ct := Canon(t)
-				if isDigitStr(t) || numberWords[ct] != 0 || fillerWords[ct] || yesWords[ct] || hindiMarkers[ct] && !honorifics[ct] || ct == "aur" || ct == "and" || ct == "how" || ct == "much" || ct == "does" {
+				if isNumStr(t) || numberWords[ct] != 0 || fillerWords[ct] || yesWords[ct] || hindiMarkers[ct] && !honorifics[ct] || ct == "aur" || ct == "and" || ct == "how" || ct == "much" || ct == "does" {
 					name = nil
 					continue
 				}
@@ -504,7 +567,7 @@ func itemsSaid(toks, canon []string) string {
 		if c == "ne" || c == "took" {
 			for j := i + 1; j < len(toks); j++ {
 				cj := canon[j]
-				if strongCredit[cj] || weakCredit[cj] || moneyAfter[cj] || isDigitStr(toks[j]) && j+1 < len(toks) && moneyAfter[canon[j+1]] {
+				if strongCredit[cj] || weakCredit[cj] || moneyAfter[cj] || isNumStr(toks[j]) && j+1 < len(toks) && moneyAfter[canon[j+1]] {
 					break
 				}
 				items = append(items, toks[j])
@@ -535,6 +598,10 @@ func parseOnboarding(ctx context.Context, text, langHint string, canon []string,
 	e, _ := (Rules{}).Parse(ctx, text, langHint, Context{})
 	if (e.Type == AddCredit || e.Type == Payment) && e.Amount > 0 && e.Customer != "" {
 		return e
+	}
+	if e.AmountTooBig {
+		in.Type = Unknown
+		return in
 	}
 	in.Type, in.Confidence = Onboard, 0.9
 	var shopPart, ownerPart []string
@@ -720,6 +787,21 @@ func saysWrongNumber(canon []string) bool {
 		return true
 	}
 	return false
+}
+
+// ReminderWord is a STOP or START that can only be about reminders: "stop", "unsubscribe", "mat
+// bhejo" or "start", never "band karo" or "chalu karo", which are also an owner's pause and resume.
+func ReminderWord(text string) string {
+	w, _ := Rules{}.ContactWants(context.Background(), text)
+	if w != WantStop && w != WantStart {
+		return ""
+	}
+	for _, t := range Tokens(text) {
+		if c := Canon(t); c == Canon("band") || c == Canon("chalu") {
+			return ""
+		}
+	}
+	return w
 }
 
 // ContactWants reads a message from a customer that is only "STOP", "band karo" or "mat bhejo" as

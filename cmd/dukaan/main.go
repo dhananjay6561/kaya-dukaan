@@ -169,6 +169,7 @@ func main() {
 		if err != nil {
 			log.Error("whatsapp disabled", "err", err)
 		} else {
+			client.OnFail = failReply
 			srv.WA = client
 			ag.Sender = client
 			if err := client.Start(ctx); err != nil {
@@ -212,9 +213,19 @@ func main() {
 		log.Error("http", "err", err)
 		os.Exit(1)
 	}
+	turns, cancel := context.WithTimeout(context.Background(), turnsGrace)
+	defer cancel()
+	if err := ag.Shutdown(turns); err != nil {
+		log.Warn("turns still running at shutdown were cut", "err", err)
+	}
 }
 
-const shutdownGrace = 5 * time.Second
+// shutdownGrace is how long open requests get at shutdown; turnsGrace is how long the turns they
+// started then get to finish writing before the database closes.
+const (
+	shutdownGrace = 5 * time.Second
+	turnsGrace    = 20 * time.Second
+)
 
 // httpServer serves the dashboard; its live streams end as soon as shutdown starts, since they
 // never finish on their own.
@@ -270,9 +281,25 @@ func applyDemoPhones(ctx context.Context, st *store.Store, demoID int64, log *sl
 func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *store.Store, owner string, in wa.Incoming) (*wa.Outgoing, error) {
 	shop, member, err := st.MemberByPhone(ctx, in.Phone)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", wa.ErrTryAgain, err)
 	}
-	if len(in.Audio) == 0 {
+	if len(in.Audio) > wa.MaxAudioBytes {
+		in.Audio, in.TooBig = nil, true
+	}
+	voiceNote := len(in.Audio) > 0 || in.TooBig
+	if shop != nil && !voiceNote {
+		reply, handled, err := ag.ReminderReply(ctx, in.Phone, in.Text, shop.ID)
+		if err != nil {
+			return nil, err
+		}
+		if handled {
+			if reply == "" {
+				return nil, nil
+			}
+			return &wa.Outgoing{Text: reply}, nil
+		}
+	}
+	if !voiceNote {
 		r, handled, err := ag.VerifySignup(ctx, in.Phone, in.Text, shop, member)
 		if err != nil {
 			return nil, err
@@ -334,12 +361,15 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		}
 	}
 	said := in.Text
-	if len(in.Audio) > 0 {
+	if voiceNote {
 		said = "🎙️"
 	}
 	off, suspended, err := ag.SuspendedReply(ctx, shop, agent.Input{Text: said, Source: "whatsapp", Member: member})
 	if errors.Is(err, agent.ErrNotMember) {
 		return nil, nil
+	}
+	if errors.Is(err, agent.ErrNotHandled) {
+		return nil, unsaved(err, voiceNote)
 	}
 	if err != nil {
 		return nil, err
@@ -350,24 +380,33 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		}
 		return &wa.Outgoing{Text: off.Text}, nil
 	}
-	input := agent.Input{Text: in.Text, STTConfidence: -1, Source: "whatsapp", Member: member}
-	if len(in.Audio) > 0 {
+	input := agent.Input{Text: in.Text, STTConfidence: -1, Source: "whatsapp", Member: member, Admitted: true}
+	if ok, slow := ag.Admit(shop, input); !ok {
+		if slow == nil {
+			return nil, nil
+		}
+		return &wa.Outgoing{Text: slow.Text}, nil
+	}
+	if voiceNote {
+		if srv.Groq == nil {
+			return &wa.Outgoing{Text: "Voice note sunne ke liye GROQ_API_KEY set nahi hai. Abhi text mein likh kar bhejiye, jaise: Ramesh ne 200 udhaar liya."}, nil
+		}
+		if in.TooBig {
+			return &wa.Outgoing{Text: agent.VoiceRefused(shop.Lang, false)}, nil
+		}
 		mime := in.AudioMime
 		if mime == "" {
 			mime = "audio/ogg"
 		}
-		// The note is heard even when it cannot be kept (past the quota, or not a type a page can play).
+		// Past the shop's quota a note is not heard; one of a type a page cannot play is heard, not kept.
 		audioID, err := st.SaveAudio(ctx, shop.ID, mime, in.Audio)
 		switch {
 		case err == nil:
 			input.AudioID = &audioID
 		case errors.Is(err, store.ErrAudioQuota):
-			return &wa.Outgoing{Text: agent.VoiceUsedUp(shop.Lang)}, nil
+			return &wa.Outgoing{Text: agent.VoiceRefused(shop.Lang, true)}, nil
 		case !errors.Is(err, store.ErrNotAudio):
-			srv.Log.Warn("voice note not kept", "shop", shop.ID, "err", err)
-		}
-		if srv.Groq == nil {
-			return &wa.Outgoing{Text: "Voice note sunne ke liye GROQ_API_KEY set nahi hai. Abhi text mein likh kar bhejiye, jaise: Ramesh ne 200 udhaar liya."}, nil
+			return nil, unsaved(err, true)
 		}
 		lang := shop.Lang
 		if lang == "" {
@@ -383,11 +422,14 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 	if errors.Is(err, agent.ErrNotMember) {
 		return nil, nil
 	}
+	if errors.Is(err, agent.ErrNotHandled) {
+		return nil, unsaved(err, voiceNote)
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errAfterWrite, err)
 	}
 	out := &wa.Outgoing{Text: reply.WhatsAppText()}
-	if len(in.Audio) > 0 && input.Text != "" {
+	if voiceNote && input.Text != "" {
 		out.Text = "🎙️ " + input.Text + "\n\n" + out.Text
 	}
 	if srv.TTS != nil && voice.FFmpegAvailable() {
@@ -400,10 +442,39 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 	return out, nil
 }
 
+// errNothingSaved marks a member's message that failed before anything about it was written, but
+// that is not tried again: a voice note, so speech to text is never paid twice. errAfterWrite marks
+// one that failed after the turn may have written, so the owner checks "status batao" first.
+var (
+	errNothingSaved = errors.New("nothing was saved")
+	errAfterWrite   = errors.New("the turn may have written")
+)
+
+// unsaved is a failure from before anything was saved: tried again, unless it was a voice note.
+func unsaved(err error, voiceNote bool) error {
+	if voiceNote {
+		return fmt.Errorf("%w: %w", errNothingSaved, err)
+	}
+	return fmt.Errorf("%w: %w", wa.ErrTryAgain, err)
+}
+
+// failReply is the WhatsApp answer to a message that failed for good: that nothing was saved when
+// that is so, and to check what was written only after a member's turn failed part way. Anything
+// else, as a contact's message, gets no line.
+func failReply(err error) string {
+	switch {
+	case errors.Is(err, wa.ErrTryAgain), errors.Is(err, errNothingSaved):
+		return agent.FailedLine(true)
+	case errors.Is(err, errAfterWrite):
+		return agent.FailedLine(false)
+	}
+	return ""
+}
+
 // contactInput is a contact's message for the agent. A voice note is only heard with Groq, and
 // then for the shop it goes to.
 func contactInput(srv *web.Server, in wa.Incoming) agent.ContactInput {
-	c := agent.ContactInput{Phone: in.Phone, Text: in.Text, Audio: in.Audio, AudioMime: in.AudioMime}
+	c := agent.ContactInput{Phone: in.Phone, Text: in.Text, Audio: in.Audio, AudioMime: in.AudioMime, Voice: in.TooBig}
 	if len(in.Audio) > 0 && srv.Groq != nil {
 		c.Hear = func(ctx context.Context, shop *store.Shop) (string, error) {
 			if room, err := srv.Store.AudioRoom(ctx, shop.ID, len(in.Audio)); err != nil || !room {
