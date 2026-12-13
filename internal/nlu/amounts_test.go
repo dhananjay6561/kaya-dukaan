@@ -66,8 +66,8 @@ func TestAmountsAboveTheCapAreMarkedTooBig(t *testing.T) {
 		"Ramesh bhaiya ne 100 lakh lakh udhaar liya":       false,
 	} {
 		in, _ := Rules{}.Parse(context.Background(), text, "", testCtx)
-		if in.TooBig != tooBig || in.Type != AddCredit {
-			t.Errorf("%q: %s TooBig %v, want add_credit TooBig %v", text, in.Type, in.TooBig, tooBig)
+		if in.AmountTooBig != tooBig || in.Type != AddCredit {
+			t.Errorf("%q: %s TooBig %v, want add_credit TooBig %v", text, in.Type, in.AmountTooBig, tooBig)
 		}
 	}
 }
@@ -84,8 +84,8 @@ func TestQuantitiesAboveTheCapAreDropped(t *testing.T) {
 		if in.Qty != want || in.Product != "Aata" {
 			t.Errorf("%q: %s qty %d, want %d", text, in.Product, in.Qty, want)
 		}
-		if want == 0 && in.TooBig != !UnclearNumber(text) {
-			t.Errorf("%q: TooBig %v", text, in.TooBig)
+		if want == 0 && in.QtyTooBig != !UnclearNumber(text) {
+			t.Errorf("%q: TooBig %v", text, in.QtyTooBig)
 		}
 	}
 }
@@ -109,8 +109,22 @@ func TestLLMAmountsKeepTheSameCaps(t *testing.T) {
 			t.Errorf("%q: amount %d qty %d were kept", text, in.Amount, in.Qty)
 		}
 	}
-	if in := parseWith(t, `{"intent":"add_credit","customer":"Ramesh bhaiya","amount":5000000}`, "Ramesh bhaiya ne 5000000 udhaar liya"); !in.TooBig {
+	if in := parseWith(t, `{"intent":"add_credit","customer":"Ramesh bhaiya","amount":5000000}`, "Ramesh bhaiya ne 5000000 udhaar liya"); !in.AmountTooBig {
 		t.Errorf("a model amount above the cap was not marked too big")
+	}
+	for _, out := range []string{
+		`{"intent":"add_credit","customer":"Ramesh bhaiya","amount":26050,"amount_words":"260.50"}`,
+		`{"intent":"add_credit","customer":"Ramesh bhaiya","amount":260,"amount_words":"260.50"}`,
+	} {
+		if in := parseWith(t, out, "Ramesh bhaiya ne 260.50 udhaar liya"); in.Amount != 0 {
+			t.Errorf("%s: the model's %d for 260.50 was kept", out, in.Amount)
+		}
+	}
+	if in := parseWith(t, `{"intent":"add_credit","customer":"Ramesh bhaiya","amount":5000000}`, "Ramesh bhaiya ne udhaar liya"); in.AmountTooBig || in.Amount != 0 {
+		t.Errorf("a huge amount the owner never said was called too big: %+v", in)
+	}
+	if in := parseWith(t, `{"intent":"add_credit","customer":"Ramesh bhaiya","amount":500,"qty":50000}`, "Ramesh bhaiya ne 500 udhaar liya"); in.AmountTooBig || !in.QtyTooBig || in.Amount != 500 {
+		t.Errorf("a huge count marked the amount: %+v", in)
 	}
 	if in := parseWith(t, `{"intent":"add_credit","customer":"Ramesh bhaiya","amount":261}`, "Ramesh bhaiya ne 260.50 udhaar liya"); in.Amount != 261 {
 		t.Errorf("260.50 read by the model as 261 was dropped: %d", in.Amount)
