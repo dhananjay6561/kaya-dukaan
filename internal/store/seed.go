@@ -93,6 +93,24 @@ var seedProducts = []seedProduct{
 	{"Sabun", "piece", []string{"sabun", "soap"}, 96, 48, 72, 2, units.Packs{"dibba": 12}},
 }
 
+// DemoName is a customer or product of the demo shop and the other names it goes by.
+type DemoName struct {
+	Name    string
+	Aliases []string
+}
+
+// DemoNames is the demo shop's customers, products and distributors as they are seeded, for the
+// parser eval, which runs without a database.
+func DemoNames() (customers, products []DemoName, distributors []string) {
+	for _, c := range seedCustomers {
+		customers = append(customers, DemoName{c.name, c.aliases})
+	}
+	for _, p := range seedProducts {
+		products = append(products, DemoName{p.name, p.aliases})
+	}
+	return customers, products, append([]string(nil), seedDistributors...)
+}
+
 // SeedDemo creates the demo shop with ten customers, three distributors and a few weeks of khata,
 // unless it already exists. Times are relative to now so the dashboard always looks current.
 // When another start or reset seeds it at the same moment, the one demo shop index keeps theirs.
