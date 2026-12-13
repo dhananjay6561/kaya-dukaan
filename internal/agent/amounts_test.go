@@ -94,8 +94,17 @@ func TestAnOrderSaidWhileAskedForAnAmountIsNotSavedAsRupees(t *testing.T) {
 		}
 		r.say("nahi")
 	}
+	for _, text := range []string{"2 kilo", "do packet", "3 din pehle"} {
+		r.expect("Ramesh bhaiya ne udhaar liya", "कितने रुपये लिखूँ")
+		before := len(r.entries())
+		if r.say(text); len(r.entries()) != before {
+			t.Fatalf("%q in answer to how much was saved as rupees: ₹%d", text, r.entries()[0].Amount)
+		}
+	}
 	r.expect("Ramesh bhaiya ne udhaar liya", "कितने रुपये लिखूँ")
 	r.expect("300 likh do", "₹300")
+	r.expect("Ramesh bhaiya ne udhaar liya", "कितने रुपये लिखूँ")
+	r.expect("paanch sau", "₹500")
 }
 
 func TestHugeQuantitiesAreRefused(t *testing.T) {
