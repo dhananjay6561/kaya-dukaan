@@ -268,6 +268,11 @@ func (sc *southScript) consonant(runes []rune, i int) string {
 		return "r"
 	}
 	switch {
+	case r == 'ட' && next == 'ச':
+		// Tamil writes the Sanskrit "ksh" this way: "லட்சுமி" is Lakshmi, "லட்சம்" a lakh.
+		return "k"
+	case r == 'ச' && i >= 2 && runes[i-1] == sc.virama && runes[i-2] == 'ட':
+		return "sh"
 	case next != 0:
 		return forms[3][:1]
 	case i == 0 || southOf(runes[i-1]) != sc:
