@@ -187,7 +187,8 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 }
 
 // amountSpoken reports whether the model's amount is a number in the message, or comes from words
-// in it that read as that amount ("260.50" never vouches for 26050).
+// in it that read as that amount ("260.50" never vouches for 26050). Words Kaya cannot read as a
+// number never vouch for one, so a misheard amount is asked for instead of saved.
 func amountSpoken(text string, amount int64, said string) bool {
 	same := func(n Number) bool { return n.Int() == amount }
 	if slices.ContainsFunc(Numbers(Tokens(text)), same) {
@@ -196,8 +197,7 @@ func amountSpoken(text string, amount int64, said string) bool {
 	if said == "" || !strings.Contains(strings.ToLower(text), strings.ToLower(said)) {
 		return false
 	}
-	nums := Numbers(Tokens(said))
-	return len(nums) == 0 || slices.ContainsFunc(nums, same)
+	return slices.ContainsFunc(Numbers(Tokens(said)), same)
 }
 
 const contactPrompt = `A customer of an Indian kirana shop replied on WhatsApp to an automatic payment reminder that "Kaya" sent on the shop's behalf. Decide only whether the customer asks to stop or to restart these reminder messages, or says the message reached the wrong number.
