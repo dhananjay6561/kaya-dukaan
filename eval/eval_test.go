@@ -195,7 +195,7 @@ func printScore(name string, s *score) {
 
 type quiet struct{}
 
-func (quiet) Connected() bool                                  { return false }
+func (quiet) Connected() bool                                { return false }
 func (quiet) SendText(context.Context, string, string) error { return nil }
 
 // TestAccuracyAgent sends every line to the agent, with the built-in parser, on a fresh demo shop,
