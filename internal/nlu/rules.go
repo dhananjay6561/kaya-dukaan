@@ -649,9 +649,9 @@ func guessName(toks, canon []string) string {
 				start = 0
 			}
 			var name []string
-			for _, t := range toks[start:i] {
+			for j, t := range toks[start:i] {
 				ct := Canon(t)
-				if isNumStr(t) || numberWords[ct] != 0 || fillerWords[ct] || yesWords[ct] || ackWords[ct] || hindiMarkers[ct] && !honorifics[ct] || ct == "aur" || ct == "and" || ct == "how" || ct == "much" || ct == "does" {
+				if isNumStr(t) || numberWords[ct] != 0 && numberContext(toks, start+j, false) || fillerWords[ct] || yesWords[ct] || ackWords[ct] || hindiMarkers[ct] && !honorifics[ct] || ct == "aur" || ct == "and" || ct == "how" || ct == "much" || ct == "does" {
 					name = nil
 					continue
 				}

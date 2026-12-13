@@ -35,6 +35,62 @@ const (
 var fractions = map[string]float64{"dedh": 1.5, "derh": 1.5, "dhai": 2.5, "adhai": 2.5, "dhaai": 2.5}
 var fractionAdds = map[string]float64{"sava": 0.25, "sawa": 0.25, "sade": 0.5, "sadhe": 0.5, "saade": 0.5, "saadhe": 0.5, "paune": -0.25}
 
+// southNumbers are Kannada and Tamil number words, in their script and typed in roman. A hundred or
+// a thousand said with its count ("ಇನ್ನೂರು", "ஐநூறு", "ரெண்டாயிரம்") is one word.
+var southNumbers = map[int64]string{
+	1:           "ಒಂದು ondu ஒன்று ஒன்னு ondru onnu ஒரு oru",
+	2:           "ಎರಡು eradu yeradu இரண்டு ரெண்டு irandu rendu",
+	3:           "ಮೂರು mooru மூன்று மூணு moondru moonu",
+	4:           "ನಾಲ್ಕು naalku நான்கு நாலு naangu naalu",
+	5:           "ಐದು aidu அஞ்சு ஐந்து anju ainthu aindhu",
+	6:           "ಆರು aaru ஆறு",
+	7:           "ಏಳು elu yelu ஏழு ezhu",
+	8:           "ಎಂಟು entu yentu எட்டு ettu",
+	9:           "ಒಂಬತ್ತು ombattu ஒன்பது onbathu",
+	10:          "ಹತ್ತು hattu பத்து pathu",
+	11:          "ಹನ್ನೊಂದು hannondu பதினொன்று பதினொன்னு pathinonnu",
+	12:          "ಹನ್ನೆರಡು hanneradu பன்னிரண்டு பன்னெண்டு pannirandu pannendu",
+	13:          "ಹದಿಮೂರು hadimooru பதின்மூன்று பதிமூணு pathimoonu",
+	14:          "ಹದಿನಾಲ್ಕು hadinaalku பதினான்கு பதினாலு pathinaalu",
+	15:          "ಹದಿನೈದು hadinaidu பதினைந்து பதினஞ்சு pathinanju pathinainthu",
+	16:          "ಹದಿನಾರು hadinaaru பதினாறு pathinaaru",
+	17:          "ಹದಿನೇಳು hadinelu பதினேழு pathinezhu",
+	18:          "ಹದಿನೆಂಟು hadinentu பதினெட்டு pathinettu",
+	19:          "ಹತ್ತೊಂಬತ್ತು hattombattu பத்தொன்பது pathonbathu",
+	20:          "ಇಪ್ಪತ್ತು ippattu இருபது irupathu",
+	30:          "ಮೂವತ್ತು moovattu முப்பது muppathu",
+	40:          "ನಲವತ್ತು nalavattu நாற்பது naarpathu",
+	50:          "ಐವತ್ತು aivattu ஐம்பது aimbathu",
+	60:          "ಅರವತ್ತು aravattu அறுபது arupathu",
+	70:          "ಎಪ್ಪತ್ತು eppattu எழுபது ezhupathu",
+	80:          "ಎಂಬತ್ತು embattu எண்பது enbathu",
+	90:          "ತೊಂಬತ್ತು tombattu தொண்ணூறு thonnooru",
+	200:         "ಇನ್ನೂರು innooru இருநூறு irunooru",
+	300:         "ಮುನ್ನೂರು munnooru முன்னூறு முந்நூறு",
+	400:         "ನಾನೂರು naanooru நானூறு",
+	500:         "ಐನೂರು ainooru ஐநூறு",
+	600:         "ಆರುನೂರು aarunooru அறுநூறு arunooru",
+	700:         "ಏಳುನೂರು elunooru எழுநூறு ezhunooru",
+	800:         "ಎಂಟುನೂರು entunooru எண்ணூறு ennooru",
+	900:         "ಒಂಬೈನೂರು ombainooru தொள்ளாயிரம் thollaayiram",
+	2000:        "இரண்டாயிரம் ரெண்டாயிரம் irandaayiram rendaayiram",
+	3000:        "மூவாயிரம் moovaayiram",
+	4000:        "நாலாயிரம் naalaayiram",
+	5000:        "ஐயாயிரம் ஐந்தாயிரம் அஞ்சாயிரம் aiyaayiram anjaayiram",
+	6000:        "ஆறாயிரம் aaraayiram",
+	7000:        "ஏழாயிரம் ezhaayiram",
+	8000:        "எட்டாயிரம் ettaayiram",
+	9000:        "ஒன்பதாயிரம் onbathaayiram",
+	10000:       "பத்தாயிரம் pathaayiram",
+	mulHundred:  "ನೂರು nooru நூறு",
+	mulThousand: "ಸಾವಿರ saavira ஆயிரம் aayiram",
+	mulLakh:     "ಲಕ್ಷ laksha லட்சம் இலட்சம் latcham lacham",
+}
+
+// southJoined are the forms a Kannada or Tamil number takes before the next one: "ಇನ್ನೂರ ಐವತ್ತು"
+// (250), "நூற்றி இருபது" (120), "ஆயிரத்து ஐநூறு" (1500), "ಎರಡು ಸಾವಿರದ ಐನೂರು" (2500).
+var southJoined = [][2]string{{"nuru", "nura"}, {"nuru", "nutri"}, {"nuru", "nutru"}, {"ayiram", "ayirathu"}, {"ayiram", "ayirathi"}, {"savira", "savirada"}}
+
 // beforeUnit are amounts said only before a unit: "aadha kilo", "paav kilo". "Ek paav" is a unit.
 var beforeUnit = map[string]float64{"adha": 0.5, "adhi": 0.5, "adhe": 0.5, "half": 0.5, "pav": 0.25, "pao": 0.25, "pau": 0.25, "quarter": 0.25}
 
@@ -63,6 +119,17 @@ func init() {
 	}
 	for _, w := range []string{"lakh", "lac", "lakhs"} {
 		numberWords[Canon(w)] = mulLakh
+	}
+	for v, words := range southNumbers {
+		for _, w := range strings.Fields(words) {
+			c := Canon(w)
+			numberWords[c] = v
+			for _, j := range southJoined {
+				if stem, ok := strings.CutSuffix(c, j[0]); ok {
+					numberWords[stem+j[1]] = v
+				}
+			}
+		}
 	}
 	// "do" is also "do" (give) in "likh do"; "so" collides with English. Handled by context in Numbers.
 }
@@ -156,6 +223,11 @@ func Numbers(toks []string) []Number {
 				break
 			}
 			switch {
+			case v >= 1000:
+				// A Tamil thousand said with its count, "ரெண்டாயிரம்".
+				unclear = unclear || current != 0 || lastBig != 0 && lastBig <= 1000
+				total += float64(v)
+				current, lastBig = 0, 1000
 			case v > 0:
 				if got && current > 0 && current < 10 && v >= 10 && v < 100 && !words2(toks, start, i) {
 					// "two fifty" -> 250
@@ -236,6 +308,9 @@ func numberContext(toks []string, i int, inNumber bool) bool {
 		return true
 	case "so":
 		return inNumber
+	case "anju":
+		// The Tamil five is also a name: "Anju ne 200 liya".
+		return inNumber || i+1 >= len(toks) || !particles[Canon(toks[i+1])] && !honorifics[Canon(toks[i+1])]
 	case "ek":
 		return true
 	}
