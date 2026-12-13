@@ -10,6 +10,22 @@ import (
 	"time"
 )
 
+func TestAMessageIsMarkedReadOnlyOnceHandledAndAnswered(t *testing.T) {
+	var steps []string
+	c := newClient(slog.New(slog.NewTextHandler(io.Discard, nil)), func(context.Context, Incoming) (*Outgoing, error) {
+		steps = append(steps, "handled")
+		return nil, errors.New("down")
+	}, nil)
+	c.retryWaits = nil
+	c.OnFail = func(error) string { return "try again" }
+	c.answer(context.Background(), Incoming{Text: "Ramesh ne 500 diye"}, func(out *Outgoing) {
+		steps = append(steps, "replied "+out.Text)
+	}, func() { steps = append(steps, "read") })
+	if fmt.Sprint(steps) != "[handled replied try again read]" {
+		t.Fatalf("steps %v", steps)
+	}
+}
+
 func TestAFailedMessageIsTriedAgainOrAnswered(t *testing.T) {
 	calls := 0
 	fails := 0
