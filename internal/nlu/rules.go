@@ -306,7 +306,7 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		kind = AddCredit
 	case countIn(canon, weakPay) > 0:
 		kind = Payment
-		if has(canon, "ko") && !has(canon, "se") {
+		if personKo(canon) && !has(canon, "se") {
 			kind = AddCredit
 		}
 		conf = 0.8
@@ -342,6 +342,30 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		return in
 	}
 	return in
+}
+
+var (
+	dayWords = set("aaj kal parso narso subah sham shaam raat dopahar somvar mangalvar budhvar guruvar shukravar shanivar ravivar itvar monday tuesday wednesday thursday friday saturday sunday")
+	ordinals = set("st nd rd th")
+)
+
+// personKo reports a "ko" that says who was given something ("Raju ko 300 diye"), not when ("15
+// tarikh ko", "kal ko", "15th ko").
+func personKo(canon []string) bool {
+	for i, c := range canon {
+		if c != "ko" {
+			continue
+		}
+		if i == 0 {
+			return true
+		}
+		prev := canon[i-1]
+		if timeWords[prev] || dayWords[prev] || isNumStr(prev) || ordinals[prev] && i > 1 && isNumStr(canon[i-2]) {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // orderChange reads a new quantity given in answer to "<distributor> ko 5 bori bhejun?": "sirf 2 bori",
