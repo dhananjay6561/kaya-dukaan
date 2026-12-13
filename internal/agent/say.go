@@ -270,6 +270,14 @@ var (
 		line{"👍 Theek hai!", "👍 ठीक है!", "👍 Okay!"},
 		line{"Theek hai!", "ठीक है!", "Okay!"},
 	}
+	rOrderAgain = rich{
+		line{"Order bhejun? Bhejna ho to 'Haan' boliye.", "ऑर्डर भेजूँ? भेजना हो तो 'हाँ' बोलिए।", "Send the order? Say 'yes' to send it."},
+		line{"Order bhejun? Bhejna ho to haan boliye.", "ऑर्डर भेजूँ? भेजना हो तो हाँ बोलिए।", "Send the order? Say yes to send it."},
+	}
+	rRemindAgain = rich{
+		line{"Yaad dilaun? Bhejna ho to 'Haan' boliye.", "याद दिलाऊँ? भेजना हो तो 'हाँ' बोलिए।", "Send reminders? Say 'yes' to send them."},
+		line{"Yaad dilaun? Bhejna ho to haan boliye.", "याद दिलाऊँ? भेजना हो तो हाँ बोलिए।", "Send reminders? Say yes to send them."},
+	}
 	rSaved      = rich{line{"✅ Likh diya!", "✅ लिख दिया!", "✅ Saved!"}, line{}}
 	rFirstKhata = rich{
 		line{

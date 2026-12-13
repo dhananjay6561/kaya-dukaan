@@ -233,7 +233,7 @@ func (t *turn) chooseHelper(ctx context.Context, pe pendingEntry) (*Reply, error
 		}
 		return t.dropHelper(ctx, chosen[0])
 	}
-	if t.intent.Type == nlu.Yes || t.intent.Type == nlu.Unknown {
+	if agrees(t.intent) || t.intent.Type == nlu.Unknown {
 		var left []store.Member
 		for _, o := range pe.Options {
 			if h, ok := asked[o.ID]; ok {
@@ -249,7 +249,7 @@ func (t *turn) chooseHelper(ctx context.Context, pe pendingEntry) (*Reply, error
 
 // confirmHelper removes the one helper after the owner's "haan" to "98xxxx12 ko hata dun?".
 func (t *turn) confirmHelper(ctx context.Context, pe pendingEntry) (*Reply, error) {
-	if t.intent.Type != nlu.Yes || len(pe.Options) != 1 {
+	if !agrees(t.intent) || len(pe.Options) != 1 {
 		return nil, nil
 	}
 	if err := t.a.Store.ClearPending(ctx, t.shop.ID); err != nil {
