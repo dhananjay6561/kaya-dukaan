@@ -1206,7 +1206,7 @@ func (t *turn) stock(ctx context.Context) (*Reply, error) {
 	}
 	prod := t.findProduct(t.intent.Product)
 	if prod == nil {
-		return t.say(lWhichProduct).with("ask", nil), nil
+		return t.notStocked(t.intent.Product), nil
 	}
 	data := stockCard(prod, prod.Stock, 0)
 	name, left := same(prod.Name), amt(prod.Stock, prod.Unit, prod.Packs)
@@ -1228,6 +1228,15 @@ func (t *turn) stock(ctx context.Context) (*Reply, error) {
 		return t.say(lStockOutAsk.fl(name, same(o.Distributor), order)).with("order_confirm", []pendingOrder{o}, "Haan, bhej do", "Nahi"), nil
 	}
 	return t.say(lStockLowAsk.fl(name, left, same(o.Distributor), order)).with("order_confirm", []pendingOrder{o}, "Haan, bhej do", "Nahi"), nil
+}
+
+// notStocked answers a stock line about goods the shop does not keep, or asks which goods when
+// none were named.
+func (t *turn) notStocked(said string) *Reply {
+	if name := cleanName(said); name != "" {
+		return t.say(lNotStocked.f(name)).with("unknown", nil)
+	}
+	return t.say(lWhichProduct).with("ask", nil)
 }
 
 // stockCard is the dashboard card for a product's stock, with the amounts already said.
@@ -1271,7 +1280,7 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	in := t.intent
 	prod := t.findProduct(in.Product)
 	if prod == nil {
-		return t.say(lWhichProduct).with("ask", nil), nil
+		return t.notStocked(in.Product), nil
 	}
 	if in.Qty <= 0 && in.QtyTooBig {
 		return t.say(qtyTooBig().join(lAskQty.f(prod.Name, prod.Unit))).with("ask", nil), nil

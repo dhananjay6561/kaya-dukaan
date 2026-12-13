@@ -81,6 +81,7 @@ var (
 	lFailedMaybe    = line{"Abhi kuch dikkat aa gayi. Dobara bhejne se pehle 'status batao' bolkar dekh lijiye ki kya likha gaya.", "अभी कुछ दिक्कत आ गई। दोबारा भेजने से पहले स्टेटस बताओ बोलकर देख लीजिए कि क्या लिखा गया।", "Something went wrong. Before sending it again, say 'status' to see what was saved."}
 	lSlowDown       = line{"Thoda ruk kar boliye, main ek-ek karke likh rahi hoon.", "थोड़ा रुककर बोलिए, मैं एक-एक करके लिख रही हूँ।", "Please slow down a little, I'm writing them one by one."}
 	lOrderAskShort  = line{"%s ko %s ka order bhejun?", "%s को %s का ऑर्डर भेजूँ?", "Send %s an order for %s?"}
+	lNotStocked     = line{"%s aapke stock mein nahi hai.", "%s आपके स्टॉक में नहीं है।", "%s isn't in your stock."}
 	lStockOut       = line{"%s ka stock khatam ho gaya hai.", "%s का स्टॉक खत्म हो गया है।", "%s is out of stock."}
 	lStockOutAsk    = line{"%s ka stock khatam ho gaya hai. %s ko %s ka order bhejun?", "%s का स्टॉक खत्म हो गया है। %s को %s का ऑर्डर भेजूँ?", "%[1]s is out of stock. Send %[2]s an order for %[3]s?"}
 	lStockNowOut    = line{"%s ki %s ghata di. Ab %s ka stock khatam ho gaya.", "%s की %s घटा दी। अब %s का स्टॉक खत्म हो गया।", "Took %[2]s of %[1]s off. %[3]s is now out of stock."}
