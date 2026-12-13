@@ -213,9 +213,19 @@ func main() {
 		log.Error("http", "err", err)
 		os.Exit(1)
 	}
+	turns, cancel := context.WithTimeout(context.Background(), turnsGrace)
+	defer cancel()
+	if err := ag.Shutdown(turns); err != nil {
+		log.Warn("turns still running at shutdown were cut", "err", err)
+	}
 }
 
-const shutdownGrace = 5 * time.Second
+// shutdownGrace is how long open requests get at shutdown; turnsGrace is how long the turns they
+// started then get to finish writing before the database closes.
+const (
+	shutdownGrace = 5 * time.Second
+	turnsGrace    = 20 * time.Second
+)
 
 // audioPerDay caps the voice notes one shop keeps in a day, so a flood of notes cannot fill the disk.
 const audioPerDay = 20 << 20
