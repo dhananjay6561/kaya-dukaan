@@ -18,8 +18,7 @@ func TestTagOnlyForModelsThatReadTags(t *testing.T) {
 	if got := NewElevenLabs("k", "v", o).body("नमस्ते")["text"]; got != "[warm, friendly] नमस्ते" {
 		t.Fatalf("v3 text: %q", got)
 	}
-	o.Model = "eleven_flash_v2_5"
-	flash := NewElevenLabs("k", "v", o)
+	flash := NewElevenLabs("k", "v", DefaultOptions())
 	if got := flash.body("नमस्ते")["text"]; got != "नमस्ते" {
 		t.Fatalf("a model without tag support would read the tag aloud: %q", got)
 	}
@@ -28,6 +27,17 @@ func TestTagOnlyForModelsThatReadTags(t *testing.T) {
 	}
 	if _, ok := v4.body("x")["voice_settings"].(map[string]any)["style"]; ok {
 		t.Fatal("tag models take direction from the tag, not style")
+	}
+}
+
+func TestFlashIsTheDefaultVoice(t *testing.T) {
+	o := DefaultOptions()
+	if o.Model != "eleven_flash_v2_5" {
+		t.Fatalf("default model %q, want Flash", o.Model)
+	}
+	b := NewElevenLabs("k", "v", o).body("likh diya")
+	if b["model_id"] != "eleven_flash_v2_5" || b["text"] != "likh diya" {
+		t.Fatalf("the default request is %v", b)
 	}
 }
 
