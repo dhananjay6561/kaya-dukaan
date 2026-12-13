@@ -15,8 +15,10 @@ type Rules struct{}
 func (Rules) Name() string { return EngineRules }
 
 var (
-	yesWords      = set("haan ha han haa hanji haanji ok okay theek thik yes yeah yep sure bilkul chalega sahi correct right done kardo")
-	noWords       = set("nahi nahin na mat no nope rehne cancel nako illa")
+	yesWords      = set("haan ha han haa hanji haanji yes yeah yep yup sure bilkul haudu houdu aama aamam ಹೌದು ஆமா ஆம்")
+	ackWords      = set("ok okay oke k kk theek thik sahi achha accha achcha done noted hmm correct right fine chalega sari seri ಸರಿ சரி")
+	sendWords     = set("bhej bhejo bhejdo bhejiye kar karo kardo kijiye dilao send go")
+	noWords       = set("nahi nahin na mat no nope rehne cancel nako illa illai beda venda vendam ಇಲ್ಲ ಬೇಡ இல்லை வேண்டாம்")
 	fillerWords   = set("do de ji bhai hai haan kar karo bhej bhejo dijiye please plz ab abhi")
 	firstWords    = set("pehla pehle pahla first ek 1")
 	secondWords   = set("dusra doosra second do 2")
@@ -120,6 +122,9 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		canon[i] = Canon(t)
 	}
 	if len(toks) == 0 {
+		if ackMarks(text) {
+			in.Type, in.Confidence = Ack, 0.9
+		}
 		return in
 	}
 
@@ -128,10 +133,13 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 	}
 
 	short := len(toks) <= 5
-	if short && c.Asking == "" && len(toks) <= 3 && countIn(canon, yesWords)+countIn(canon, noWords) > 0 && len(Numbers(toks)) == 0 && len(FindNames(toks, c.Customers)) == 0 && len(FindNames(toks, c.Products)) == 0 {
+	if short && c.Asking == "" && len(toks) <= 3 && countIn(canon, yesWords)+countIn(canon, noWords)+countIn(canon, ackWords) > 0 && len(Numbers(toks)) == 0 && len(FindNames(toks, c.Customers)) == 0 && len(FindNames(toks, c.Products)) == 0 {
 		in.Type, in.Confidence = Yes, 0.9
-		if countIn(canon, noWords) > 0 {
+		switch {
+		case countIn(canon, noWords) > 0:
 			in.Type = No
+		case countIn(canon, yesWords) == 0:
+			in.Type = Ack
 		}
 		return in
 	}
@@ -148,8 +156,8 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 			in.Type, in.Choice, in.Confidence = Yes, 2, 0.9
 			return in
 		}
-		if countIn(canon, yesWords) > 0 || (countIn(canon, fillerWords) == len(canon)) {
-			in.Type, in.Confidence = Yes, 0.95
+		if a := answer(canon); a != "" {
+			in.Type, in.Confidence = a, 0.95
 			return in
 		}
 	}
@@ -318,6 +326,51 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		return in
 	}
 	return in
+}
+
+// answer reads a short reply to a question as a clear yes ("haan", "bhej do", "ok bhej do") or a bare
+// acknowledgement ("ok", "theek hai"), which may only mean the owner heard it. "" is neither.
+func answer(canon []string) string {
+	switch {
+	case countIn(canon, yesWords) > 0:
+		return Yes
+	case countIn(canon, ackWords) > 0 && countIn(canon, sendWords) == 0:
+		return Ack
+	case countIn(canon, ackWords) > 0 || countIn(canon, fillerWords) == len(canon):
+		return Yes
+	}
+	return ""
+}
+
+// ackMarks reports a message of only acknowledging emojis: 👍, 👌, 🆗, ✅, ✔️ or 🙏, in any skin tone.
+func ackMarks(text string) bool {
+	seen := false
+	for _, r := range text {
+		switch {
+		case strings.ContainsRune("👍👌🆗✅✔🙏", r):
+			seen = true
+		case r >= 0x1F3FB && r <= 0x1F3FF, r == 0xFE0F, r == 0x200D, unicode.IsSpace(r), unicode.IsPunct(r):
+		default:
+			return false
+		}
+	}
+	return seen
+}
+
+// BareAck reports a reply that only acknowledges ("ok", "theek hai", 👍) and is no clear yes.
+func BareAck(text string) bool {
+	toks := Tokens(text)
+	if len(toks) == 0 {
+		return ackMarks(text)
+	}
+	if len(toks) > 5 {
+		return false
+	}
+	canon := make([]string, len(toks))
+	for i, t := range toks {
+		canon[i] = Canon(t)
+	}
+	return answer(canon) == Ack && countIn(canon, noWords) == 0
 }
 
 var (
@@ -533,7 +586,7 @@ func guessName(toks, canon []string) string {
 			var name []string
 			for _, t := range toks[start:i] {
 				ct := Canon(t)
-				if isNumStr(t) || numberWords[ct] != 0 || fillerWords[ct] || yesWords[ct] || hindiMarkers[ct] && !honorifics[ct] || ct == "aur" || ct == "and" || ct == "how" || ct == "much" || ct == "does" {
+				if isNumStr(t) || numberWords[ct] != 0 || fillerWords[ct] || yesWords[ct] || ackWords[ct] || hindiMarkers[ct] && !honorifics[ct] || ct == "aur" || ct == "and" || ct == "how" || ct == "much" || ct == "does" {
 					name = nil
 					continue
 				}
@@ -584,7 +637,7 @@ func itemsSaid(toks, canon []string) string {
 
 // notAName are answers to a setup question that are something else: a question, a yes or no, or
 // something for the khata.
-var notAName = map[string]bool{Help: true, Yes: true, No: true, Undo: true, Pause: true, Resume: true, Status: true, Balance: true, Dues: true, Summary: true, Stock: true, StockIn: true, StockOut: true, Reorder: true, Remind: true}
+var notAName = map[string]bool{Help: true, Yes: true, No: true, Ack: true, Undo: true, Pause: true, Resume: true, Status: true, Balance: true, Dues: true, Summary: true, Stock: true, StockIn: true, StockOut: true, Reorder: true, Remind: true}
 
 var (
 	punctSep = regexp.MustCompile(`[,;।!]|\.\s`)
@@ -737,7 +790,7 @@ func ownerName(text string) string {
 				continue
 			}
 			name = append(name, titleCase(w))
-		case ownerStop[c] || hindiMarkers[c] || greetingWords[c] || yesWords[c]:
+		case ownerStop[c] || hindiMarkers[c] || greetingWords[c] || yesWords[c] || ackWords[c]:
 		default:
 			name = append(name, titleCase(w))
 		}
