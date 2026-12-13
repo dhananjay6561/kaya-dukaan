@@ -115,7 +115,6 @@ var (
 	lHelp           = line{"Aap bol sakte hain: udhaar likhna, paise jama karna, kisi ka baaki poochhna, stock ka order, aaj ka hisaab, ya 'galat hai, hata do'.", "आप बोल सकते हैं: उधार लिखना, पैसे जमा करना, किसी का बाकी पूछना, स्टॉक का ऑर्डर, आज का हिसाब, या 'गलत है, हटा दो'।", "You can say: add credit, record a payment, ask someone's balance, order stock, today's summary, or 'that's wrong, remove it'."}
 	lUnknown        = line{"Maaf kijiye, samajh nahi aaya. Aise boliye: 'Sharma ji ne 500 diye'.", "माफ़ कीजिए, समझ नहीं आया। ऐसे बोलिए: शर्मा जी ने पाँच सौ दिए।", "Sorry, I didn't get that. Try: 'Sharma paid 500'."}
 	lCancelled      = line{"Theek hai, cancel kar diya.", "ठीक है, कैंसल कर दिया।", "Okay, cancelled."}
-	lWhatFor        = line{"Kis baat ke liye? Boliye kya likhna hai.", "किस बात के लिए? बोलिए क्या लिखना है।", "For what? Tell me what to write."}
 	lHello          = line{"Namaste %s!", "नमस्ते %s!", "Hello %s!"}
 	lSuspended      = line{"Service abhi band hai. Dobara chalu karne ke liye admin se sampark karein.", "सर्विस अभी बंद है। दोबारा चालू करने के लिए एडमिन से संपर्क करें।", "Service is off right now. Please contact the admin to turn it back on."}
 	lPlanDue        = line{"Aapka plan khatam ho gaya hai, %s mein service ruk jayegi.", "आपका प्लान खत्म हो गया है, %s में सर्विस रुक जाएगी।", "Your plan has ended. Service stops in %s."}
@@ -266,6 +265,10 @@ var (
 	rSwitched = rich{
 		line{"Theek hai 🙂", "ठीक है 🙂", "Sure 🙂"},
 		line{"Theek hai.", "ठीक है।", "Sure."},
+	}
+	rOkay = rich{
+		line{"👍 Theek hai!", "👍 ठीक है!", "👍 Okay!"},
+		line{"Theek hai!", "ठीक है!", "Okay!"},
 	}
 	rSaved      = rich{line{"✅ Likh diya!", "✅ लिख दिया!", "✅ Saved!"}, line{}}
 	rFirstKhata = rich{

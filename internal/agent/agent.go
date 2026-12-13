@@ -667,8 +667,8 @@ func (t *turn) dispatch(ctx context.Context) (*Reply, error) {
 			return r, nil
 		}
 		return t.say(lHelp).with("help", nil), nil
-	case nlu.Yes, nlu.No:
-		return t.say(lWhatFor), nil
+	case nlu.Yes, nlu.Ack, nlu.No:
+		return sayRich(rOkay, t.lang), nil
 	}
 	if in.Customer != "" && in.Amount > 0 {
 		cust, call, _, _ := t.findCustomer(in.Customer)

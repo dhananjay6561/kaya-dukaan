@@ -24,6 +24,7 @@ const (
 	Status    = "status"
 	Yes       = "yes"
 	No        = "no"
+	Ack       = "ack"
 	Greeting  = "greeting"
 	Help      = "help"
 	Unknown   = "unknown"
