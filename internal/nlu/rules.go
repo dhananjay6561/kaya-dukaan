@@ -180,6 +180,9 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 	case anyOf(canon, "galat", "galti", "hata", "hatao", "hata do", "undo", "mita", "mitao", "wrong", "remove last") ||
 		(c.Asking == "" && has(canon, "cancel")):
 		in.Type, in.Confidence = Undo, 0.9
+		if in.Customer == "" {
+			in.Customer = undoName(toks, canon)
+		}
 		return in
 	case anyOf(canon, "ruk jao", "ruko", "ruk ja", "pause", "band karo", "stop"):
 		in.Type, in.Confidence = Pause, 0.9
@@ -322,6 +325,48 @@ var (
 	entryWords  = set("entry entri entries likha likhi likhe galat galti")
 	moneyWords  = set("udhar udhaar credit rupaye rupees rs")
 )
+
+var (
+	ofWords     = set("wali wala wale ki ke ka")
+	notOneWords = set("ye yeh wo woh is us galat entry entri meri mera apni apna")
+	pointWords  = set("aaj abhi kal upar upper neeche niche pehli pehla pehle doosri dusri doosra dusra teesri tisri pichhli pichhla pichhle aakhri akhri last previous agli agla wahi yahi wohi isi usi sabse")
+)
+
+// undoName is the name an undo is about when no khata matched it: "Mahesh" in "Mahesh wali entry
+// hata do", so a name Kaya does not know is never taken for no name at all. A pointing word ("aaj
+// wali", "upar wali", "pehli wali") names no one, and the undo is a plain one.
+func undoName(toks, canon []string) string {
+	for i := 1; i < len(canon); i++ {
+		if !ofWords[canon[i]] {
+			continue
+		}
+		start := max(0, i-2)
+		for j := start; j < i; j++ {
+			if pointWords[canon[j]] {
+				return ""
+			}
+		}
+		for j := start; j < i; j++ {
+			if notOneWords[canon[j]] || helperWords[canon[j]] || isNumStr(canon[j]) {
+				start = j + 1
+			}
+		}
+		if start < i {
+			return strings.Join(toks[start:i], " ")
+		}
+	}
+	return ""
+}
+
+// MentionsHelper reports whether text talks about a helper, as in "helper wali entry hata do".
+func MentionsHelper(text string) bool {
+	for _, t := range Tokens(text) {
+		if helperWords[Canon(t)] {
+			return true
+		}
+	}
+	return false
+}
 
 // helperIntent reads "Helper add karo", "Helpers dikhao", "helper hatao" and "98xxxx12 ko hatao".
 // A number alone only removes, so "hata do" after an entry is still an undo. A sentence about an
@@ -742,6 +787,21 @@ func saysWrongNumber(canon []string) bool {
 		return true
 	}
 	return false
+}
+
+// ReminderWord is a STOP or START that can only be about reminders: "stop", "unsubscribe", "mat
+// bhejo" or "start", never "band karo" or "chalu karo", which are also an owner's pause and resume.
+func ReminderWord(text string) string {
+	w, _ := Rules{}.ContactWants(context.Background(), text)
+	if w != WantStop && w != WantStart {
+		return ""
+	}
+	for _, t := range Tokens(text) {
+		if c := Canon(t); c == Canon("band") || c == Canon("chalu") {
+			return ""
+		}
+	}
+	return w
 }
 
 // ContactWants reads a message from a customer that is only "STOP", "band karo" or "mat bhejo" as

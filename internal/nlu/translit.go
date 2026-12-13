@@ -168,7 +168,7 @@ func endsInVowel(s syl) bool {
 
 // Canon reduces a roman word to a spelling-insensitive key: "Udhaar" and "udhar" both become "udhar".
 func Canon(word string) string {
-	w := strings.ToLower(word)
+	w := strings.ToLower(Normalize(word))
 	var b strings.Builder
 	for _, r := range w {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -195,7 +195,7 @@ func Canon(word string) string {
 // Tokens splits text into lowercase words, keeping digits joined ("1,140" -> "1140", "₹260" -> "260",
 // "260.50" -> "260.50").
 func Tokens(text string) []string {
-	text = strings.ToLower(Translit(text))
+	text = strings.ToLower(Translit(Normalize(text)))
 	text = strings.NewReplacer("₹", " ₹ ", "rs.", " rs ", "/-", " ").Replace(text)
 	var toks []string
 	var cur strings.Builder

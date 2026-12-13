@@ -274,7 +274,7 @@ func TestUndoPointingOutsideTheShopChangesNothing(t *testing.T) {
 		if err := r.st.RecordAction(ctx, b.shop, a.Kind, a.Summary, a.RefTable, a.RefID, nil); err != nil {
 			t.Fatal(err)
 		}
-		_, err := r.st.UndoLast(ctx, b.shop, time.Minute, nil)
+		_, err := r.st.UndoLast(ctx, b.shop, time.Minute, store.UndoScope{})
 		notFound(t, "undo of "+a.RefTable, err)
 		if mine, _ := r.st.Actions(ctx, b.shop, 1); mine[0].UndoneAt != nil {
 			t.Fatalf("shop b's %s action was marked undone though nothing changed", a.RefTable)

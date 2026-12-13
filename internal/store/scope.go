@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -28,12 +29,36 @@ func (s *Store) roles(ctx context.Context) (app, system string, err error) {
 // security only lets it read and write this shop's rows. Both settings end with the transaction, so a
 // pooled connection never carries a shop into the next request.
 func (s *Store) inShop(ctx context.Context, shopID int64, fn func(pgx.Tx) error) error {
+	if cur, ok := ctx.Value(atomicKey{}).(*atomicTx); ok {
+		if cur.shopID != shopID {
+			return fmt.Errorf("shop %d inside shop %d's transaction", shopID, cur.shopID)
+		}
+		return fn(cur.tx)
+	}
 	app, _, err := s.roles(ctx)
 	if err != nil {
 		return err
 	}
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{BeginQuery: "BEGIN; SET LOCAL ROLE " + pgx.Identifier{app}.Sanitize() +
 		"; SELECT set_config('app.shop_id', '" + strconv.FormatInt(shopID, 10) + "', true)"}, fn)
+}
+
+type atomicKey struct{}
+
+type atomicTx struct {
+	shopID int64
+	tx     pgx.Tx
+}
+
+// Atomic runs fn so that every call it makes for shopID shares one transaction: a change and its
+// undo record are kept together or not at all. Cross-shop calls inside fn are not part of it.
+func (s *Store) Atomic(ctx context.Context, shopID int64, fn func(ctx context.Context) error) error {
+	if _, ok := ctx.Value(atomicKey{}).(*atomicTx); ok {
+		return s.inShop(ctx, shopID, func(pgx.Tx) error { return fn(ctx) })
+	}
+	return s.inShop(ctx, shopID, func(tx pgx.Tx) error {
+		return fn(context.WithValue(ctx, atomicKey{}, &atomicTx{shopID: shopID, tx: tx}))
+	})
 }
 
 // inSystem runs fn as the system role, which sees every shop. Only the few calls that must work

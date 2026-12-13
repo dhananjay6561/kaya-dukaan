@@ -40,6 +40,8 @@ type ContactInput struct {
 	Text      string
 	Audio     []byte
 	AudioMime string
+	// Voice is a voice note that came without its audio, as one too big to download.
+	Voice bool
 	// Hear turns the voice note into text for the shop it goes to, "" when it cannot. It is only
 	// called once a shop that is not suspended will get the message.
 	Hear func(ctx context.Context, shop *store.Shop) (string, error)
@@ -80,7 +82,7 @@ func (a *Agent) Contact(ctx context.Context, in ContactInput) (reply string, han
 	if !a.contactAllow(in.Phone, time.Now()) {
 		return "", true, nil
 	}
-	msg := contactMsg{text: strings.TrimSpace(in.Text), voice: len(in.Audio) > 0, audio: in.Audio, mime: in.AudioMime}
+	msg := contactMsg{text: strings.TrimSpace(in.Text), voice: len(in.Audio) > 0 || in.Voice, audio: in.Audio, mime: in.AudioMime}
 	ref, msgs, picked, reply, err := a.routeContact(ctx, in.Phone, msg, refs)
 	if err != nil || ref == nil {
 		return reply, true, err
@@ -88,6 +90,22 @@ func (a *Agent) Contact(ctx context.Context, in ContactInput) (reply string, han
 	customer := slices.ContainsFunc(refs, func(r store.ContactRef) bool { return r.ShopID == ref.ShopID && r.Kind == store.KindCustomer })
 	reply, err = a.contactSaid(ctx, *ref, in, msgs, picked, customer)
 	return reply, true, err
+}
+
+// ReminderReply answers a STOP or START from a member of shop own that is meant for another shop
+// that reminded their number in the last store.FreshWindow: it is their opt-out as that shop's
+// customer, never a pause of their own shop. handled is false otherwise.
+func (a *Agent) ReminderReply(ctx context.Context, phone, text string, own int64) (string, bool, error) {
+	if nlu.ReminderWord(text) == "" {
+		return "", false, nil
+	}
+	refs, err := a.Store.ContactsByPhone(ctx, phone)
+	if err != nil || !slices.ContainsFunc(refs, func(r store.ContactRef) bool {
+		return r.ShopID != own && r.Kind == store.KindCustomer && r.Fresh
+	}) {
+		return "", false, err
+	}
+	return a.Contact(ctx, ContactInput{Phone: phone, Text: text})
 }
 
 // routeContact picks the shop a contact's message is for, among the shops that wrote to the number
@@ -275,7 +293,11 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 			wants[i] = a.contactWants(ctx, texts[i], !suspended)
 		}
 	}
-	defer a.lockShop(shop.ID)()
+	ctx, unlock, err := a.lockShop(ctx, shop.ID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	reply := ""
 	var forwards [][]line
 	for i, m := range msgs {

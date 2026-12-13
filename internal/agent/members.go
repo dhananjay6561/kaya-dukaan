@@ -282,21 +282,30 @@ func (t *turn) dropHelper(ctx context.Context, h store.Member) (*Reply, error) {
 
 // Join answers a 6-digit helper code sent to Kaya from phone, which belongs to fromShop (0 for a
 // number no shop knows). A number no shop knows joins the shop the code belongs to; a number that
-// belongs to a shop is refused. handled is false when the message is not a code to act on, so it
-// goes on as a normal message: any message for a known number whose code matches nothing, or once
-// the number or its shop has made too many wrong tries.
+// belongs to a shop is refused, and so is a code of a suspended shop. handled is false when the
+// message is not a code to act on, so it goes on as a normal message: any message for a known
+// number or a shop's customer or distributor whose code matches nothing ("100000" may be an
+// amount), or once the number or its shop has made too many wrong tries.
 func (a *Agent) Join(ctx context.Context, phone, text string, fromShop int64) (r *Reply, handled bool, err error) {
 	known := fromShop != 0
 	code := nlu.JoinCode(text)
 	if code == "" {
 		return nil, false, nil
 	}
+	quiet := known
+	if !known {
+		refs, err := a.Store.ContactsByPhone(ctx, phone)
+		if err != nil {
+			return nil, false, err
+		}
+		quiet = len(refs) > 0
+	}
 	lang := "hi"
 	if nlu.DetectLang(text) == "en" {
 		lang = "en"
 	}
 	if !a.codeTriesLeft(phone, fromShop, time.Now()) {
-		if known {
+		if quiet {
 			return nil, false, nil
 		}
 		return say(lCodeWait, lang).with("join", nil), true, nil
@@ -309,13 +318,21 @@ func (a *Agent) Join(ctx context.Context, phone, text string, fromShop int64) (r
 		}
 	}
 	shop, m, err := a.Store.Join(ctx, phone, code)
+	if errors.Is(err, store.ErrHeldEntries) {
+		if !a.askedToDrop(phone, time.Now()) {
+			return say(lJoinAskHeld.f(max(held, 1)), lang).with("join", nil), true, nil
+		}
+		shop, m, err = a.Store.JoinDroppingHeld(ctx, phone, code)
+	}
 	switch {
 	case errors.Is(err, store.ErrBadCode):
 		a.codeTried(phone, fromShop, time.Now())
-		if known {
+		if quiet {
 			return nil, false, nil
 		}
 		return say(lBadCode, lang).with("join", nil), true, nil
+	case errors.Is(err, store.ErrShopOff):
+		return suspendedLine(lang), true, nil
 	case errors.Is(err, store.ErrPhoneTaken):
 		a.codeTried(phone, fromShop, time.Now())
 		return say(lCodeTaken, lang).with("join", nil), true, nil
@@ -342,6 +359,31 @@ func (a *Agent) Join(ctx context.Context, phone, text string, fromShop int64) (r
 	a.finish(ctx, r)
 	return r, true, nil
 }
+
+// askedToDrop reports whether phone was told in the last joinAskFor that joining drops the entries
+// it said during setup, so sending the code again means yes. Otherwise it notes that it asks now.
+func (a *Agent) askedToDrop(phone string, now time.Time) bool {
+	a.rmu.Lock()
+	defer a.rmu.Unlock()
+	if a.joinAsks == nil {
+		a.joinAsks = map[string]time.Time{}
+	}
+	if at, ok := a.joinAsks[phone]; ok && now.Sub(at) < joinAskFor {
+		delete(a.joinAsks, phone)
+		return true
+	}
+	for p, at := range a.joinAsks {
+		if now.Sub(at) >= joinAskFor {
+			delete(a.joinAsks, p)
+		}
+	}
+	if len(a.joinAsks) < triedNumbers {
+		a.joinAsks[phone] = now
+	}
+	return false
+}
+
+const joinAskFor = 10 * time.Minute
 
 // startedBeforeJoining is the shop a number was still setting up, which joining deletes, and the
 // entries said during that setup, so the helper can be told to say them again and the dashboards

@@ -94,6 +94,11 @@ type Client struct {
 	sent    map[types.MessageID]time.Time
 	renews  int
 	queue   *chatQueue
+
+	// OnFail is the reply to a message Kaya could not handle, "" for none. retryWaits are the
+	// pauses before handling a message again after ErrTryAgain.
+	OnFail     func(err error) string
+	retryWaits []time.Duration
 }
 
 func New(ctx context.Context, dbURL string, log *slog.Logger, handler Handler) (*Client, error) {
@@ -133,6 +138,7 @@ func newClient(log *slog.Logger, handler Handler, newSession func(ctx context.Co
 		log: log, handler: handler, newSession: newSession,
 		renewDelay: 2 * time.Second, maxRenews: 6, waitQR: 5 * time.Second,
 		state: Starting, sent: map[types.MessageID]time.Time{}, queue: newChatQueue(time.Minute),
+		retryWaits: []time.Duration{2 * time.Second, 8 * time.Second, 30 * time.Second},
 	}
 }
 

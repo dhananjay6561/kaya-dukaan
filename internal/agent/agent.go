@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
@@ -46,9 +48,13 @@ type Agent struct {
 	su        signups
 
 	contactHits map[string][]time.Time
+	slowAt      map[int64]time.Time
+	joinAsks    map[string]time.Time
 
-	lmu   sync.Mutex
-	locks map[int64]*sync.Mutex
+	lmu     sync.Mutex
+	locks   map[int64]*sync.Mutex
+	holder  string
+	running atomic.Int64
 
 	Store     *store.Store
 	Parser    nlu.Parser
@@ -72,6 +78,8 @@ type Input struct {
 	Source        string
 	// Member is who is talking. nil on the dashboard, which acts as the owner.
 	Member *store.Member
+	// Admitted is set when the caller already counted the message with Admit.
+	Admitted bool
 }
 
 type Card struct {
@@ -139,46 +147,127 @@ func (d shopData) distributor(id *int64) *store.Distributor {
 	return nil
 }
 
-// lockShop serialises a shop's messages: a quick "haan" must not race the message it answers.
-func (a *Agent) lockShop(shopID int64) func() {
+// turnTimeout bounds a turn that no longer stops with its caller; a variable so tests need not wait.
+var turnTimeout = 3 * time.Minute
+
+// ErrNotHandled wraps an error from before Handle kept anything, so the message can be sent to
+// Handle again without writing twice.
+var ErrNotHandled = errors.New("message not handled")
+
+func notHandled(err error) error { return fmt.Errorf("%w: %w", ErrNotHandled, err) }
+
+// FailedLine is the reply to a message that failed: saying it again is safe when nothing was saved,
+// and otherwise the owner is asked to check what was written first. It needs no database, so it
+// is Hindi.
+func FailedLine(nothingSaved bool) string {
+	l := lFailedMaybe
+	if nothingSaved {
+		l = lFailedNothing
+	}
+	text, _ := l.in("hi")
+	return text
+}
+
+// lockShop serialises a shop's messages, on this instance and across every instance on the
+// database: a quick "haan" must not race the message it answers. The returned context ends when
+// the lock is lost, so the turn stops writing. A failure to get the lock wrote nothing.
+func (a *Agent) lockShop(ctx context.Context, shopID int64) (context.Context, func(), error) {
+	a.running.Add(1)
 	a.lmu.Lock()
 	if a.locks == nil {
 		a.locks = map[int64]*sync.Mutex{}
+		a.holder = rand.Text()
 	}
 	m := a.locks[shopID]
 	if m == nil {
 		m = &sync.Mutex{}
 		a.locks[shopID] = m
 	}
+	holder := a.holder
 	a.lmu.Unlock()
 	m.Lock()
-	return m.Unlock
+	held, unlock, err := a.Store.LockShop(ctx, shopID, holder)
+	if err != nil {
+		m.Unlock()
+		a.running.Add(-1)
+		return nil, nil, notHandled(err)
+	}
+	return held, func() {
+		unlock()
+		m.Unlock()
+		a.running.Add(-1)
+	}, nil
+}
+
+// Shutdown waits, until ctx ends, for the turns still running, then drops this instance's shop
+// leases, so another instance never waits for them to lapse.
+func (a *Agent) Shutdown(ctx context.Context) error {
+	t := time.NewTicker(10 * time.Millisecond)
+	defer t.Stop()
+	var waited error
+	for waited == nil && a.running.Load() > 0 {
+		select {
+		case <-ctx.Done():
+			waited = fmt.Errorf("%d turns still running: %w", a.running.Load(), ctx.Err())
+		case <-t.C:
+		}
+	}
+	a.lmu.Lock()
+	holder := a.holder
+	a.lmu.Unlock()
+	if holder == "" || a.Store == nil {
+		return waited
+	}
+	drop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return errors.Join(waited, a.Store.DropLocks(drop, holder))
 }
 
 // Handle takes one thing the owner said and returns Kaya's reply. Both sides are kept as messages.
+// A turn runs to its end even when the caller goes away, so a closed tab never cuts it between writes.
 func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, error) {
-	defer a.lockShop(shopID)()
-	shop, err := a.Store.Shop(ctx, shopID)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), turnTimeout)
+	defer cancel()
+	ctx, unlock, err := a.lockShop(ctx, shopID)
 	if err != nil {
 		return nil, err
+	}
+	defer unlock()
+	shop, err := a.Store.Shop(ctx, shopID)
+	if err != nil {
+		return nil, notHandled(err)
 	}
 	if shop == nil {
 		return nil, errors.New("shop not found")
 	}
 	if in.Member, err = a.member(ctx, shopID, in.Member); err != nil {
-		return nil, err
+		return nil, notHandled(err)
 	}
 	who := memberID(in.Member)
+	var slow *Reply
+	if !in.Admitted {
+		ok, r := a.Admit(shop, in)
+		if !ok && r == nil {
+			return a.slowDown(shop, in), nil
+		}
+		slow = r
+	}
 	if strings.TrimSpace(in.Text) != "" || in.AudioID != nil {
-		text := strings.TrimSpace(in.Text)
+		text, fits := nlu.CleanInput(in.Text)
+		if !fits {
+			text += "…"
+		}
 		if text == "" {
 			text = "…"
 		}
 		if _, err := a.Store.AddMessage(ctx, shopID, store.Message{Role: "owner", Text: text, Lang: in.Lang, AudioID: in.AudioID, Source: in.Source, MemberID: who}); err != nil {
-			return nil, err
+			return nil, notHandled(err)
 		}
 	}
-	r, err := a.respond(ctx, shop, in)
+	r := slow
+	if r == nil {
+		r, err = a.respond(ctx, shop, in)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		r, err = say(lNotSure, replyLang(shop.Lang, in.Text)).with("unsure", nil), nil
 	}
@@ -240,6 +329,39 @@ func (a *Agent) allow(shopID int64, now time.Time) bool {
 	}
 	a.hits[shopID] = append(kept, now)
 	return true
+}
+
+// Admit counts one message against the shop's rate limit, before anything is kept or heard. Past
+// the limit only the first message of a window gets the slow-down line; slow is nil for the rest,
+// which get no answer at all, so a flood never gets a flood of replies from Kaya's number.
+func (a *Agent) Admit(shop *store.Shop, in Input) (ok bool, slow *Reply) {
+	now := time.Now()
+	if a.allow(shop.ID, now) {
+		return true, nil
+	}
+	window := a.RateWindow
+	if window <= 0 {
+		window = time.Minute
+	}
+	a.rmu.Lock()
+	defer a.rmu.Unlock()
+	if a.slowAt == nil {
+		a.slowAt = map[int64]time.Time{}
+	}
+	if last, ok := a.slowAt[shop.ID]; ok && now.Sub(last) < window {
+		return false, nil
+	}
+	a.slowAt[shop.ID] = now
+	return false, a.slowDown(shop, in)
+}
+
+// slowDown is only ever Hindi or English, so a flood never costs a translation.
+func (a *Agent) slowDown(shop *store.Shop, in Input) *Reply {
+	lang := replyLang(inputLang(in.Lang, shop.Lang), in.Text)
+	if lang != "en" {
+		lang = "hi"
+	}
+	return say(lSlowDown, lang).with("limited", nil)
 }
 
 func (a *Agent) changed(shopID int64) {
@@ -378,9 +500,6 @@ func stalePending(p *store.Pending, shop *store.Shop) bool {
 func (a *Agent) respond(ctx context.Context, shop *store.Shop, in Input) (*Reply, error) {
 	text := strings.TrimSpace(in.Text)
 	lang := inputLang(in.Lang, shop.Lang)
-	if !a.allow(shop.ID, time.Now()) {
-		return say(lSlowDown, replyLang(lang, text)).with("limited", nil), nil
-	}
 	// A suspended shop gets one fixed line and nothing else; unlike the owner's pause, no word lifts it.
 	if shop.Billing.Status == billing.Suspended {
 		return suspendedLine(replyLang(lang, text)), nil
@@ -758,11 +877,15 @@ func (t *turn) newCustomer(ctx context.Context, pe pendingEntry, said string, au
 
 func (t *turn) openKhata(ctx context.Context, name string) (int64, error) {
 	aliases := []string{strings.ToLower(name)}
-	id, err := t.a.Store.CreateCustomer(ctx, t.shop.ID, name, aliases)
+	var id int64
+	err := t.a.Store.Atomic(ctx, t.shop.ID, func(ctx context.Context) error {
+		var err error
+		if id, err = t.a.Store.CreateCustomer(ctx, t.shop.ID, name, aliases); err != nil {
+			return err
+		}
+		return t.record(ctx, "customer", "Naya khata: "+name, "customers", id)
+	})
 	if err != nil {
-		return 0, err
-	}
-	if err := t.record(ctx, "customer", "Naya khata: "+name, "customers", id); err != nil {
 		return 0, err
 	}
 	t.data.customers = append(t.data.customers, store.Customer{ID: id, Name: name, Aliases: aliases})
@@ -789,17 +912,19 @@ func (t *turn) saveEntry(ctx context.Context, customerID int64, call, kind strin
 	if kind == nlu.Payment {
 		kind = "payment"
 	}
-	id, err := t.a.Store.AddEntry(ctx, t.shop.ID, customerID, kind, amount, items, said, audioID, t.in.Source, t.memberID())
+	var id int64
+	var cust *store.Customer
+	err := t.a.Store.Atomic(ctx, t.shop.ID, func(ctx context.Context) error {
+		var err error
+		if id, err = t.a.Store.AddEntry(ctx, t.shop.ID, customerID, kind, amount, items, said, audioID, t.in.Source, t.memberID()); err != nil {
+			return err
+		}
+		if cust, err = t.a.Store.Customer(ctx, t.shop.ID, customerID); err != nil {
+			return err
+		}
+		return t.record(ctx, "entry", fmt.Sprintf("%s %s · %s", rupees(amount), kindWord(kind).hi, cust.Name), "entries", id)
+	})
 	if err != nil {
-		return nil, err
-	}
-	cust, err := t.a.Store.Customer(ctx, t.shop.ID, customerID)
-	if err != nil {
-		return nil, err
-	}
-	kw := kindWord(kind)
-	summary := fmt.Sprintf("%s %s · %s", rupees(amount), kw.hi, cust.Name)
-	if err := t.record(ctx, "entry", summary, "entries", id); err != nil {
 		return nil, err
 	}
 	var r *Reply
@@ -1032,16 +1157,20 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	if in.Type == nlu.StockOut {
 		delta = -in.Qty
 	}
-	moveID, now, err := t.a.Store.MoveStock(ctx, t.shop.ID, prod.ID, delta, t.text)
-	if err != nil {
-		return nil, err
-	}
 	verb := "aaya"
 	if delta < 0 {
 		verb = "gaya"
 	}
-	summary := fmt.Sprintf("Stock: %+d %s %s (%s)", delta, prod.Unit, prod.Name, verb)
-	if err := t.record(ctx, "stock", summary, "stock_moves", moveID); err != nil {
+	var now int
+	err := t.a.Store.Atomic(ctx, t.shop.ID, func(ctx context.Context) error {
+		moveID, stock, err := t.a.Store.MoveStock(ctx, t.shop.ID, prod.ID, delta, t.text)
+		if err != nil {
+			return err
+		}
+		now = stock
+		return t.record(ctx, "stock", fmt.Sprintf("Stock: %+d %s %s (%s)", delta, prod.Unit, prod.Name, verb), "stock_moves", moveID)
+	})
+	if err != nil {
 		return nil, err
 	}
 	data := map[string]any{"product": prod.Name, "stock": now, "unit": prod.Unit, "reorder_level": prod.ReorderLevel, "delta": delta}
@@ -1138,37 +1267,55 @@ func (t *turn) placeOrders(ctx context.Context, orders []pendingOrder) (*Reply, 
 		}
 		byDist[o.DistributorID] = append(byDist[o.DistributorID], o)
 	}
-	var sentTo, savedFor []string
-	var placed []map[string]any
 	from := newSentFor(t.shop)
+	msgs := map[int64]string{}
 	for _, did := range distOrder {
-		list := byDist[did]
 		dist := t.data.distributor(&did)
 		var lines []string
-		for _, o := range list {
+		for _, o := range byDist[did] {
 			lines = append(lines, fmt.Sprintf("• %s: %d %s", o.Product, o.Qty, o.Unit))
 		}
-		msg := orderText(from, dist.Name, lines, dist.Phone == "" || t.a.repliesReach(ctx, dist.Phone))
+		msgs[did] = orderText(from, dist.Name, lines, dist.Phone == "" || t.a.repliesReach(ctx, dist.Phone))
+	}
+	ids := map[int64][]int64{}
+	err := t.a.Store.Atomic(ctx, t.shop.ID, func(ctx context.Context) error {
+		for _, did := range distOrder {
+			dist := t.data.distributor(&did)
+			for _, o := range byDist[did] {
+				pid := o.ProductID
+				id, err := t.a.Store.CreateOrder(ctx, t.shop.ID, did, &pid, o.Qty, o.Unit, msgs[did])
+				if err != nil {
+					return err
+				}
+				if err := t.record(ctx, "order", fmt.Sprintf("Order: %d %s %s → %s", o.Qty, o.Unit, o.Product, dist.Name), "orders", id); err != nil {
+					return err
+				}
+				ids[did] = append(ids[did], id)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var sentTo, savedFor []string
+	var placed []map[string]any
+	for _, did := range distOrder {
+		dist := t.data.distributor(&did)
 		sent := false
 		if t.a.Sender != nil && t.a.Sender.Connected() && dist.Phone != "" {
-			if err := t.a.Sender.SendText(ctx, dist.Phone, msg); err != nil {
+			if err := t.a.Sender.SendText(ctx, dist.Phone, msgs[did]); err != nil {
 				t.a.Log.Warn("order send failed", "err", err)
 			} else {
 				sent = true
 			}
 		}
-		for _, o := range list {
-			pid := o.ProductID
-			id, err := t.a.Store.CreateOrder(ctx, t.shop.ID, did, &pid, o.Qty, o.Unit, msg)
-			if err != nil {
-				return nil, err
-			}
+		for i, o := range byDist[did] {
+			id := ids[did][i]
 			if sent {
-				_ = t.a.Store.SetOrderStatus(ctx, t.shop.ID, id, "sent")
-			}
-			summary := fmt.Sprintf("Order: %d %s %s → %s", o.Qty, o.Unit, o.Product, dist.Name)
-			if err := t.record(ctx, "order", summary, "orders", id); err != nil {
-				return nil, err
+				if err := t.a.Store.SetOrderStatus(ctx, t.shop.ID, id, store.OrderSent); err != nil {
+					t.a.Log.Warn("order sent but not marked", "order", id, "err", err)
+				}
 			}
 			placed = append(placed, map[string]any{"id": id, "product": o.Product, "qty": o.Qty, "unit": o.Unit, "distributor": dist.Name, "sent": sent})
 		}
@@ -1339,17 +1486,36 @@ func (t *turn) sendReminders(ctx context.Context, ids []int64) (*Reply, error) {
 	return r.with("reminders", out), nil
 }
 
+// undo takes back the speaker's own last change. Only the owner reaches someone else's, by naming
+// the customer or the helper.
 func (t *turn) undo(ctx context.Context) (*Reply, error) {
-	var onlyBy *int64
-	if t.member.IsHelper() {
-		onlyBy = &t.member.ID
+	var customer *int64
+	if t.intent.Customer != "" {
+		cust, _, ties, newName := t.findCustomer(t.intent.Customer)
+		switch {
+		case len(ties) > 1:
+			return t.say(lNotSure).with("unsure", nil), nil
+		case cust == nil:
+			return t.say(lNoCustomer.f(newName)).with("unknown", nil), nil
+		}
+		customer = &cust.ID
 	}
-	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, onlyBy)
+	scope := store.UndoScope{By: t.memberID(), Customer: customer}
+	if !t.member.IsHelper() && customer != nil {
+		scope.By = nil
+	}
+	if !t.member.IsHelper() && nlu.MentionsHelper(t.text) {
+		scope.By, scope.Helpers = nil, true
+	}
+	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, scope)
 	if errors.Is(err, store.ErrNothingToUndo) {
 		return t.say(lNothingUndo).with("undo", nil), nil
 	}
 	if errors.Is(err, store.ErrNotYours) {
-		return t.say(lUndoNotYours).with("owner_only", nil), nil
+		if t.member.IsHelper() {
+			return t.say(lUndoNotYours).with("owner_only", nil), nil
+		}
+		return t.say(lUndoOthers.f(act.Summary)).with("undo", nil), nil
 	}
 	if err != nil {
 		return nil, err

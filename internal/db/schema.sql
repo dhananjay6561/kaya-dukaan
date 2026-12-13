@@ -258,3 +258,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_member ON sessions (member_id) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS sessions_shop ON sessions (shop_id);
+
+CREATE TABLE IF NOT EXISTS shop_locks (
+    shop_id     BIGINT PRIMARY KEY,
+    holder      TEXT NOT NULL,
+    until       TIMESTAMPTZ NOT NULL
+);

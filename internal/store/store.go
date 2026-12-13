@@ -242,11 +242,18 @@ func (s *Store) DemoShop(ctx context.Context) (*Shop, error) {
 }
 
 // CreateShop makes a shop with phone as its owner. shops.phone keeps a copy of the owner's number.
+// When the number's first messages arrive at once, the one shop they started is returned.
 func (s *Store) CreateShop(ctx context.Context, phone string) (*Shop, error) {
 	var sh *Shop
 	err := s.inSystem(ctx, func(tx pgx.Tx) error {
 		var err error
-		if sh, err = s.scanShop(tx.QueryRow(ctx, `INSERT INTO shops (phone) VALUES ($1) RETURNING `+shopCols, phone)); err != nil {
+		if sh, err = s.scanShop(tx.QueryRow(ctx, `INSERT INTO shops (phone) VALUES ($1) ON CONFLICT (phone) DO NOTHING RETURNING `+shopCols, phone)); err != nil {
+			return err
+		}
+		if sh == nil {
+			if sh, err = s.scanShop(tx.QueryRow(ctx, `SELECT `+shopCols+` FROM shops WHERE phone = $1`, phone)); err == nil && sh == nil {
+				err = ErrNotFound
+			}
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO shop_members (shop_id, phone, role) VALUES ($1, $2, 'owner')`, sh.ID, phone)
@@ -569,25 +576,39 @@ var (
 	ErrNotYours      = errors.New("someone else made the last change")
 )
 
-// UndoLast reverses the newest undoable action made within the window. With onlyBy set it reverses
-// that member's newest one, and ErrNotYours means only someone else's is left to undo.
-func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration, onlyBy *int64) (*Action, error) {
+// UndoScope narrows what UndoLast may reverse. By is the member asking: only their own change (for
+// the owner, a change written by nobody in particular counts as theirs), and ErrNotYours comes
+// with someone else's when only theirs is left. Customer keeps to that customer's entries, and
+// Helpers to changes a helper wrote.
+type UndoScope struct {
+	By       *int64
+	Customer *int64
+	Helpers  bool
+}
+
+// UndoLast reverses the newest undoable action in scope made within the window.
+func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration, scope UndoScope) (*Action, error) {
 	var a Action
 	err := s.inShop(ctx, shopID, func(tx pgx.Tx) error {
+		var mine bool
 		err := tx.QueryRow(ctx, `
-SELECT id, kind, summary, ref_table, ref_id, created_at, member_id
+SELECT id, kind, summary, ref_table, ref_id, created_at, member_id,
+       $3::bigint IS NULL OR COALESCE(member_id = $3, FALSE)
+         OR member_id IS NULL AND EXISTS (SELECT 1 FROM shop_members m WHERE m.id = $3 AND m.shop_id = $1 AND m.role = 'owner') AS mine
 FROM actions
 WHERE shop_id = $1 AND undone_at IS NULL AND ref_table IN ('entries', 'orders', 'stock_moves')
   AND created_at > now() - make_interval(secs => $2)
-ORDER BY COALESCE(member_id = $3, FALSE) DESC, id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds(), onlyBy).
-			Scan(&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt, &a.MemberID)
+  AND ($4::bigint IS NULL OR ref_table = 'entries' AND ref_id IN (SELECT e.id FROM entries e WHERE e.shop_id = $1 AND e.customer_id = $4))
+  AND (NOT $5 OR member_id IN (SELECT m.id FROM shop_members m WHERE m.shop_id = $1 AND m.role = 'helper'))
+ORDER BY mine DESC, id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds(), scope.By, scope.Customer, scope.Helpers).
+			Scan(&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt, &a.MemberID, &mine)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNothingToUndo
 		}
 		if err != nil {
 			return err
 		}
-		if onlyBy != nil && (a.MemberID == nil || *a.MemberID != *onlyBy) {
+		if !mine {
 			return ErrNotYours
 		}
 		switch a.RefTable {
@@ -609,6 +630,9 @@ FROM stock_moves m WHERE m.id = $1 AND m.shop_id = $2 AND p.id = m.product_id AN
 		_, err = tx.Exec(ctx, `UPDATE actions SET undone_at = now() WHERE id = $1 AND shop_id = $2`, a.ID, shopID)
 		return err
 	})
+	if errors.Is(err, ErrNotYours) {
+		return &a, err
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -737,6 +761,14 @@ func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data [
 	var id int64
 	err := s.shop(shopID).row(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, $2, $3) RETURNING id`, shopID, mime, data).Scan(&id)
 	return id, err
+}
+
+// AudioBytesSince is how many bytes of voice notes the shop kept in the last d.
+func (s *Store) AudioBytesSince(ctx context.Context, shopID int64, d time.Duration) (int64, error) {
+	var n int64
+	err := s.shop(shopID).row(ctx, `SELECT COALESCE(sum(octet_length(data)), 0)::bigint FROM audio
+WHERE shop_id = $1 AND created_at > now() - make_interval(secs => $2)`, shopID, d.Seconds()).Scan(&n)
+	return n, err
 }
 
 func (s *Store) Audio(ctx context.Context, shopID, id int64) (string, []byte, error) {

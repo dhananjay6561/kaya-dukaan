@@ -2,6 +2,7 @@ package wa
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,12 +16,18 @@ import (
 	kdstore "github.com/dhananjay6561/kaya-dukaan/internal/store"
 )
 
+// MaxAudioBytes is the biggest voice note Kaya downloads; a minute of a WhatsApp voice note is
+// about 100 KB.
+const MaxAudioBytes = 2 << 20
+
 type Incoming struct {
 	Phone     string
 	Name      string
 	Text      string
 	Audio     []byte
 	AudioMime string
+	// TooBig is a voice note over MaxAudioBytes, which is not downloaded.
+	TooBig bool
 }
 
 type Outgoing struct {
@@ -30,6 +37,10 @@ type Outgoing struct {
 }
 
 type Handler func(ctx context.Context, in Incoming) (*Outgoing, error)
+
+// ErrTryAgain marks a handler error from before anything was saved, so the message can be handled
+// again.
+var ErrTryAgain = errors.New("nothing was saved")
 
 func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	info := e.Info
@@ -48,6 +59,10 @@ func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	switch {
 	case msg.GetAudioMessage() != nil:
 		a := msg.GetAudioMessage()
+		if a.GetFileLength() > MaxAudioBytes {
+			in.TooBig, in.AudioMime = true, a.GetMimetype()
+			break
+		}
 		data, err := cli.Download(ctx, a)
 		if err != nil {
 			c.log.Warn("voice note download failed", "err", err)
@@ -61,27 +76,55 @@ func (c *Client) onMessage(ctx context.Context, e *events.Message) {
 	default:
 		return
 	}
-	_ = cli.MarkRead(ctx, []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender)
 	_ = cli.SendChatPresence(ctx, info.Chat, types.ChatPresenceComposing, types.ChatPresenceMediaAudio)
-
-	out, err := c.handler(ctx, in)
-	_ = cli.SendChatPresence(ctx, info.Chat, types.ChatPresencePaused, "")
-	if err != nil {
-		c.log.Warn("handling whatsapp message failed", "err", err)
-		return
-	}
-	if out == nil {
-		return
-	}
-	to := info.Chat
-	if len(out.Voice) > 0 {
-		if err := c.sendVoice(ctx, to, out.Voice, out.Seconds); err != nil {
-			c.log.Warn("voice reply failed", "err", err)
+	c.answer(ctx, in, func(out *Outgoing) {
+		_ = cli.SendChatPresence(ctx, info.Chat, types.ChatPresencePaused, "")
+		if out == nil {
+			return
 		}
-	}
-	if out.Text != "" {
-		if err := c.send(ctx, to, &waE2E.Message{Conversation: proto.String(out.Text)}); err != nil {
-			c.log.Warn("text reply failed", "err", err)
+		if len(out.Voice) > 0 {
+			if err := c.sendVoice(ctx, info.Chat, out.Voice, out.Seconds); err != nil {
+				c.log.Warn("voice reply failed", "err", err)
+			}
+		}
+		if out.Text != "" {
+			if err := c.send(ctx, info.Chat, &waE2E.Message{Conversation: proto.String(out.Text)}); err != nil {
+				c.log.Warn("text reply failed", "err", err)
+			}
+		}
+	}, func() { _ = cli.MarkRead(ctx, []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender) })
+}
+
+// answer handles in, sends what it says back with reply (nil for silence), and only then marks
+// the message read, so blue ticks never show on a message Kaya has not handled.
+func (c *Client) answer(ctx context.Context, in Incoming, reply func(*Outgoing), read func()) {
+	reply(c.handle(ctx, in))
+	read()
+}
+
+// handle runs the handler, again after a pause when it failed before saving anything, and turns a
+// final failure into the OnFail reply, so a message is never silently lost. The blue ticks only
+// show once it is handled.
+func (c *Client) handle(ctx context.Context, in Incoming) *Outgoing {
+	for try := 0; ; try++ {
+		out, err := c.handler(ctx, in)
+		if err == nil {
+			return out
+		}
+		c.log.Warn("handling whatsapp message failed", "err", err, "try", try+1)
+		if !errors.Is(err, ErrTryAgain) || try >= len(c.retryWaits) {
+			if c.OnFail == nil {
+				return nil
+			}
+			if text := c.OnFail(err); text != "" {
+				return &Outgoing{Text: text}
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(c.retryWaits[try]):
 		}
 	}
 }
