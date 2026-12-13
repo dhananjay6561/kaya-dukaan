@@ -48,3 +48,37 @@ func TestSouthScriptNameMatchesRomanName(t *testing.T) {
 		}
 	}
 }
+
+var southCtx = Context{
+	Customers: []Candidate{
+		{ID: 1, Name: "Ravi Kumar", Aliases: []string{"ravi", "ರವಿ", "ரவி"}},
+		{ID: 2, Name: "Meena Selvam", Aliases: []string{"meena", "ಮೀನಾ", "மீனா"}},
+		{ID: 3, Name: "Mohana", Aliases: []string{"ಮೋಹನ"}},
+	},
+	Products: []Candidate{
+		{ID: 1, Name: "Sakkare", Aliases: []string{"ಸಕ್ಕರೆ", "சர்க்கரை", "sugar"}},
+		{ID: 2, Name: "Akki", Aliases: []string{"ಅಕ್ಕಿ", "அரிசி", "arisi", "rice"}},
+	},
+}
+
+func TestSouthCaseEndingsStillName(t *testing.T) {
+	for text, want := range map[string]string{
+		"ರವಿಗೆ":        "ರವಿ",
+		"Ravige":       "ravi",
+		"ರವಿಯ":         "ರವಿ",
+		"ரவிக்கு":      "ரவி",
+		"Ravikku":      "ravi",
+		"மீனாவோட":      "மீனாவ",
+		"Meenaoda":     "meena",
+		"ಮೀನಾಗೆ":       "ಮೀನಾ",
+		"ಮೋಹನ":         "ಮೋಹನ",
+		"ரவியோட":       "ரவி",
+		"meenakku":     "meena",
+		"ರವಿ ಕುಮಾರ್ಗೆ": "ರವಿ ಕುಮಾರ್",
+	} {
+		in, _ := (Rules{}).Parse(context.Background(), text, "", southCtx)
+		if in.Customer != want {
+			t.Errorf("%q: customer %q, want %q", text, in.Customer, want)
+		}
+	}
+}
