@@ -17,7 +17,7 @@ var unitTable = map[string]string{
 	"ml":      "ml millilitre milliliter",
 	"dozen":   "dozen dozens darjan darjen dozan",
 	"piece":   "piece pieces pc pcs nag pis",
-	"bori":    "bori bora boriyan boriya bag bags katta kattha kattah katte",
+	"bori":    "bori bora boriyan boriya bag bags katta kattha kattah katte moote mootai moottai ಮೂಟೆ மூட்டை",
 	"peti":    "peti petiyan petiya carton cartons case",
 	"dibba":   "dibba dibbe dabba dabbe box boxes",
 	"packet":  "packet packets pack packs paket paiket",
