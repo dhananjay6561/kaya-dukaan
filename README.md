@@ -327,7 +327,7 @@ Index `entries_shop_customer` on `(shop_id, customer_id, created_at DESC)`, `ent
 | `data` | `BYTEA` | not null | The recording, played back from the ledger and the chat. At most 4 MB from the dashboard. |
 | `created_at` | `TIMESTAMPTZ` | not null, default `now()` | |
 
-Indexes `audio_shop` on `(shop_id)` and `audio_shop_created` on `(shop_id, created_at)`. Each shop may store 30 MB of recordings in any 24 hours; past that its messages are still taken and written, only without the recording. A recording is kept for 30 days, including the one behind a khata entry: after each new one is saved, up to 100 of that shop's older ones are deleted, and the messages and entries that pointed at them keep their text.
+Indexes `audio_shop` on `(shop_id)` and `audio_shop_created` on `(shop_id, created_at)`. Each shop may store 30 MB of recordings in any 24 hours. Past that a voice note is not heard at all (no speech to text): on WhatsApp the owner gets "आज के वॉइस नोट की सीमा पूरी हो गई। अभी लिखकर भेजिए, …", a customer's or distributor's note is passed on unheard, and the dashboard's Whisper route answers `429 audio_quota`. Text, and the dashboard's browser-recognised speech, are still written, only without the recording. A recording is kept for 30 days, including the one behind a khata entry: after each new one is saved, up to 100 of that shop's older ones are deleted, and the messages and entries that pointed at them keep their text.
 
 </details>
 
@@ -721,7 +721,7 @@ The server refuses what no real shop sends, so one page or script cannot fill th
 | --- | --- | --- |
 | A JSON body (`say`, `lang`, `/api/tts`, `pair-code`) | 16 KB | `413 too_large`, nothing saved |
 | A recording (`say`, `voice`) | 4 MB, and only an audio type (`audio/webm`, `audio/ogg`, `audio/mp4`, `audio/mpeg`, `audio/wav` and a few aliases; none or `application/octet-stream` is read from the file name) | `413 too_large` or `415 not_audio`, nothing saved and no speech to text |
-| A shop's recordings | 30 MB in any 24 hours, each kept 30 days | the message is still written, without its recording |
+| A shop's recordings | 30 MB in any 24 hours, each kept 30 days | a voice note is not heard (`429 audio_quota` on the dashboard, a "voice notes are used up" reply on WhatsApp); typed or browser-heard text is still written, without its recording |
 | A message kept in the chat | 600 characters (the rest is cut to "…", and Kaya says it was too long) | |
 | Text read out by `/api/tts` | 2000 characters | `413 too_large` |
 | Open live streams (`/api/events`, `/api/admin/events`) | 50 per client, 500 in all | `429 too_many_streams`; the dashboard tries again |

@@ -357,9 +357,13 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 			mime = "audio/ogg"
 		}
 		// The note is heard even when it cannot be kept (past the quota, or not a type a page can play).
-		if audioID, err := st.SaveAudio(ctx, shop.ID, mime, in.Audio); err == nil {
+		audioID, err := st.SaveAudio(ctx, shop.ID, mime, in.Audio)
+		switch {
+		case err == nil:
 			input.AudioID = &audioID
-		} else if !errors.Is(err, store.ErrAudioQuota) && !errors.Is(err, store.ErrNotAudio) {
+		case errors.Is(err, store.ErrAudioQuota):
+			return &wa.Outgoing{Text: agent.VoiceUsedUp(shop.Lang)}, nil
+		case !errors.Is(err, store.ErrNotAudio):
 			srv.Log.Warn("voice note not kept", "shop", shop.ID, "err", err)
 		}
 		if srv.Groq == nil {
@@ -402,6 +406,9 @@ func contactInput(srv *web.Server, in wa.Incoming) agent.ContactInput {
 	c := agent.ContactInput{Phone: in.Phone, Text: in.Text, Audio: in.Audio, AudioMime: in.AudioMime}
 	if len(in.Audio) > 0 && srv.Groq != nil {
 		c.Hear = func(ctx context.Context, shop *store.Shop) (string, error) {
+			if room, err := srv.Store.AudioRoom(ctx, shop.ID, len(in.Audio)); err != nil || !room {
+				return "", err
+			}
 			lang := shop.Lang
 			if lang == "" {
 				lang = "hi"

@@ -109,6 +109,7 @@ var (
 	lCancelled      = line{"Theek hai, cancel kar diya.", "ठीक है, कैंसल कर दिया।", "Okay, cancelled."}
 	lWhatFor        = line{"Kis baat ke liye? Boliye kya likhna hai.", "किस बात के लिए? बोलिए क्या लिखना है।", "For what? Tell me what to write."}
 	lHello          = line{"Namaste %s!", "नमस्ते %s!", "Hello %s!"}
+	lVoiceUsedUp    = line{"Aaj ke voice notes ki seema poori ho gayi. Abhi likh kar bhejiye, kuch der baad voice note phir chalega.", "आज के वॉइस नोट की सीमा पूरी हो गई। अभी लिखकर भेजिए, कुछ देर बाद वॉइस नोट फिर चलेगा।", "Voice notes for today are used up. Please type for now; voice notes work again in a while."}
 	lSuspended      = line{"Service abhi band hai. Dobara chalu karne ke liye admin se sampark karein.", "सर्विस अभी बंद है। दोबारा चालू करने के लिए एडमिन से संपर्क करें।", "Service is off right now. Please contact the admin to turn it back on."}
 	lPlanDue        = line{"Aapka plan khatam ho gaya hai, %s mein service ruk jayegi.", "आपका प्लान खत्म हो गया है, %s में सर्विस रुक जाएगी।", "Your plan has ended. Service stops in %s."}
 	lOwnerOnly      = line{"Ye sirf malik kar sakte hain.", "ये सिर्फ़ मालिक कर सकते हैं।", "Only the owner can do that."}

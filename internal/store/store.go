@@ -714,6 +714,14 @@ func (s *Store) LastKayaAt(ctx context.Context, shopID int64) (*time.Time, error
 	return at, err
 }
 
+// AudioRoom reports whether the shop may still keep n more bytes of recordings today; past that a
+// voice note is not heard either.
+func (s *Store) AudioRoom(ctx context.Context, shopID int64, n int) (bool, error) {
+	var used int64
+	err := s.shop(shopID).row(ctx, `SELECT COALESCE(sum(length(data)), 0) FROM audio WHERE shop_id = $1 AND created_at > now() - interval '1 day'`, shopID).Scan(&used)
+	return used+int64(n) <= s.AudioQuota.Day, err
+}
+
 // Ping checks that the database answers, as the app's own roles.
 func (s *Store) Ping(ctx context.Context) error {
 	var one int

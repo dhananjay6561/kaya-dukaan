@@ -73,6 +73,16 @@ func (a *Agent) offLineDue(shopID int64, m *store.Member, now time.Time) bool {
 	return true
 }
 
+// VoiceUsedUp is the reply to a voice note past the shop's recordings for the day, which Kaya does
+// not hear. Like the off line it is only Hindi or English.
+func VoiceUsedUp(lang string) string {
+	if lang != "en" {
+		lang = "hi"
+	}
+	text, _ := lVoiceUsedUp.in(lang)
+	return text
+}
+
 // OffLine is what a suspended shop is told, in its language.
 func OffLine(lang string) string { return suspendedLine(lang).Text }
 

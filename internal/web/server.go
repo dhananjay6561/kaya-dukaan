@@ -582,11 +582,14 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var audioID *int64
-	if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
-		audioID = &aid
-	} else if !errors.Is(err, store.ErrAudioQuota) {
+	if aid, err := s.Store.SaveAudio(ctx, id, mime, data); errors.Is(err, store.ErrAudioQuota) {
+		fail(w, http.StatusTooManyRequests, "audio_quota", agent.VoiceUsedUp("en"))
+		return
+	} else if err != nil {
 		s.broke(w, "db", err)
 		return
+	} else {
+		audioID = &aid
 	}
 	t, err := s.Transcribe(ctx, id, data, name, sttLang(lang))
 	if err != nil {
