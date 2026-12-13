@@ -227,6 +227,50 @@ CREATE TRIGGER zz_reply BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCTION 
 	}
 }
 
+func TestFailuresBeforeAnythingIsSavedAreToldSoAndOnlyTextIsTriedAgain(t *testing.T) {
+	h := newHub(t)
+	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := handleWhatsApp(gone, h.srv, h.ag, h.st, "", wa.Incoming{Phone: ownerA, Text: "Suresh ne 500 udhaar liya"}); !errors.Is(err, wa.ErrTryAgain) {
+		t.Fatalf("a number that could not be looked up is not tried again: %v", err)
+	}
+
+	h.withGroq(&fakeGroq{heard: "Ramesh ka kitna baaki hai", said: `{"intent":"unknown","confidence":0.1}`})
+	exec(`CREATE FUNCTION zz_audio() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audio down'; END $$;
+CREATE TRIGGER zz_audio BEFORE INSERT ON audio FOR EACH ROW EXECUTE FUNCTION zz_audio()`)
+	_, err := handleWhatsApp(ctx, h.srv, h.ag, h.st, "", wa.Incoming{Phone: ownerA, Audio: []byte("OggS fake"), AudioMime: "audio/ogg"})
+	if err == nil || errors.Is(err, wa.ErrTryAgain) || !strings.Contains(failReply(err), "लिखा नहीं गया") {
+		t.Fatalf("a voice note that could not be kept: %v, told %q", err, failReply(err))
+	}
+	exec(`DROP TRIGGER zz_audio ON audio`)
+
+	exec(`CREATE FUNCTION zz_down() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'database down'; END $$;
+CREATE TRIGGER zz_down BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCTION zz_down()`)
+	_, err = handleWhatsApp(ctx, h.srv, h.ag, h.st, "", wa.Incoming{Phone: ownerA, Audio: []byte("OggS fake"), AudioMime: "audio/ogg"})
+	if err == nil || errors.Is(err, wa.ErrTryAgain) || !strings.Contains(failReply(err), "लिखा नहीं गया") {
+		t.Fatalf("a voice note whose turn wrote nothing: %v, told %q", err, failReply(err))
+	}
+	exec(`DROP TRIGGER zz_down ON messages`)
+
+	if err := h.st.MakeSuspended(ctx, shop); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO shop_locks (shop_id, holder, until) VALUES ($1, 'other', now() + interval '1 minute')`, shop)
+	short, cancel2 := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel2()
+	if _, err := handleWhatsApp(short, h.srv, h.ag, h.st, "", wa.Incoming{Phone: ownerA, Text: "Suresh ne 500 udhaar liya"}); !errors.Is(err, wa.ErrTryAgain) {
+		t.Fatalf("a message that waited too long for the shop's lock is not tried again: %v", err)
+	}
+}
+
 func TestOnlyAMemberIsAskedToCheckWhatWasWritten(t *testing.T) {
 	h := newHub(t)
 	shop := h.openShop(ownerA, "Shree Ganesh Kirana")
