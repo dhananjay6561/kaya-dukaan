@@ -102,10 +102,10 @@ func capNumbers(in *Intent) {
 	}
 }
 
-var unclearNumberRe = regexp.MustCompile(`(^|[^\pL\pN])[-−]\d|\d[eE][+-]?\d|\d\.\d{3}|\d\.\d+\.\d`)
+var unclearNumberRe = regexp.MustCompile(`(^|[^\pL\pN])[-−]\d|\d[eE][+-]?\d|\d\.\d{3}|\d\.\d+\.\d|(^|[^\pL\pN.])\.\d`)
 
 // UnclearNumber reports a number Kaya should ask about instead of reading: a minus sign ("-500"),
-// an exponent ("1e9"), or a point that is not paise ("1.234", "1.2.3").
+// an exponent ("1e9"), or a point that is not paise ("1.234", "1.2.3", ".5").
 func UnclearNumber(text string) bool { return unclearNumberRe.MatchString(Translit(text)) }
 
 // guardNumbers keeps the amount and quantity of a parsed message inside what Kaya writes.
