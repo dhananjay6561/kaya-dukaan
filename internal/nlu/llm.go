@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -133,6 +134,9 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 		return Intent{}, fmt.Errorf("llm returned bad json: %w", err)
 	}
 	in.Engine = EngineLLM
+	if in.Amount > 0 && !amountSpoken(text, in.Amount, in.AmountSaid) {
+		in.Amount, in.AmountSaid = 0, ""
+	}
 	Sanitize(&in)
 	if in.Type == "" {
 		in.Type = Unknown
@@ -149,20 +153,22 @@ func (l LLM) Parse(ctx context.Context, text, langHint string, c Context) (Inten
 	if in.Type == RemoveHelper {
 		in.Helper = HelperRef(text)
 	}
-	if in.Amount > 0 && !amountSpoken(text, in.Amount, in.AmountSaid) {
-		in.Amount, in.AmountSaid = 0, ""
-	}
 	guardNumbers(&in, text)
 	return in, nil
 }
 
+// amountSpoken reports whether the model's amount is a number in the message, or comes from words
+// in it that read as that amount ("260.50" never vouches for 26050).
 func amountSpoken(text string, amount int64, said string) bool {
-	for _, n := range Numbers(Tokens(text)) {
-		if n.Int() == amount {
-			return true
-		}
+	same := func(n Number) bool { return n.Int() == amount }
+	if slices.ContainsFunc(Numbers(Tokens(text)), same) {
+		return true
 	}
-	return said != "" && strings.Contains(strings.ToLower(text), strings.ToLower(said))
+	if said == "" || !strings.Contains(strings.ToLower(text), strings.ToLower(said)) {
+		return false
+	}
+	nums := Numbers(Tokens(said))
+	return len(nums) == 0 || slices.ContainsFunc(nums, same)
 }
 
 const contactPrompt = `A customer of an Indian kirana shop replied on WhatsApp to an automatic payment reminder that "Kaya" sent on the shop's behalf. Decide only whether the customer asks to stop or to restart these reminder messages, or says the message reached the wrong number.
