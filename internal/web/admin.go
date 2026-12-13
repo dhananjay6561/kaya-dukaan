@@ -170,12 +170,12 @@ func ParseTrustProxy(v string) ([]netip.Prefix, error) {
 
 func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+		adminHeaders(w)
 		if s.AdminPassword == "" {
 			fail(w, http.StatusNotFound, "admin_off", "set ADMIN_PASSWORD to enable the admin page")
 			return
 		}
-		if r.Method != http.MethodGet && !sameOrigin(r) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
 			fail(w, http.StatusForbidden, "cross_site", "admin changes must come from the admin page")
 			return
 		}
@@ -267,7 +267,7 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 }
 
 func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+	adminHeaders(w)
 	if s.AdminPassword == "" {
 		fail(w, http.StatusNotFound, "admin_off", "set ADMIN_PASSWORD to enable the admin page")
 		return
@@ -364,7 +364,7 @@ func (s *Server) audit(r *http.Request, action string, shopID *int64, detail any
 func (s *Server) adminShops(w http.ResponseWriter, r *http.Request) {
 	o, err := s.Store.AdminShops(r.Context())
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, o)
@@ -373,7 +373,7 @@ func (s *Server) adminShops(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminAudit(w http.ResponseWriter, r *http.Request) {
 	list, err := s.Store.AuditLog(r.Context(), 50)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -392,10 +392,11 @@ func (s *Server) adminShopAction(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	before, err := s.Store.AdminShop(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	if before == nil {
+		s.audit(r, act.audit, &id, map[string]any{"result": "refused: not found"})
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 		return
 	}
@@ -426,7 +427,7 @@ func (s *Server) adminShopAction(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 	default:
 		s.Notify(id)
 		writeJSON(w, http.StatusOK, map[string]any{"shop": after, "audited": audited})

@@ -764,7 +764,7 @@ function renderWhatsApp() {
     html = `<div class="wa-text"><p><b>${esc(t("waOff"))}</b></p><p>${esc(t("waOffText"))}</p><p class="muted">${t("waOnHow")}</p></div>`;
   } else if (st.state === "connected") {
     html = `<div class="wa-text"><p><span class="led"></span> <b>${esc(t("waLinkedTo"))}${esc(st.phone)}</b></p><p>${esc(t("waLinkedText"))}</p></div>`;
-  } else if (S.cfg.login === "required") {
+  } else if (S.cfg.login === "required" || wa.can_link === false) {
     html = `<div class="wa-text"><p><b>${esc(t("waAdminOnly"))}</b></p><p class="muted">${esc(t("waAdminOnlyText"))}</p></div>`;
   } else if (st.state === "qr" && st.qr) {
     html = `<div class="wa"><img alt="${esc(t("qrAlt"))}" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>${esc(t("qrTitle"))}</b></p><p class="muted">${esc(t("qrHow"))}</p>

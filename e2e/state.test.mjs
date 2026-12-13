@@ -221,6 +221,22 @@ test("a pairing number typed into the whatsapp tab stays after switching the lan
   await page.close();
 });
 
+test("a page that cannot link kaya's whatsapp says who can, with no qr code or code form", async () => {
+  const page = await openPage();
+  const card = await page.evaluate(() => {
+    S.cfg.whatsapp = { enabled: true, can_link: false, status: { state: "qr", qr: "0123456789abcdef" } };
+    renderWhatsApp();
+    const c = document.querySelector("#waCard");
+    const shut = { told: c.textContent.includes(t("waAdminOnlyText")), img: !!c.querySelector("img"), form: !!c.querySelector("#pairForm, #waRepair") };
+    S.cfg.whatsapp.can_link = true;
+    renderWhatsApp();
+    return { shut, open: { img: !!c.querySelector("img"), form: !!c.querySelector("#pairForm") } };
+  });
+  assert.deepEqual(card.shut, { told: true, img: false, form: false });
+  assert.deepEqual(card.open, { img: true, form: true });
+  await page.close();
+});
+
 test("switching the language while kaya is writing keeps the mic saying so", async () => {
   const id = await freshDemo();
   const hold = holdOnce((r, url) => url.pathname === `/api/shops/${id}/say`, 3000);

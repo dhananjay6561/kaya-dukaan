@@ -248,9 +248,6 @@ func main() {
 // translation both run out their 8 s budgets; docker-compose.yml waits a little longer.
 const shutdownGrace = 30 * time.Second
 
-// audioPerDay caps the voice notes one shop keeps in a day, so a flood of notes cannot fill the disk.
-const audioPerDay = 20 << 20
-
 // httpServer serves the dashboard; its live streams end as soon as shutdown starts, since they
 // never finish on their own.
 func httpServer(srv *web.Server) *http.Server {
@@ -418,18 +415,20 @@ func handleWhatsApp(ctx context.Context, srv *web.Server, ag *agent.Agent, st *s
 		if in.TooBig {
 			return &wa.Outgoing{Text: agent.VoiceRefused(shop.Lang, false)}, nil
 		}
-		used, err := st.AudioBytesSince(ctx, shop.ID, 24*time.Hour)
-		if err != nil {
-			return nil, unsaved(err, true)
+		mime := in.AudioMime
+		if mime == "" {
+			mime = "audio/ogg"
 		}
-		if used+int64(len(in.Audio)) > audioPerDay {
+		// Past the shop's quota a note is not heard; one of a type a page cannot play is heard, not kept.
+		audioID, err := st.SaveAudio(ctx, shop.ID, mime, in.Audio)
+		switch {
+		case err == nil:
+			input.AudioID = &audioID
+		case errors.Is(err, store.ErrAudioQuota):
 			return &wa.Outgoing{Text: agent.VoiceRefused(shop.Lang, true)}, nil
-		}
-		audioID, err := st.SaveAudio(ctx, shop.ID, in.AudioMime, in.Audio)
-		if err != nil {
+		case !errors.Is(err, store.ErrNotAudio):
 			return nil, unsaved(err, true)
 		}
-		input.AudioID = &audioID
 		lang := shop.Lang
 		if lang == "" {
 			lang = "hi"
@@ -499,6 +498,9 @@ func contactInput(srv *web.Server, in wa.Incoming) agent.ContactInput {
 	c := agent.ContactInput{Phone: in.Phone, Text: in.Text, Audio: in.Audio, AudioMime: in.AudioMime, Voice: in.TooBig}
 	if len(in.Audio) > 0 && srv.Groq != nil {
 		c.Hear = func(ctx context.Context, shop *store.Shop) (string, error) {
+			if room, err := srv.Store.AudioRoom(ctx, shop.ID, len(in.Audio)); err != nil || !room {
+				return "", err
+			}
 			lang := shop.Lang
 			if lang == "" {
 				lang = "hi"

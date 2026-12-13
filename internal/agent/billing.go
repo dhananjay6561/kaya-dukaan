@@ -41,7 +41,7 @@ func (a *Agent) SuspendedReply(ctx context.Context, shop *store.Shop, in Input) 
 		if !a.allow(shop.ID, now) {
 			return nil, true, nil
 		}
-		if _, err := a.Store.AddMessage(ctx, shop.ID, store.Message{Role: "owner", Text: in.Text, Lang: lang, Source: in.Source, MemberID: memberID(in.Member)}); err != nil {
+		if _, err := a.Store.AddMessage(ctx, shop.ID, store.Message{Role: "owner", Text: kept(in.Text), Lang: lang, Source: in.Source, MemberID: memberID(in.Member)}); err != nil {
 			return nil, true, err
 		}
 		if !a.offLineDue(shop.ID, in.Member, now) {
@@ -76,6 +76,9 @@ func (a *Agent) offLineDue(shopID int64, m *store.Member, now time.Time) bool {
 	a.offAt[key] = now
 	return true
 }
+
+// OffLine is what a suspended shop is told, in its language.
+func OffLine(lang string) string { return suspendedLine(lang).Text }
 
 // suspendedLine is only ever Hindi or English, so it never costs a translation, and has nothing
 // to speak, so it never costs a voice.

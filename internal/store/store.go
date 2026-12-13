@@ -17,15 +17,18 @@ import (
 )
 
 type Store struct {
-	pool    *pgxpool.Pool
-	Periods billing.Periods
+	pool       *pgxpool.Pool
+	Periods    billing.Periods
+	AudioQuota AudioQuota
 
 	mu         sync.Mutex
 	appRole    string
 	systemRole string
 }
 
-func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, Periods: billing.Defaults()} }
+func New(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool, Periods: billing.Defaults(), AudioQuota: DefaultAudioQuota()}
+}
 
 // ErrNotFound means the row the caller named by id does not exist in this shop. A lookup that may
 // find nothing (Shop, DemoShop, Member, Owner, MemberByPhone, AdminShop, GetPending, LastTurn)
@@ -302,8 +305,7 @@ func (s *Store) SetShopName(ctx context.Context, shopID int64, name string) erro
 }
 
 func (s *Store) SetLang(ctx context.Context, shopID int64, lang string) error {
-	_, err := s.shop(shopID).exec(ctx, `UPDATE shops SET lang = $2 WHERE id = $1`, shopID, lang)
-	return err
+	return changed(s.shop(shopID).exec(ctx, `UPDATE shops SET lang = $2 WHERE id = $1`, shopID, lang))
 }
 
 func (s *Store) SetPaused(ctx context.Context, shopID int64, paused bool) error {
@@ -757,18 +759,49 @@ func (s *Store) LastKayaAt(ctx context.Context, shopID int64) (*time.Time, error
 	return at, err
 }
 
-func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data []byte) (int64, error) {
-	var id int64
-	err := s.shop(shopID).row(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, $2, $3) RETURNING id`, shopID, mime, data).Scan(&id)
-	return id, err
+// AudioRoom reports whether the shop may still keep n more bytes of recordings today; past that a
+// voice note is not heard either.
+func (s *Store) AudioRoom(ctx context.Context, shopID int64, n int) (bool, error) {
+	var used int64
+	err := s.shop(shopID).row(ctx, `SELECT COALESCE(sum(length(data)), 0) FROM audio WHERE shop_id = $1 AND created_at > now() - interval '1 day'`, shopID).Scan(&used)
+	return used+int64(n) <= s.AudioQuota.Day, err
 }
 
-// AudioBytesSince is how many bytes of voice notes the shop kept in the last d.
-func (s *Store) AudioBytesSince(ctx context.Context, shopID int64, d time.Duration) (int64, error) {
-	var n int64
-	err := s.shop(shopID).row(ctx, `SELECT COALESCE(sum(octet_length(data)), 0)::bigint FROM audio
-WHERE shop_id = $1 AND created_at > now() - make_interval(secs => $2)`, shopID, d.Seconds()).Scan(&n)
-	return n, err
+// Ping checks that the database answers, as the app's own roles.
+func (s *Store) Ping(ctx context.Context) error {
+	var one int
+	return s.system().row(ctx, `SELECT 1`).Scan(&one)
+}
+
+func (s *Store) SaveAudio(ctx context.Context, shopID int64, mime string, data []byte) (int64, error) {
+	mime, ok := AudioType(mime)
+	if !ok {
+		return 0, ErrNotAudio
+	}
+	q := s.AudioQuota
+	var id int64
+	err := s.inShop(ctx, shopID, func(tx pgx.Tx) error {
+		// One shop's recordings are counted one at a time, so parallel uploads cannot all fit under the quota.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('kd-audio:' || $1::bigint, 0))`, shopID); err != nil {
+			return err
+		}
+		var used int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(length(data)), 0) FROM audio WHERE shop_id = $1 AND created_at > now() - interval '1 day'`, shopID).Scan(&used); err != nil {
+			return err
+		}
+		if used+int64(len(data)) > q.Day {
+			return ErrAudioQuota
+		}
+		return tx.QueryRow(ctx, `INSERT INTO audio (shop_id, mime, data) VALUES ($1, $2, $3) RETURNING id`, shopID, mime, data).Scan(&id)
+	})
+	if err == nil {
+		// Old recordings go a batch at a time, after the new one is safe; a failure only leaves them for the next save.
+		_, _ = s.shop(shopID).exec(ctx, `
+DELETE FROM audio WHERE id IN (
+  SELECT id FROM audio WHERE shop_id = $1 AND created_at < now() - make_interval(secs => $2) ORDER BY created_at LIMIT 100
+)`, shopID, q.Keep.Seconds())
+	}
+	return id, err
 }
 
 func (s *Store) Audio(ctx context.Context, shopID, id int64) (string, []byte, error) {

@@ -3,7 +3,9 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,14 +15,17 @@ import (
 	"maps"
 	"net/http"
 	"net/netip"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/skip2/go-qrcode"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/agent"
+	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
 	"github.com/dhananjay6561/kaya-dukaan/internal/groq"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
 	"github.com/dhananjay6561/kaya-dukaan/internal/store"
@@ -52,6 +57,10 @@ type Server struct {
 
 	watchEvery time.Duration
 	pingEvery  time.Duration
+	// maxStreams and maxClientStreams cap open live streams in all and from one client; zero
+	// means the defaults.
+	maxStreams       int
+	maxClientStreams int
 
 	once       sync.Once
 	mu         sync.Mutex
@@ -59,6 +68,8 @@ type Server struct {
 	adminSubs  hub
 	adminDirty map[int64]bool
 	adminBusy  bool
+	open       int
+	openBy     map[string]int
 	logins     loginLimiter
 	starts     startLimiter
 
@@ -117,8 +128,22 @@ func (s *Server) Routes() http.Handler {
 	s.adminRoutes(mux)
 	s.signupRoutes(mux)
 	s.authRoutes(mux)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /healthz", s.healthz)
 	return logRequests(s.Log, mux)
+}
+
+// healthz is ok only while the database answers, so a proxy or Docker sees an outage.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	if s.Store != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.Store.Ping(ctx); err != nil {
+			s.Log.Warn("healthz: database not answering", "err", err)
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	_, _ = w.Write([]byte("ok"))
 }
 
 func logRequests(log *slog.Logger, h http.Handler) http.Handler {
@@ -180,6 +205,43 @@ func (s *Server) join(h *hub) *subscriber {
 	return sub
 }
 
+// Every live event goes to every open stream, so their number is what bounds that work.
+const (
+	defaultMaxStreams       = 500
+	defaultMaxClientStreams = 50
+)
+
+// openStream takes a place for one more stream from client, and reports whether there was one.
+func (s *Server) openStream(client string) bool {
+	most, each := s.maxStreams, s.maxClientStreams
+	if most <= 0 {
+		most = defaultMaxStreams
+	}
+	if each <= 0 {
+		each = defaultMaxClientStreams
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.openBy == nil {
+		s.openBy = map[string]int{}
+	}
+	if s.open >= most || s.openBy[client] >= each {
+		return false
+	}
+	s.open++
+	s.openBy[client]++
+	return true
+}
+
+func (s *Server) closeStream(client string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.open--
+	if s.openBy[client]--; s.openBy[client] <= 0 {
+		delete(s.openBy, client)
+	}
+}
+
 func (s *Server) leave(h *hub, sub *subscriber) {
 	s.mu.Lock()
 	delete(*h, sub)
@@ -229,6 +291,23 @@ func fail(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]string{"error": code, "message": msg})
 }
 
+// maxJSON is the most any JSON body may carry; a spoken line is a few hundred characters.
+const maxJSON = 16 << 10
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSON)).Decode(v)
+}
+
+// tooLarge answers 413 when err says the body went over its limit, and reports whether it did.
+func tooLarge(w http.ResponseWriter, err error) bool {
+	var big *http.MaxBytesError
+	if !errors.As(err, &big) {
+		return false
+	}
+	fail(w, http.StatusRequestEntityTooLarge, "too_large", "request is too large")
+	return true
+}
+
 func (s *Server) shopID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -254,7 +333,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		cfg["tts"] = "elevenlabs"
 	}
 	if s.WA != nil {
-		cfg["whatsapp"] = map[string]any{"enabled": true, "wanted": true, "status": s.waStatus()}
+		cfg["whatsapp"] = map[string]any{"enabled": true, "wanted": true, "status": s.waStatus(), "can_link": s.canLink(r)}
 	}
 	cfg["login"] = "open"
 	if s.LoginRequired {
@@ -270,17 +349,32 @@ func (s *Server) shops(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.Store.Shops(r.Context())
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	out := make([]*store.Shop, 0, len(list))
+	for i := range list {
+		out = append(out, s.shopView(&list[i]))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// shopView is a shop as a page sees it. Open, any page sees any shop, so the owner's number is
+// masked like a helper's; the dashboard only needs to know there is one.
+func (s *Server) shopView(shop *store.Shop) *store.Shop {
+	if s.LoginRequired || shop == nil {
+		return shop
+	}
+	v := *shop
+	v.Phone = store.MaskPhone(v.Phone)
+	return &v
 }
 
 // myShops is the shop list a signed-in page gets: its own shop.
 func (s *Server) myShops(w http.ResponseWriter, r *http.Request) {
 	shop, err := s.Store.Shop(r.Context(), sessionFrom(r.Context()).ShopID)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	list := []*store.Shop{}
@@ -297,11 +391,11 @@ func (s *Server) newShop(w http.ResponseWriter, r *http.Request) {
 	}
 	shop, err := s.Store.CreateShop(r.Context(), "web-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	s.Notify(shop.ID)
-	writeJSON(w, http.StatusCreated, shop)
+	writeJSON(w, http.StatusCreated, s.shopView(shop))
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
@@ -311,11 +405,15 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	shop, err := s.Store.Shop(ctx, id)
-	if err != nil || shop == nil {
+	if err != nil {
+		s.broke(w, "db", err)
+		return
+	}
+	if shop == nil {
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 		return
 	}
-	out := map[string]any{"shop": shop}
+	out := map[string]any{"shop": s.shopView(shop)}
 	var errs []error
 	get := func(key string, f func() (any, error)) {
 		v, err := f()
@@ -337,7 +435,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		return s.Store.Summary(ctx, id, time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()))
 	})
 	if len(errs) > 0 {
-		fail(w, http.StatusInternalServerError, "db", errors.Join(errs...).Error())
+		s.broke(w, "db", errors.Join(errs...))
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -369,25 +467,81 @@ func (s *Server) Transcribe(ctx context.Context, shopID int64, audio []byte, fil
 	return s.Groq.Transcribe(ctx, audio, filename, lang, s.sttPrompt(ctx, shopID))
 }
 
+// maxAudio is the biggest recording taken: minutes of speech, far more than one khata line needs.
+const maxAudio = 4 << 20
+
+var (
+	errAudioTooLarge = errors.New("recording is too large")
+	errNotAudio      = errors.New("recording is not audio")
+)
+
+// readForm parses a body of one recording and a few fields. On an error it answers, 413 past the
+// limit, and reports false.
+func readForm(w http.ResponseWriter, r *http.Request) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAudio+maxJSON)
+	if err := r.ParseMultipartForm(maxAudio + maxJSON); err != nil {
+		if !tooLarge(w, err) {
+			fail(w, http.StatusBadRequest, "bad_form", err.Error())
+		}
+		return false
+	}
+	return true
+}
+
+// audioRefused answers a recording that cannot be taken and reports whether it did.
+func audioRefused(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, errAudioTooLarge):
+		fail(w, http.StatusRequestEntityTooLarge, "too_large", "the recording is too long")
+	case errors.Is(err, errNotAudio):
+		fail(w, http.StatusUnsupportedMediaType, "not_audio", "send the recording as audio")
+	default:
+		return false
+	}
+	return true
+}
+
 func readAudio(r *http.Request) ([]byte, string, string, error) {
 	f, hdr, err := r.FormFile("audio")
 	if err != nil {
 		return nil, "", "", err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 15<<20))
+	data, err := io.ReadAll(io.LimitReader(f, maxAudio+1))
 	if err != nil {
 		return nil, "", "", err
 	}
-	mime := hdr.Header.Get("Content-Type")
-	if mime == "" {
-		mime = "audio/webm"
+	if len(data) > maxAudio {
+		return nil, "", "", errAudioTooLarge
 	}
 	name := hdr.Filename
+	mime := hdr.Header.Get("Content-Type")
+	if base, _, _ := strings.Cut(mime, ";"); strings.TrimSpace(base) == "" || strings.EqualFold(strings.TrimSpace(base), "application/octet-stream") {
+		mime = typeFor(name)
+	}
+	mime, ok := store.AudioType(mime)
+	if !ok {
+		return nil, "", "", errNotAudio
+	}
 	if name == "" || !strings.Contains(name, ".") {
 		name = "note" + extFor(mime)
 	}
 	return data, mime, name, nil
+}
+
+// typeFor is the audio type a file name says, for a recording sent without one.
+func typeFor(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".ogg", ".opus":
+		return "audio/ogg"
+	case ".m4a", ".mp4":
+		return "audio/mp4"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	}
+	return "audio/webm"
 }
 
 func extFor(mime string) string {
@@ -414,8 +568,7 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusPreconditionFailed, "key_not_set", "GROQ_API_KEY not set. Using the browser's speech recognition instead.")
 		return
 	}
-	if err := r.ParseMultipartForm(16 << 20); err != nil {
-		fail(w, http.StatusBadRequest, "bad_form", err.Error())
+	if !readForm(w, r) {
 		return
 	}
 	ctx := r.Context()
@@ -424,29 +577,37 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, mime, name, err := readAudio(r)
+	if audioRefused(w, err) {
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusBadRequest, "no_audio", err.Error())
 		return
 	}
-	audioID, err := s.Store.SaveAudio(ctx, id, mime, data)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+	var audioID *int64
+	if aid, err := s.Store.SaveAudio(ctx, id, mime, data); errors.Is(err, store.ErrAudioQuota) {
+		fail(w, http.StatusTooManyRequests, "audio_quota", agent.VoiceRefused("en", true))
 		return
+	} else if err != nil {
+		s.broke(w, "db", err)
+		return
+	} else {
+		audioID = &aid
 	}
 	t, err := s.Transcribe(ctx, id, data, name, sttLang(lang))
 	if err != nil {
 		s.Log.Warn("transcribe failed", "err", err)
-		fail(w, http.StatusBadGateway, "stt_failed", "Speech-to-text failed: "+err.Error())
+		fail(w, http.StatusBadGateway, "stt_failed", "Speech-to-text failed. Try again, or type it.")
 		return
 	}
 	who, err := s.writer(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
-	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: t.Text, Lang: t.Lang, STTConfidence: t.Confidence, AudioID: &audioID, Source: "web", Member: who})
+	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: t.Text, Lang: t.Lang, STTConfidence: t.Confidence, AudioID: audioID, Source: "web", Member: who})
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		s.broke(w, "agent", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"transcript": t.Text, "stt_confidence": t.Confidence, "lang": t.Lang, "engine": "groq-whisper", "reply": reply})
@@ -457,7 +618,7 @@ func (s *Server) voice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) offLine(ctx context.Context, w http.ResponseWriter, id int64, in agent.Input) bool {
 	shop, err := s.Store.Shop(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return true
 	}
 	if shop == nil {
@@ -466,13 +627,30 @@ func (s *Server) offLine(ctx context.Context, w http.ResponseWriter, id int64, i
 	}
 	reply, suspended, err := s.Agent.SuspendedReply(ctx, shop, in)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		s.broke(w, "agent", err)
 		return true
 	}
 	if suspended {
 		writeJSON(w, http.StatusOK, map[string]any{"reply": reply})
 	}
 	return suspended
+}
+
+// settingsOff refuses a dashboard setting for a suspended shop, as WhatsApp answers the same words
+// with the off line, and reports whether it did.
+func (s *Server) settingsOff(ctx context.Context, w http.ResponseWriter, id int64) bool {
+	shop, err := s.Store.Shop(ctx, id)
+	switch {
+	case err != nil:
+		s.broke(w, "db", err)
+	case shop == nil:
+		fail(w, http.StatusNotFound, "no_shop", "shop not found")
+	case shop.Billing.Status == billing.Suspended:
+		fail(w, http.StatusForbidden, "suspended", agent.OffLine(shop.Lang))
+	default:
+		return false
+	}
+	return true
 }
 
 // writer is who a signed-in page writes as, so a helper's entries say so; nil without a session,
@@ -509,20 +687,14 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var text, lang, source string
 	conf := -1.0
-	var audioID *int64
-	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-		if err := r.ParseMultipartForm(16 << 20); err != nil {
-			fail(w, http.StatusBadRequest, "bad_form", err.Error())
+	recorded := strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/")
+	if recorded {
+		if !readForm(w, r) {
 			return
 		}
 		text, lang, source = r.FormValue("text"), r.FormValue("lang"), r.FormValue("source")
 		if c, err := strconv.ParseFloat(r.FormValue("confidence"), 64); err == nil && c > 0 {
 			conf = c
-		}
-		if data, mime, _, err := readAudio(r); err == nil && len(data) > 0 {
-			if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
-				audioID = &aid
-			}
 		}
 	} else {
 		var body struct {
@@ -531,8 +703,10 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 			Confidence float64 `json:"confidence"`
 			Source     string  `json:"source"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		if err := decodeJSON(w, r, &body); err != nil {
+			if !tooLarge(w, err) {
+				fail(w, http.StatusBadRequest, "bad_json", err.Error())
+			}
 			return
 		}
 		text, lang, source = body.Text, body.Lang, body.Source
@@ -551,15 +725,35 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	}
 	who, err := s.writer(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
+	}
+	said := text
+	if strings.TrimSpace(said) == "" {
+		said = "…"
+	}
+	if s.offLine(ctx, w, id, agent.Input{Text: said, Lang: lang, Source: source, Member: who}) {
+		return
+	}
+	var audioID *int64
+	if recorded {
+		data, mime, _, err := readAudio(r)
+		if audioRefused(w, err) {
+			return
+		}
+		if err == nil && len(data) > 0 {
+			if aid, err := s.Store.SaveAudio(ctx, id, mime, data); err == nil {
+				audioID = &aid
+			}
+		}
 	}
 	reply, err := s.Agent.Handle(ctx, id, agent.Input{Text: text, Lang: lang, STTConfidence: conf, AudioID: audioID, Source: source, Member: who})
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		s.broke(w, "agent", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"transcript": text, "engine": "browser", "reply": reply})
+	transcript, _ := nlu.CleanInput(text)
+	writeJSON(w, http.StatusOK, map[string]any{"transcript": transcript, "engine": "browser", "reply": reply})
 }
 
 func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
@@ -572,7 +766,7 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, err := s.Agent.DailySummary(r.Context(), id, "scheduled")
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "agent", err.Error())
+		s.broke(w, "agent", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"reply": reply})
@@ -584,17 +778,21 @@ func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	shop, err := s.Store.Shop(r.Context(), id)
-	if err != nil || shop == nil || !shop.IsDemo {
+	if err != nil {
+		s.broke(w, "db", err)
+		return
+	}
+	if shop == nil || !shop.IsDemo {
 		fail(w, http.StatusBadRequest, "not_demo", "only the demo shop can be reset")
 		return
 	}
 	if err := s.Store.ResetDemo(r.Context()); err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	demo, _ := s.Store.DemoShop(r.Context())
 	s.Notify(demo.ID)
-	writeJSON(w, http.StatusOK, demo)
+	writeJSON(w, http.StatusOK, s.shopView(demo))
 }
 
 func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
@@ -614,27 +812,41 @@ func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
-	if i := strings.Index(mime, ";"); i > 0 {
-		mime = mime[:i]
+	// Only ever audio, and never a page: a recording from before types were checked could be anything.
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Cache-Control", "private, max-age=86400")
+	if mime, ok := store.AudioType(mime); ok {
+		h.Set("Content-Type", mime)
+		h.Set("Content-Disposition", `inline; filename="note`+extFor(mime)+`"`)
+	} else {
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Disposition", `attachment; filename="note.bin"`)
 	}
-	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "private, max-age=86400")
 	_, _ = w.Write(data)
 }
 
+// maxSpoken is the longest text read out, well past any reply; each one is a paid voice call.
+const maxSpoken = 2000
+
 func (s *Server) tts(w http.ResponseWriter, r *http.Request) {
-	if s.TTS == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
 	var body struct {
 		Text string `json:"text"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+	if err := decodeJSON(w, r, &body); tooLarge(w, err) {
+		return
+	} else if s.TTS == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	} else if err != nil || strings.TrimSpace(body.Text) == "" {
 		fail(w, http.StatusBadRequest, "bad_json", "text required")
+		return
+	} else if utf8.RuneCountInString(body.Text) > maxSpoken {
+		fail(w, http.StatusRequestEntityTooLarge, "too_large", "text is too long to speak")
 		return
 	}
 	audio, err := s.TTS.Speak(r.Context(), body.Text)
@@ -682,12 +894,17 @@ func mustToken(r *http.Request) string {
 	return t
 }
 
-// waStatus is Kaya's WhatsApp status as shops may see it: with WEB_LOGIN=required, without the
-// pairing QR code, which would let anyone link Kaya's number to their own phone.
+// waStatus is Kaya's WhatsApp status as every page may see it. The pairing code would let anyone
+// link Kaya's number to their own phone, so it never goes out: open, a short stand-in that changes
+// with it tells the dashboard to reload the QR image, which only canLink gets.
 func (s *Server) waStatus() wa.Status {
 	st := s.WA.Status()
-	if s.LoginRequired {
+	switch {
+	case s.LoginRequired || st.QR == "":
 		st.QR = ""
+	default:
+		sum := sha256.Sum256([]byte("kaya-qr:" + st.QR))
+		st.QR = hex.EncodeToString(sum[:8])
 	}
 	return st
 }
@@ -706,6 +923,12 @@ func (s *Server) streamKept(w http.ResponseWriter, r *http.Request, h *hub, firs
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	client := loginKey(s.clientAddr(r))
+	if !s.openStream(client) {
+		fail(w, http.StatusTooManyRequests, "too_many_streams", "too many live pages are open from here; close a tab and reload")
+		return
+	}
+	defer s.closeStream(client)
 	sub := s.join(h)
 	defer s.leave(h, sub)
 	if alive != nil && !alive() {
@@ -818,7 +1041,11 @@ func (s *Server) pairCode(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Phone string `json:"phone"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(wa.NormalizePhone(body.Phone)) < 10 {
+	err := decodeJSON(w, r, &body)
+	if tooLarge(w, err) {
+		return
+	}
+	if err != nil || len(wa.NormalizePhone(body.Phone)) < 10 {
 		fail(w, http.StatusBadRequest, "bad_phone", "phone with country code required, like 919812345678")
 		return
 	}
@@ -845,8 +1072,10 @@ func (s *Server) setLang(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Lang string `json:"lang"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+	if err := decodeJSON(w, r, &body); err != nil {
+		if !tooLarge(w, err) {
+			fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		}
 		return
 	}
 	lang := strings.ToLower(body.Lang)
@@ -857,8 +1086,14 @@ func (s *Server) setLang(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad_lang", "language must be hi, en, kn or ta")
 		return
 	}
-	if err := s.Store.SetLang(r.Context(), id, lang); err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+	if s.settingsOff(r.Context(), w, id) {
+		return
+	}
+	if err := s.Store.SetLang(r.Context(), id, lang); errors.Is(err, store.ErrNotFound) {
+		fail(w, http.StatusNotFound, "no_shop", "shop not found")
+		return
+	} else if err != nil {
+		s.broke(w, "db", err)
 		return
 	}
 	s.Notify(id)

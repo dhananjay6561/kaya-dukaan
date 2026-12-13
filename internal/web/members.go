@@ -41,13 +41,17 @@ func (s *Server) members(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	shop, err := s.Store.Shop(r.Context(), id)
-	if err != nil || shop == nil {
+	if err != nil {
+		s.broke(w, "db", err)
+		return
+	}
+	if shop == nil {
 		fail(w, http.StatusNotFound, "no_shop", "shop not found")
 		return
 	}
 	list, err := s.memberList(r.Context(), shop)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -66,9 +70,12 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if s.settingsOff(ctx, w, id) {
+		return
+	}
 	list, err := s.Store.Members(ctx, id)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	var owner, helper *store.Member

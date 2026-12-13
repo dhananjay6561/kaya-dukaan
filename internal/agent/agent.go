@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
 	"github.com/dhananjay6561/kaya-dukaan/internal/limits"
@@ -52,7 +53,7 @@ type Agent struct {
 	joinAsks    map[string]time.Time
 
 	lmu     sync.Mutex
-	locks   map[int64]*sync.Mutex
+	locks   map[int64]*shopLock
 	holder  string
 	running atomic.Int64
 
@@ -168,35 +169,61 @@ func FailedLine(nothingSaved bool) string {
 	return text
 }
 
+// shopLock is one shop's lock on this instance and how many turns hold it or wait for it.
+type shopLock struct {
+	sync.Mutex
+	users int
+}
+
 // lockShop serialises a shop's messages, on this instance and across every instance on the
 // database: a quick "haan" must not race the message it answers. The returned context ends when
-// the lock is lost, so the turn stops writing. A failure to get the lock wrote nothing.
+// the lock is lost, so the turn stops writing. A failure to get the lock wrote nothing. The
+// in-process lock is dropped once nobody holds or waits for it, so ids that are no shop leave
+// nothing behind.
 func (a *Agent) lockShop(ctx context.Context, shopID int64) (context.Context, func(), error) {
 	a.running.Add(1)
 	a.lmu.Lock()
 	if a.locks == nil {
-		a.locks = map[int64]*sync.Mutex{}
+		a.locks = map[int64]*shopLock{}
 		a.holder = rand.Text()
 	}
-	m := a.locks[shopID]
-	if m == nil {
-		m = &sync.Mutex{}
-		a.locks[shopID] = m
+	l := a.locks[shopID]
+	if l == nil {
+		l = &shopLock{}
+		a.locks[shopID] = l
 	}
+	l.users++
 	holder := a.holder
 	a.lmu.Unlock()
-	m.Lock()
+	l.Lock()
+	release := func() {
+		l.Unlock()
+		a.lmu.Lock()
+		if l.users--; l.users == 0 {
+			delete(a.locks, shopID)
+		}
+		a.lmu.Unlock()
+		a.running.Add(-1)
+	}
 	held, unlock, err := a.Store.LockShop(ctx, shopID, holder)
 	if err != nil {
-		m.Unlock()
-		a.running.Add(-1)
+		release()
 		return nil, nil, notHandled(err)
 	}
 	return held, func() {
 		unlock()
-		m.Unlock()
-		a.running.Add(-1)
+		release()
 	}, nil
+}
+
+// kept is what is saved of a message: cleaned and at most nlu.MaxInputRunes characters, then "…",
+// so one flood never fills the chat or every later page load.
+func kept(text string) string {
+	text, fits := nlu.CleanInput(text)
+	if !fits {
+		text = strings.TrimRightFunc(text, unicode.IsSpace) + "…"
+	}
+	return text
 }
 
 // Shutdown waits, until ctx ends, for the turns still running, then drops this instance's shop
@@ -253,10 +280,7 @@ func (a *Agent) Handle(ctx context.Context, shopID int64, in Input) (*Reply, err
 		slow = r
 	}
 	if strings.TrimSpace(in.Text) != "" || in.AudioID != nil {
-		text, fits := nlu.CleanInput(in.Text)
-		if !fits {
-			text += "…"
-		}
+		text := kept(in.Text)
 		if text == "" {
 			text = "…"
 		}

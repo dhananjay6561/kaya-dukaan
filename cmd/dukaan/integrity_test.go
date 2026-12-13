@@ -303,7 +303,7 @@ func TestOversizedVoiceNotesAndOnesPastTheDaysQuotaAreNotHeard(t *testing.T) {
 	if err != nil || out == nil || !strings.Contains(out.Text, "वॉइस नोट बहुत लंबा है") {
 		t.Fatalf("a voice note too big to download got %+v (%v)", out, err)
 	}
-	if _, err := h.pool.Exec(context.Background(), `INSERT INTO audio (shop_id, mime, data) VALUES ($1, 'audio/ogg', convert_to(repeat('x', $2), 'UTF8'))`, shop, audioPerDay); err != nil {
+	if _, err := h.pool.Exec(context.Background(), `INSERT INTO audio (shop_id, mime, data) VALUES ($1, 'audio/ogg', convert_to(repeat('x', $2), 'UTF8'))`, shop, h.st.AudioQuota.Day); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.voice(ownerA, []byte("OggS fake")); !strings.Contains(got, "सीमा पूरी हो गई") || f.stt != 0 || h.audioRows(shop) != 1 {

@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -72,7 +74,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) (*store.Session
 	now := time.Now()
 	x, err := s.Store.SessionByToken(r.Context(), sessionHash(token), now, sessionTouch, sessionKeep)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return nil, false
 	}
 	// A used session lives 60 more days; when it was just moved on, so is the website's cookie.
@@ -146,17 +148,59 @@ func pathShop(r *http.Request) int64 {
 	return id
 }
 
-// adminOnly keeps Kaya's own WhatsApp link (its QR code, re-pairing, pairing codes) to the admin
-// once shops sign in; open, it stays on the dashboard as before.
+// adminOnly keeps Kaya's own WhatsApp link (its QR code, re-pairing, pairing codes) to whoever
+// canLink, and a change to Kaya's own pages.
 func (s *Server) adminOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.LoginRequired && (s.AdminPassword == "" || !s.adminAuthed(r)) {
-			w.Header().Set("Cache-Control", "no-store")
-			fail(w, http.StatusForbidden, "admin_only", "only the Kaya admin can change Kaya's WhatsApp link")
+		w.Header().Set("Cache-Control", "no-store")
+		if !s.canLink(r) {
+			fail(w, http.StatusForbidden, "admin_only", "only the Kaya admin can change Kaya's WhatsApp link: sign in at /admin, or open this page on the machine Kaya runs on")
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
+			fail(w, http.StatusForbidden, "cross_site", "link Kaya's WhatsApp from Kaya's own page")
 			return
 		}
 		h(w, r)
 	}
+}
+
+// canLink says who may link Kaya's number to a phone: the admin, signed in at /admin. Without
+// ADMIN_PASSWORD and with WEB_LOGIN=open, also a page on the machine Kaya runs on, for a quick start
+// on a laptop; a shop that signs in never can. Behind a proxy (TRUST_PROXY) every visitor can
+// arrive from this machine, so then only the admin can.
+func (s *Server) canLink(r *http.Request) bool {
+	switch {
+	case s.AdminPassword != "":
+		return s.adminAuthed(r)
+	case s.LoginRequired, len(s.TrustProxy) > 0:
+		return false
+	}
+	return s.local(r)
+}
+
+// local reports whether r comes straight from this machine and is addressed to it by a loopback
+// name. A tunnel here forwards other people's requests and says so in its headers, and a site that
+// points its own name at 127.0.0.1 still sends that name as the host.
+func (s *Server) local(r *http.Request) bool {
+	if !s.clientAddr(r).IsLoopback() {
+		return false
+	}
+	for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-Ip", "Cf-Connecting-Ip"} {
+		if r.Header.Get(h) != "" {
+			return false
+		}
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.IsLoopback()
 }
 
 // loginGate is for routes that cost money or show every shop: with WEB_LOGIN=required they need a session.
@@ -216,7 +260,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	x := sessionFrom(r.Context())
 	shop, err := s.Store.Shop(r.Context(), x.ShopID)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	if shop == nil {
@@ -242,7 +286,7 @@ func (s *Server) sessionList(w http.ResponseWriter, r *http.Request) {
 		list, err = s.Store.ShopSessions(r.Context(), x.ShopID, time.Now())
 	}
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	out := make([]sessionView, 0, len(list))
@@ -276,7 +320,7 @@ func (s *Server) endSession(w http.ResponseWriter, r *http.Request) {
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	x := sessionFrom(r.Context())
 	if err := s.Store.EndSession(r.Context(), x.ShopID, x.MemberID, x.ID); err != nil {
-		fail(w, http.StatusInternalServerError, "db", err.Error())
+		s.broke(w, "db", err)
 		return
 	}
 	http.SetCookie(w, userCookieFor(r, "", -1))

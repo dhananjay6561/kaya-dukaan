@@ -71,3 +71,30 @@ func TestWarmFilterRuns(t *testing.T) {
 		t.Fatal("warm output is not mp3")
 	}
 }
+
+func TestTheCacheIsBoundedByBytes(t *testing.T) {
+	tts := NewElevenLabs("k", "v", DefaultOptions())
+	for i := 0; i < 100; i++ {
+		tts.keep(fmt.Sprint("line ", i), make([]byte, 1<<20))
+	}
+	total := 0
+	for _, b := range tts.cache {
+		total += len(b)
+	}
+	if total > 32<<20 {
+		t.Fatalf("100 distinct 1 MB lines kept %d MB", total>>20)
+	}
+	if _, ok := tts.cache["line 99"]; !ok {
+		t.Fatal("the newest line was not kept")
+	}
+	if len(tts.order) != len(tts.cache) {
+		t.Fatalf("%d lines listed for %d cached", len(tts.order), len(tts.cache))
+	}
+	tts.keep("a very long line", make([]byte, 8<<20))
+	if _, ok := tts.cache["a very long line"]; ok {
+		t.Fatal("an 8 MB line was cached")
+	}
+	if _, ok := tts.cache["line 99"]; !ok {
+		t.Fatal("a line too big to cache pushed out the others")
+	}
+}

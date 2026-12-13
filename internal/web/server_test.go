@@ -176,8 +176,8 @@ func TestEventsGreetWithWhatsAppStatusThenHello(t *testing.T) {
 		t.Fatalf("first event should carry the WhatsApp status, got %v", first)
 	}
 	status := first["status"].(map[string]any)
-	if status["state"] != "qr" || status["qr"] != "2@abc" {
-		t.Fatalf("bad status %v", status)
+	if status["state"] != "qr" || status["qr"] == "" || status["qr"] == "2@abc" {
+		t.Fatalf("bad status %v, want the state and a stand-in for the code", status)
 	}
 	if hello := st.next(); hello["type"] != "hello" {
 		t.Fatalf("second event should be hello, got %v", hello)
@@ -238,21 +238,28 @@ func TestWatchWhatsAppPushesEveryChange(t *testing.T) {
 	t.Cleanup(cancel)
 	go s.WatchWhatsApp(ctx)
 	st := openStream(t, ts)
+	greeting := st.next()["status"].(map[string]any)["qr"].(string)
 	st.until("hello", nil)
 
-	stateIs := func(state, qr string) func(map[string]any) bool {
+	seen := map[string]bool{greeting: true}
+	stateIs := func(state string, fresh bool) func(map[string]any) bool {
 		return func(m map[string]any) bool {
 			s := m["status"].(map[string]any)
 			got, _ := s["qr"].(string)
-			return s["state"] == state && got == qr
+			if strings.HasPrefix(got, "2@") {
+				t.Fatalf("an event carries the pairing code: %v", m)
+			}
+			isNew := got != "" && !seen[got]
+			seen[got] = true
+			return s["state"] == state && isNew == fresh
 		}
 	}
 	f.set(wa.Status{State: "qr", QR: "2@two"})
-	st.until("whatsapp", stateIs("qr", "2@two"))
+	st.until("whatsapp", stateIs("qr", true))
 	f.set(wa.Status{State: "connecting"})
-	st.until("whatsapp", stateIs("connecting", ""))
+	st.until("whatsapp", stateIs("connecting", false))
 	f.set(wa.Status{State: "connected", Phone: "919800000001"})
-	m := st.until("whatsapp", stateIs("connected", ""))
+	m := st.until("whatsapp", stateIs("connected", false))
 	if m["status"].(map[string]any)["phone"] != "919800000001" {
 		t.Fatalf("connected event lost the phone: %v", m)
 	}
@@ -272,9 +279,13 @@ func TestReconnectGetsCurrentStatus(t *testing.T) {
 	}
 }
 
+// postJSON posts as the dashboard does, from Kaya's own page.
 func postJSON(t *testing.T, url, body string) (int, map[string]any) {
 	t.Helper()
-	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

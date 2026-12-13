@@ -341,11 +341,11 @@ func (a *Agent) contactSaid(ctx context.Context, ref store.ContactRef, in Contac
 			if mime == "" {
 				mime = "audio/ogg"
 			}
-			id, err := a.Store.SaveAudio(ctx, shop.ID, mime, m.audio)
-			if err != nil {
-				return "", err
+			if id, err := a.Store.SaveAudio(ctx, shop.ID, mime, m.audio); err == nil {
+				audioID = &id
+			} else if !errors.Is(err, store.ErrAudioQuota) && !errors.Is(err, store.ErrNotAudio) {
+				a.Log.Warn("contact voice note not kept", "shop", shop.ID, "err", err)
 			}
-			audioID = &id
 		}
 		if err := a.keepContact(ctx, shop, c, said, audioID, state); err != nil {
 			return "", err
