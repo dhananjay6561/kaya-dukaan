@@ -8,11 +8,16 @@ import (
 )
 
 func TestTagOnlyForModelsThatReadTags(t *testing.T) {
-	v4 := NewElevenLabs("k", "v", DefaultOptions())
+	o := DefaultOptions()
+	o.Model = "eleven_v4"
+	v4 := NewElevenLabs("k", "v", o)
 	if got := v4.body("नमस्ते")["text"]; got != "[warm, friendly] नमस्ते" {
 		t.Fatalf("v4 text: %q", got)
 	}
-	o := DefaultOptions()
+	o.Model = "eleven_v3"
+	if got := NewElevenLabs("k", "v", o).body("नमस्ते")["text"]; got != "[warm, friendly] नमस्ते" {
+		t.Fatalf("v3 text: %q", got)
+	}
 	o.Model = "eleven_flash_v2_5"
 	flash := NewElevenLabs("k", "v", o)
 	if got := flash.body("नमस्ते")["text"]; got != "नमस्ते" {
