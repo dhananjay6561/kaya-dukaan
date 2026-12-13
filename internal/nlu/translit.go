@@ -167,8 +167,14 @@ func endsInVowel(s syl) bool {
 }
 
 // Canon reduces a roman word to a spelling-insensitive key: "Udhaar" and "udhar" both become "udhar".
+// A Kannada or Tamil word is spelled in roman first, so "ಸಾಲ" and "saala" share a key, except the
+// Tamil yes "ஆம்", which in roman is the English "am".
 func Canon(word string) string {
-	w := strings.ToLower(Normalize(word))
+	w := Normalize(word)
+	if w != "ஆம்" {
+		w = SouthRoman(w)
+	}
+	w = strings.ToLower(w)
 	var b strings.Builder
 	for _, r := range w {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -195,7 +201,7 @@ func Canon(word string) string {
 // Tokens splits text into lowercase words, keeping digits joined ("1,140" -> "1140", "₹260" -> "260",
 // "260.50" -> "260.50").
 func Tokens(text string) []string {
-	text = strings.ToLower(Translit(Normalize(text)))
+	text = strings.ToLower(Translit(strings.Map(southDigit, Normalize(text))))
 	text = strings.NewReplacer("₹", " ₹ ", "rs.", " rs ", "/-", " ").Replace(text)
 	var toks []string
 	var cur strings.Builder

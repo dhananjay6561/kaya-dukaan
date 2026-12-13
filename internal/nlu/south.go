@@ -1,0 +1,156 @@
+package nlu
+
+import "strings"
+
+// southScript spells the Kannada or Tamil script in roman. Neither drops the inherent "a" the way
+// Hindi does, so a consonant with no vowel sign and no virama always gets one.
+type southScript struct {
+	from, to, zero            rune
+	virama, anusvara, visarga rune
+	vowels, consonants, signs map[rune]string
+}
+
+var kannadaScript = &southScript{
+	from: 0x0C80, to: 0x0CFF, zero: '೦', virama: '್', anusvara: 'ಂ', visarga: 'ಃ',
+	vowels: map[rune]string{
+		'ಅ': "a", 'ಆ': "aa", 'ಇ': "i", 'ಈ': "ee", 'ಉ': "u", 'ಊ': "oo", 'ಋ': "ru",
+		'ಎ': "e", 'ಏ': "e", 'ಐ': "ai", 'ಒ': "o", 'ಓ': "o", 'ಔ': "au",
+	},
+	consonants: map[rune]string{
+		'ಕ': "k", 'ಖ': "kh", 'ಗ': "g", 'ಘ': "gh", 'ಙ': "n",
+		'ಚ': "ch", 'ಛ': "chh", 'ಜ': "j", 'ಝ': "jh", 'ಞ': "n",
+		'ಟ': "t", 'ಠ': "th", 'ಡ': "d", 'ಢ': "dh", 'ಣ': "n",
+		'ತ': "t", 'ಥ': "th", 'ದ': "d", 'ಧ': "dh", 'ನ': "n",
+		'ಪ': "p", 'ಫ': "ph", 'ಬ': "b", 'ಭ': "bh", 'ಮ': "m",
+		'ಯ': "y", 'ರ': "r", 'ಱ': "r", 'ಲ': "l", 'ವ': "v", 'ಶ': "sh", 'ಷ': "sh", 'ಸ': "s", 'ಹ': "h", 'ಳ': "l", 'ೞ': "l",
+	},
+	signs: map[rune]string{
+		'ಾ': "aa", 'ಿ': "i", 'ೀ': "ee", 'ು': "u", 'ೂ': "oo", 'ೃ': "ru",
+		'ೆ': "e", 'ೇ': "e", 'ೈ': "ai", 'ೊ': "o", 'ೋ': "o", 'ೌ': "au",
+	},
+}
+
+var tamilScript = &southScript{
+	from: 0x0B80, to: 0x0BFF, zero: '௦', virama: '்', visarga: 'ஃ',
+	vowels: map[rune]string{
+		'அ': "a", 'ஆ': "aa", 'இ': "i", 'ஈ': "ee", 'உ': "u", 'ஊ': "oo",
+		'எ': "e", 'ஏ': "e", 'ஐ': "ai", 'ஒ': "o", 'ஓ': "o", 'ஔ': "au",
+	},
+	consonants: map[rune]string{
+		'க': "k", 'ங': "n", 'ச': "s", 'ஞ': "n", 'ட': "t", 'ண': "n", 'த': "th", 'ந': "n",
+		'ப': "p", 'ம': "m", 'ய': "y", 'ர': "r", 'ல': "l", 'வ': "v", 'ழ': "zh", 'ள': "l", 'ற': "r", 'ன': "n",
+		'ஜ': "j", 'ஷ': "sh", 'ஸ': "s", 'ஹ': "h",
+	},
+	signs: map[rune]string{
+		'ா': "aa", 'ி': "i", 'ீ': "ee", 'ு': "u", 'ூ': "oo",
+		'ெ': "e", 'ே': "e", 'ை': "ai", 'ொ': "o", 'ோ': "o", 'ௌ': "au",
+	},
+}
+
+// tamilStops are written with one letter whether voiced or not: at the start of a word or after
+// another consonant, between vowels, after a nasal, and doubled.
+var tamilStops = map[rune][4]string{
+	'க': {"k", "g", "g", "k"},
+	'ச': {"s", "s", "j", "ch"},
+	'ட': {"t", "d", "d", "t"},
+	'த': {"th", "d", "d", "th"},
+	'ப': {"p", "b", "b", "p"},
+}
+
+var tamilNasals = map[rune]bool{'ங': true, 'ஞ': true, 'ண': true, 'ந': true, 'ம': true, 'ன': true}
+
+func southOf(r rune) *southScript {
+	for _, s := range []*southScript{kannadaScript, tamilScript} {
+		if r >= s.from && r <= s.to {
+			return s
+		}
+	}
+	return nil
+}
+
+// southDigit turns a Kannada or Tamil digit into the plain one.
+func southDigit(r rune) rune {
+	if sc := southOf(r); sc != nil && r >= sc.zero && r <= sc.zero+9 {
+		return '0' + (r - sc.zero)
+	}
+	return r
+}
+
+// SouthRoman spells Kannada and Tamil script in roman the way it is usually typed, so a word has
+// one key in its script and in roman: "ಸಾಲ" is "saala", "ಕೊಟ್ಟರು" "kottaru", "கடன்" "kadan".
+// Other text passes through unchanged.
+func SouthRoman(s string) string {
+	if !strings.ContainsFunc(s, func(r rune) bool { return southOf(r) != nil }) {
+		return s
+	}
+	var b strings.Builder
+	runes := []rune(s)
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		sc := southOf(r)
+		switch {
+		case sc == nil:
+			b.WriteRune(r)
+		case sc.vowels[r] != "":
+			b.WriteString(sc.vowels[r])
+		case sc.consonants[r] != "":
+			b.WriteString(sc.consonant(runes, i))
+			if i+1 < len(runes) {
+				if v, ok := sc.signs[runes[i+1]]; ok {
+					b.WriteString(v)
+					i++
+					continue
+				}
+				if runes[i+1] == sc.virama {
+					i++
+					continue
+				}
+			}
+			b.WriteString("a")
+		case r == sc.anusvara:
+			if i+1 < len(runes) && strings.ContainsAny(sc.consonants[runes[i+1]], "pbm") {
+				b.WriteString("m")
+			} else {
+				b.WriteString("n")
+			}
+		case r == sc.visarga:
+			b.WriteString("h")
+		case southDigit(r) != r:
+			b.WriteRune(southDigit(r))
+		}
+	}
+	return b.String()
+}
+
+// consonant spells the consonant at runes[i]. A Tamil stop is voiced between vowels and after a
+// nasal, so "கடன்" is "kadan", "எழுதுங்க" "ezhudunga" and "கொடுத்தார்" "koduthaar".
+func (sc *southScript) consonant(runes []rune, i int) string {
+	r := runes[i]
+	forms, stop := tamilStops[r]
+	if sc != tamilScript || !stop && r != 'ற' {
+		return sc.consonants[r]
+	}
+	var next rune
+	if i+2 < len(runes) && runes[i+1] == sc.virama {
+		next = runes[i+2]
+	}
+	if r == 'ற' {
+		if next == 'ற' {
+			return "t"
+		}
+		return "r"
+	}
+	switch {
+	case next != 0:
+		return forms[3][:1]
+	case i == 0 || southOf(runes[i-1]) != sc:
+		return forms[0]
+	case runes[i-1] != sc.virama:
+		return forms[1]
+	case i >= 2 && runes[i-2] == r:
+		return forms[3]
+	case i >= 2 && tamilNasals[runes[i-2]]:
+		return forms[2]
+	}
+	return forms[0]
+}
