@@ -33,7 +33,7 @@ const (
 )
 
 var fractions = map[string]float64{"dedh": 1.5, "derh": 1.5, "dhai": 2.5, "adhai": 2.5, "dhaai": 2.5}
-var fractionAdds = map[string]float64{"sava": 0.25, "sawa": 0.25, "sade": 0.5, "sadhe": 0.5, "saade": 0.5, "saadhe": 0.5, "paune": -0.25}
+var fractionAdds = map[string]float64{"sava": 0.25, "sawa": 0.25, "sade": 0.5, "sadhe": 0.5, "saade": 0.5, "saadhe": 0.5, "sarhe": 0.5, "paune": -0.25}
 
 // beforeUnit are amounts said only before a unit: "aadha kilo", "paav kilo". "Ek paav" is a unit.
 var beforeUnit = map[string]float64{"adha": 0.5, "adhi": 0.5, "adhe": 0.5, "half": 0.5, "pav": 0.25, "pao": 0.25, "pau": 0.25, "quarter": 0.25}
@@ -174,7 +174,8 @@ func Numbers(toks []string) []Number {
 					base, frac = frac, 0
 				}
 				if base == 0 {
-					base = 1
+					// "sava sau" is 125, "paune hazaar" 750.
+					base, fracAdd = 1+fracAdd, 0
 				}
 				if mul >= 1000 {
 					unclear = unclear || lastBig != 0 && mul >= lastBig
