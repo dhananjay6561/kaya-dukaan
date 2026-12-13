@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/dhananjay6561/kaya-dukaan/internal/billing"
 	"github.com/dhananjay6561/kaya-dukaan/internal/nlu"
@@ -173,7 +174,7 @@ func (a *Agent) lockShop(shopID int64) func() {
 // fills the chat or every later page load.
 func kept(text string) string {
 	if r := []rune(text); len(r) > nlu.MaxInputRunes {
-		return string(r[:nlu.MaxInputRunes]) + "…"
+		return strings.TrimRightFunc(string(r[:nlu.MaxInputRunes]), unicode.IsSpace) + "…"
 	}
 	return text
 }
