@@ -130,6 +130,8 @@ sequenceDiagram
     S-->>B: Server-sent event: the ledger refreshes
 ```
 
+**Any number of open tabs stay live.** Over plain http a browser opens at most six connections to one server, and each live stream holds one, so the dashboard tabs of one browser share a single stream: one tab holds it and passes every change on to the others, another tab takes over when it closes, and a tab that opens or comes into view while that stream is broken gets it retried at once and catches up. Where the browser has no Web Locks (plain http on a network address rather than `localhost`), each tab keeps its own stream but lets go of it while hidden and catches up when shown again. A khata load that fails is tried again with a growing wait, and coming back online catches up at once.
+
 **A reorder waits for "haan" before anything goes to another person.**
 
 ```mermaid
@@ -646,7 +648,7 @@ With `WEB_LOGIN=required` the website and the app see only the shop they signed 
 | `POST /api/tts` | open | a session needed |
 | `/api/whatsapp/qr.png`, `/repair`, `/pair-code` | the super admin with `ADMIN_PASSWORD`; without it, only a page on the machine Kaya runs on (see [WhatsApp](#-whatsapp)) | the super admin only (`ADMIN_PASSWORD`), so no shop can link Kaya's number to their own phone |
 
-The dashboard sends a signed-out page to `/login.html`, hides New shop, the demo reset and the WhatsApp link tab, and shows **Signed-in devices** and **Log out** in its menu. For a live demo leave it `open`; for real shops set `WEB_LOGIN=required` together with `WHATSAPP_SIGNUP=code`.
+The dashboard sends a signed-out page to `/login.html`, hides New shop, the demo reset and the WhatsApp link tab (the keyboard skips it too, and its card only says whether Kaya's WhatsApp is linked), and shows **Signed-in devices** and **Log out** in its menu. For a live demo leave it `open`; for real shops set `WEB_LOGIN=required` together with `WHATSAPP_SIGNUP=code`.
 
 To link or re-link Kaya's own number with `WEB_LOGIN=required`, the super admin signs in at `/admin` and, in the same browser, opens `/api/whatsapp/qr.png`, then scans it from Kaya's phone (WhatsApp → Linked devices). The code changes every few seconds, so reload the image if it doesn't scan; an empty answer means Kaya is already linked. Shops only see whether Kaya's WhatsApp is linked, never its QR code.
 
@@ -850,6 +852,8 @@ For the admin page tests, start the app with `ADMIN_PASSWORD` and pass the same 
 They check live updates from another source, two tabs staying in step, refresh keeping the shop, language and chat, catching up after a dropped connection, a real server restart, a reset from another tab, a stale saved shop, the WhatsApp tab matching the server, and on the admin page: the password, a new shop appearing live, marking it paid and suspending it with the result and audit line shown, the demo shop's disabled actions, and a 360px phone.
 
 `state.test.mjs` checks the page's own state when things arrive out of order: an older khata load answering last never replacing the shop on screen, a failed catch-up not stopping the next one, the live stream coming back after an HTTP error, a phone link code going away when its QR session ends, the mic label and typed text surviving a busy moment, a reply staying with the shop it was sent from (also when the switch happens while its khata loads), a reply on a slow network still flashing its row and keeping its helper code, a reply made while the live stream was refused or could not connect showing once it is back, a second mic press never changing a note still being sent, letting go off the mic still sending, a refused quick tap not leaving the mic waiting for a second tap, only the newest reply being spoken with its audio freed, and on the admin page a live shop surviving a late reload, an older list answering last being dropped, a lost session leaving no "Saving…" line, a late answer or session check neither showing in nor ending the next session, and logging out hiding shown numbers.
+
+`dashboard.test.mjs` checks the dashboard under strain: eight tabs in one browser all loading and showing a change made in one of them, the stream passing to another tab when its tab closes, a tab opened while the stream is down catching up and getting it retried at once, and without Web Locks a hidden tab letting go of its stream and catching up when shown; a khata load that fails while the stream stays up tried again, and catching up after a few seconds offline; with `WEB_LOGIN=required` the hidden WhatsApp tab out of reach of the keyboard and a shop never shown the linking controls; Get code and "Show a new QR code" sending one request per burst of clicks, a phone code from an ended QR session never shown, and quick language clicks saving the language on screen; number and kind fields in chat cards shown as text; a refused microphone explained in Hindi, Kannada and Tamil; and the status popover staying on screen from 320 to 414px in every language.
 
 CI runs all of this on every pull request and push to `main`: lint, the Go tests against Postgres 16, govulncheck, `docker compose up` with no `.env`, and the browser tests.
 

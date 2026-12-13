@@ -112,7 +112,7 @@ test("an older khata load that answers last never replaces the shop on screen", 
   await page.evaluate((id) => switchShop(id), other);
   await sleep(2000);
   assert.equal(await page.evaluate(() => S.data.shop.id), other);
-  assert.equal(await page.$eval("#shopName", (e) => e.textContent), "New shop");
+  assert.equal(await page.$eval("#shopName", (e) => e.textContent), "नई दुकान");
   await page.close();
 });
 
@@ -204,19 +204,35 @@ test("the phone link code goes away when its QR session ends", async () => {
   await page.close();
 });
 
+test("a pairing number typed into the whatsapp tab stays after switching the language", async () => {
+  const page = await openPage();
+  const kept = await page.evaluate(() => {
+    S.cfg.whatsapp = { enabled: true, status: { state: "qr_expired" } };
+    renderWhatsApp();
+    document.querySelector("#pairPhone").value = "919000000001";
+    document.querySelector("#pairPhone").blur();
+    setLang("en-IN");
+    const after = document.querySelector("#pairPhone").value;
+    const redrawn = document.querySelector("#waRepair").textContent === "Show a new QR code";
+    setLang("hi-IN");
+    return { after, redrawn };
+  });
+  assert.deepEqual(kept, { after: "919000000001", redrawn: true });
+  await page.close();
+});
+
 test("a page that cannot link kaya's whatsapp says who can, with no qr code or code form", async () => {
   const page = await openPage();
   const card = await page.evaluate(() => {
     S.cfg.whatsapp = { enabled: true, can_link: false, status: { state: "qr", qr: "0123456789abcdef" } };
     renderWhatsApp();
     const c = document.querySelector("#waCard");
-    const shut = { text: c.textContent, img: !!c.querySelector("img"), form: !!c.querySelector("#pairForm, #waRepair") };
+    const shut = { told: c.textContent.includes(t("waAdminOnlyText")), img: !!c.querySelector("img"), form: !!c.querySelector("#pairForm, #waRepair") };
     S.cfg.whatsapp.can_link = true;
     renderWhatsApp();
     return { shut, open: { img: !!c.querySelector("img"), form: !!c.querySelector("#pairForm") } };
   });
-  assert.ok(card.shut.text.includes("Only the Kaya admin can link it"), card.shut.text);
-  assert.deepEqual([card.shut.img, card.shut.form], [false, false]);
+  assert.deepEqual(card.shut, { told: true, img: false, form: false });
   assert.deepEqual(card.open, { img: true, form: true });
   await page.close();
 });

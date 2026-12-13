@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func TestAWrongSignUpCodeIsRefusedUntilTriesRunOut(t *testing.T) {
 		wrong = "111111"
 	}
 	for range 5 {
-		h.expect(ownerA, "KAYA "+wrong, "ऐप में नया कोड लेकर फिर भेजिए")
+		h.expect(ownerA, "KAYA "+wrong, "नहीं चला ❌\n", "ऐप में नया कोड लेकर फिर भेजिए")
 	}
 	h.expect(ownerA, "KAYA "+st.Code, "थोड़ी देर बाद")
 	if n := h.shops(); n != 0 {
@@ -123,7 +124,7 @@ func TestAnOwnerSignsInWithTheirShop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.expect(ownerA, "KAYA "+st.Code, "लॉगिन हो गए", "किसी और के कहने पर भेजा है")
+	h.expect(ownerA, "KAYA "+st.Code, "हो गया ✅\n", "लॉगिन हो गए", "किसी और के कहने पर भेजा है")
 	if got := h.ag.SignupStatus(st.Token, time.Now()); got.Status != "verified" || got.ShopID != shopA || got.New {
 		t.Fatalf("status: %+v", got)
 	}
@@ -229,7 +230,7 @@ func TestAnEnglishShopSignsInInEnglish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.expect(ownerA, "KAYA "+st.Code, "you're signed in")
+	h.expect(ownerA, "KAYA "+st.Code, "signed in on the app or the website")
 }
 
 func TestAHelperSignsInAsAHelper(t *testing.T) {
@@ -337,4 +338,30 @@ func TestASignedInNumbersOtherCodesStopWorking(t *testing.T) {
 		t.Fatalf("the other code's status: %+v", got)
 	}
 	h.expect(ownerA, "KAYA "+first.Code, "ऐप में नया कोड")
+}
+
+type cannedTranslator struct{ text string }
+
+func (c cannedTranslator) ChatJSON(context.Context, string, string) (string, error) {
+	return `{"text":` + strconv.Quote(c.text) + `}`, nil
+}
+
+func TestAKannadaShopIsToldItSignedInInKannada(t *testing.T) {
+	h := newCodeHub(t)
+	shopA := h.openShopByCode(ownerA, "Shree Ganesh Kirana")
+	if err := h.st.SetLang(context.Background(), shopA, "kn"); err != nil {
+		t.Fatal(err)
+	}
+	h.ag.Translate = cannedTranslator{"ಸಂಖ್ಯೆ ಪರಿಶೀಲಿಸಲಾಗಿದೆ ✅\nನೀವು ಲಾಗಿನ್ ಆಗಿದ್ದೀರಿ 📱"}
+	st, err := h.ag.StartSignup(ownerA, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.expect(ownerA, "KAYA "+st.Code, "ಪರಿಶೀಲಿಸಲಾಗಿದೆ ✅\nನೀವು")
+	wrong := "000000"
+	if st.Code == wrong {
+		wrong = "111111"
+	}
+	h.ag.Translate = cannedTranslator{"ಈ ಕೋಡ್ ಕೆಲಸ ಮಾಡಲಿಲ್ಲ ❌"}
+	h.expect(ownerA, "KAYA "+wrong, "ಕೋಡ್ ಕೆಲಸ ಮಾಡಲಿಲ್ಲ ❌")
 }
