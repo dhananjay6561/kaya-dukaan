@@ -104,8 +104,9 @@ func warm(ctx context.Context, mp3 []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// Speak returns MP3 audio for text.
+// Speak returns MP3 audio for text. Spacing does not change a line, so it is cached as one.
 func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
+	text = strings.Join(strings.Fields(text), " ")
 	sum := sha1.Sum([]byte(fmt.Sprintf("%s|%+v|%s", t.voiceID, t.opts, text)))
 	k := hex.EncodeToString(sum[:])
 	t.mu.Lock()
