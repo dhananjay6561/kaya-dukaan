@@ -96,12 +96,28 @@ ORDER BY s.last_seen DESC, s.id DESC`, []any{shopID, now}, func(r pgx.Collectabl
 // EndShopSession signs out any session in a shop, as the owner may. ErrNotFound when it is not in
 // this shop or already ended.
 func (s *Store) EndShopSession(ctx context.Context, shopID, id int64) error {
-	return changed(s.shop(shopID).exec(ctx, `UPDATE sessions SET ended_at = now()
-WHERE id = $2 AND shop_id = $1 AND ended_at IS NULL`, shopID, id))
+	return s.endSession(ctx, shopID, `UPDATE sessions SET ended_at = now()
+WHERE id = $2 AND shop_id = $1 AND ended_at IS NULL RETURNING id`, shopID, id)
 }
 
 // EndSession signs out one of a member's sessions. ErrNotFound when it is not theirs or already ended.
 func (s *Store) EndSession(ctx context.Context, shopID, memberID, id int64) error {
-	return changed(s.shop(shopID).exec(ctx, `UPDATE sessions SET ended_at = now()
-WHERE id = $3 AND shop_id = $1 AND member_id = $2 AND ended_at IS NULL`, shopID, memberID, id))
+	return s.endSession(ctx, shopID, `UPDATE sessions SET ended_at = now()
+WHERE id = $3 AND shop_id = $1 AND member_id = $2 AND ended_at IS NULL RETURNING id`, shopID, memberID, id)
+}
+
+// endSession ends the session the update returns, and forgets its phone's push token with it, so a
+// signed-out phone hears nothing more from the shop.
+func (s *Store) endSession(ctx context.Context, shopID int64, update string, args ...any) error {
+	return s.inShop(ctx, shopID, func(tx pgx.Tx) error {
+		var id int64
+		if err := tx.QueryRow(ctx, update, args...).Scan(&id); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM push_tokens WHERE shop_id = $1 AND session_id = $2`, shopID, id)
+		return err
+	})
 }

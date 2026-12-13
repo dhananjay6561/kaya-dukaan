@@ -246,8 +246,9 @@ func (s *Store) SetCustomersPhone(ctx context.Context, shopID int64, phone strin
 // shop). A number that newly becomes its owner switches to it; the number keeps its other shops.
 func (s *Store) AttachPhone(ctx context.Context, shopID int64, phone string) error {
 	return s.inSystem(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE shop_members SET removed_at = now()
-WHERE shop_id = $1 AND phone = $2 AND role <> 'owner' AND removed_at IS NULL`, shopID, phone); err != nil {
+		if _, err := tx.Exec(ctx, `WITH gone AS (UPDATE shop_members SET removed_at = now()
+WHERE shop_id = $1 AND phone = $2 AND role <> 'owner' AND removed_at IS NULL RETURNING id)
+DELETE FROM push_tokens WHERE member_id IN (SELECT id FROM gone)`, shopID, phone); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE shops SET phone = $2 WHERE id = $1`, shopID, phone); err != nil {

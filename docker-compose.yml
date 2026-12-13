@@ -46,6 +46,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_SESSION_KEY: ${ADMIN_SESSION_KEY:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
+      FCM_CREDENTIALS_FILE: ${FCM_CREDENTIALS_FILE:-}
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
     depends_on:
       db:
         condition: service_healthy

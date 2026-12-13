@@ -72,7 +72,9 @@ type Agent struct {
 	// messages Kaya starts a shop, as in a demo.
 	SignupOnly bool
 	OnChange   func(shopID int64)
-	Log        *slog.Logger
+	// OnHelperEntry is told when a helper writes an entry, so the owner can hear of it. It must not block.
+	OnHelperEntry func(shopID int64)
+	Log           *slog.Logger
 }
 
 type Input struct {
@@ -1017,6 +1019,9 @@ func (t *turn) saveEntry(ctx context.Context, customerID int64, call, kind strin
 	})
 	if err != nil {
 		return nil, err
+	}
+	if t.member.IsHelper() && t.a.OnHelperEntry != nil {
+		t.a.OnHelperEntry(t.shop.ID)
 	}
 	var r *Reply
 	switch {
