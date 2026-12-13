@@ -19,13 +19,12 @@ import (
 )
 
 const (
-	minHeard    = 0.35 // speech-to-text clarity below this is treated as noise
-	minSure     = 0.7  // intent confidence below this never writes to the khata
-	undoWindow  = 10 * time.Minute
-	setupPause  = 15 * time.Minute
-	heldFor     = 24 * time.Hour
-	heldUpTo    = 20 // entries kept until setup is done; past these the owner is asked to finish it
-	turnTimeout = 3 * time.Minute
+	minHeard   = 0.35 // speech-to-text clarity below this is treated as noise
+	minSure    = 0.7  // intent confidence below this never writes to the khata
+	undoWindow = 10 * time.Minute
+	setupPause = 15 * time.Minute
+	heldFor    = 24 * time.Hour
+	heldUpTo   = 20 // entries kept until setup is done; past these the owner is asked to finish it
 )
 
 // Sender delivers messages to other people (distributors, customers) over WhatsApp.
@@ -146,6 +145,9 @@ func (d shopData) distributor(id *int64) *store.Distributor {
 	}
 	return nil
 }
+
+// turnTimeout bounds a turn that no longer stops with its caller; a variable so tests need not wait.
+var turnTimeout = 3 * time.Minute
 
 // ErrNotHandled wraps an error from before Handle kept anything, so the message can be sent to
 // Handle again without writing twice.
