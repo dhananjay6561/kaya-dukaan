@@ -171,10 +171,10 @@ test("the WhatsApp tab matches the server's link status", async () => {
   await page.click('[data-tab="whatsapp"]');
   const st = cfg.whatsapp.status?.state;
   if (!cfg.whatsapp.enabled) {
-    await page.waitForFunction(() => document.querySelector("#waCard").textContent.includes("WhatsApp is off"), { timeout: WAIT });
+    await page.waitForFunction(() => document.querySelector("#waCard").textContent.includes("अभी WhatsApp बंद है"), { timeout: WAIT });
     assert.equal(await page.$eval("#waBanner", (b) => b.hidden), true);
   } else if (st === "connected") {
-    await page.waitForFunction(() => document.querySelector("#waCard").textContent.includes("Linked to"), { timeout: WAIT });
+    await page.waitForFunction(() => document.querySelector("#waCard").textContent.includes("जुड़ा है: +"), { timeout: WAIT });
     assert.equal(await page.$eval("#waBanner", (b) => b.hidden), true);
   } else {
     await page.waitForFunction(() => document.querySelector("#waCard img[alt*='QR'], #waRepair"), { timeout: WAIT });
@@ -312,6 +312,165 @@ test("the ideas button is named in the chosen language", async () => {
   await page.click('#langs [data-lang="hi-IN"]');
   await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
   await page.close();
+});
+
+test("every interface language has the same lines as English", async () => {
+  const page = await openPage();
+  const missing = await page.evaluate(() => {
+    const en = Object.keys(T["en-IN"]);
+    const only = { langNote: ["kn-IN", "ta-IN"] };
+    const out = {};
+    for (const [lang, lines] of Object.entries(T)) {
+      const want = en.concat(Object.keys(only).filter((k) => only[k].includes(lang)));
+      const keys = Object.keys(lines);
+      const gaps = want.filter((k) => !keys.includes(k)).concat(keys.filter((k) => !want.includes(k)).map((k) => "extra " + k));
+      if (gaps.length) out[lang] = gaps;
+    }
+    return out;
+  });
+  assert.deepEqual(missing, {});
+  await page.close();
+});
+
+test("an older devices list that answers last does not replace the newer one", async () => {
+  const id = await freshDemo();
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  const list = (device) => JSON.stringify([{ id: 1, client: "app", device, role: "owner", current: true, last_seen: new Date().toISOString() }]);
+  let calls = 0;
+  await page.setRequestInterception(true);
+  page.on("request", async (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path === "/api/me") return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ shop_id: id, member_id: 1, role: "owner", session_id: 1 }) });
+    if (path !== "/api/auth/sessions") return r.continue();
+    const n = ++calls;
+    if (n === 1) await new Promise((res) => setTimeout(res, 1500));
+    r.respond({ status: 200, contentType: "application/json", body: list(n === 1 ? "Old Test Phone" : "New Test Phone") });
+  });
+  await page.evaluateOnNewDocument(() => localStorage.setItem("kd.signedIn", "1"));
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await ready(page);
+  try {
+    await page.evaluate(() => { showDevices(); return showDevices(); });
+    await new Promise((res) => setTimeout(res, 2000));
+    const shown = await page.$eval("#devicesPop", (p) => p.textContent);
+    assert.match(shown, /New Test Phone/);
+    assert.doesNotMatch(shown, /Old Test Phone/);
+  } finally {
+    await page.evaluate(() => localStorage.removeItem("kd.signedIn"));
+    await page.close();
+  }
+});
+
+test("closing the devices box while its list is loading keeps it closed", async () => {
+  const id = await freshDemo();
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  const list = JSON.stringify([{ id: 1, client: "app", device: "Slow Test Phone", role: "owner", current: true, last_seen: new Date().toISOString() }]);
+  let calls = 0;
+  await page.setRequestInterception(true);
+  page.on("request", async (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path === "/api/me") return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ shop_id: id, member_id: 1, role: "owner", session_id: 1 }) });
+    if (path !== "/api/auth/sessions") return r.continue();
+    if (++calls === 2) await new Promise((res) => setTimeout(res, 1000));
+    r.respond({ status: 200, contentType: "application/json", body: list });
+  });
+  await page.evaluateOnNewDocument(() => localStorage.setItem("kd.signedIn", "1"));
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await ready(page);
+  try {
+    await page.evaluate(() => showDevices());
+    await page.evaluate(() => { showDevices(); document.querySelector("#devicesPop [data-close]").click(); });
+    await new Promise((res) => setTimeout(res, 1500));
+    assert.equal(await page.$eval("#devicesPop", (p) => p.hidden), true);
+  } finally {
+    await page.evaluate(() => localStorage.removeItem("kd.signedIn"));
+    await page.close();
+  }
+});
+
+test("a browser without relative time formatting still shows the khata", async () => {
+  await freshDemo();
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1440, height: 900 });
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.evaluateOnNewDocument(() => delete Intl.RelativeTimeFormat);
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await ready(page);
+  const when = await page.$$eval(".cust .when", (els) => els.map((e) => e.textContent).filter(Boolean));
+  assert.ok(when.length > 0, "no customer rows");
+  for (const w of when) assert.match(w, /^(\d+ (मिनट|घंटे|दिन) पहले|कल|अभी)$/);
+  await page.close();
+});
+
+test("the menu and the signed-in devices box switch to Hindi", async () => {
+  const id = await freshDemo();
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1440, height: 900 });
+  page.on("pageerror", (e) => errors.push(e.message));
+  const ago = (s) => new Date(Date.now() - s * 1000).toISOString();
+  const me = { shop_id: id, member_id: 1, role: "owner", session_id: 1, shop_name: "Apna Kirana Store", lang: "hi", onboarded: true };
+  const sessions = [
+    { id: 1, client: "web", device: "", role: "owner", current: true, last_seen: ago(20) },
+    { id: 2, client: "app", device: "Test Phone", role: "helper", current: false, last_seen: ago(3 * 3600 + 60) },
+  ];
+  await page.setRequestInterception(true);
+  page.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    const body = path === "/api/me" ? me : path === "/api/auth/sessions" ? sessions : null;
+    if (body) return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    r.continue();
+  });
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem("kd.signedIn", "1");
+    localStorage.setItem("kd.lang", "en-IN");
+  });
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await ready(page);
+  await page.waitForFunction(() => [".top-right", "#panel-khata"].every((q) => getComputedStyle(document.querySelector(q)).opacity === "1"), { timeout: WAIT });
+  const english = ["Play today's summary", "New shop (try onboarding)", "Reset demo shop", "Sign in with WhatsApp", "Signed-in devices", "Log out"];
+  const menu = () => page.$$eval("#menuPop button", (bs) => bs.filter((b) => !b.hidden).map((b) => b.textContent));
+  try {
+    assert.deepEqual(await menu(), ["Play today's summary", "New shop (try onboarding)", "Reset demo shop", "Signed-in devices", "Log out"]);
+    await page.click('#langs [data-lang="hi-IN"]');
+    await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
+    await page.click("#menuBtn");
+    const hindi = await menu();
+    assert.equal(hindi.length, 5);
+    assert.ok(hindi.includes("आज का हिसाब सुनिए") && hindi.includes("लॉगिन वाले डिवाइस"), hindi.join(" | "));
+    for (const label of hindi) assert.match(label, /[ऀ-ॿ]/, `"${label}" is not in Hindi`);
+    assert.deepEqual(hindi.filter((l) => english.includes(l)), []);
+    assert.equal(await page.$eval("#menuBtn", (b) => b.getAttribute("aria-label")), "और");
+
+    await page.click("#devicesItem");
+    await page.waitForSelector("#devicesPop:not([hidden]) .device", { timeout: WAIT });
+    const box = await page.$eval("#devicesPop", (p) => ({
+      title: p.querySelector("h2").textContent,
+      text: p.textContent.replace(/\s+/g, " "),
+      buttons: [...p.querySelectorAll("button")].map((b) => b.textContent),
+      tags: [...p.querySelectorAll(".device .chip")].map((c) => c.textContent),
+    }));
+    assert.equal(box.title, "लॉगिन वाले डिवाइस");
+    assert.match(box.text, /ब्राउज़र यही वाला/);
+    assert.match(box.text, /वेबसाइट · आखिरी बार अभी/);
+    assert.match(box.text, /Test Phone हेल्पर · ऐप · आखिरी बार 3 घंटे पहले/);
+    assert.deepEqual(box.buttons, ["इसे लॉग आउट करें", "बंद करें"]);
+    assert.deepEqual(box.tags, ["यही वाला"], "only the current device is tagged");
+    assert.doesNotMatch(box.text, /Signed-in|this one|Helper|Website|last used|Sign out|Close|ago/);
+
+    await page.click('#langs [data-lang="en-IN"]');
+    await page.waitForFunction(() => document.querySelector("#devicesPop h2")?.textContent === "Signed-in devices", { timeout: WAIT });
+    const en = await page.$eval("#devicesPop", (p) => p.textContent.replace(/\s+/g, " "));
+    assert.match(en, /Helper · App · last used 3 hours ago/);
+    assert.match(en, /Sign out this device/);
+    assert.equal(await page.$eval("#logoutItem", (b) => b.textContent), "Log out");
+  } finally {
+    await page.click('#langs [data-lang="hi-IN"]');
+    await page.waitForFunction(() => document.documentElement.lang === "hi", { timeout: WAIT });
+    await page.evaluate(() => localStorage.removeItem("kd.signedIn"));
+    await page.close();
+  }
 });
 
 test("on a wide screen the menu stays in the window and the tabs are a vertical list", async () => {
@@ -670,7 +829,7 @@ for (const [w, h] of [[390, 844], [1440, 900]]) {
     assert.equal(seen.borderColor, seen.control);
     assert.equal(seen.color, seen.ink);
     assert.notEqual(seen.background, seen.kayaBackground, "the contact's bubble looks like Kaya's");
-    assert.match(seen.meta, /Ramesh Yadav \(customer\)/);
+    assert.match(seen.meta, /Ramesh Yadav \(ग्राहक\)/);
     assert.equal(seen.speak, 0, "a contact's message has no 'hear it again' button");
     await page.close();
   });

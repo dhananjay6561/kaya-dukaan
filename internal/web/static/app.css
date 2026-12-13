@@ -334,7 +334,9 @@ code { font-size: 13px; background: var(--raised); padding: 1px 6px; border-radi
   .wordmark .wm { display: none; }
   .brand { gap: 10px; }
   select { max-width: none; min-width: 0; flex: 1 1 auto; width: 0; }
-  .top-right { gap: 6px; }
+  .top-right { gap: 6px; position: relative; }
+  .top-right .pop-wrap:first-child { position: static; }
+  .pop { min-width: min(320px, calc(100vw - 32px)); }
   .status-pill .txt { display: none; }
   .wa-banner .muted { display: none; }
   .talk-head { padding: 14px 16px; }
