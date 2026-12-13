@@ -103,3 +103,65 @@ func TestSouthNumberWords(t *testing.T) {
 		t.Errorf("the Tamil five must not eat the name Anju: %+v", in)
 	}
 }
+
+func TestSouthIntents(t *testing.T) {
+	for _, c := range []struct {
+		text, intent, customer, product string
+		amount                          int64
+		qty                             float64
+	}{
+		{"ರವಿಗೆ ಐನೂರು ರೂಪಾಯಿ ಸಾಲ ಬರೆಯಿರಿ", AddCredit, "ರವಿ", "", 500, 0},
+		{"Ravige 300 saala bareyiri", AddCredit, "ravi", "", 300, 0},
+		{"ರವಿ ಎರಡು ಸಾವಿರ ಐನೂರು ಸಾಮಾನು ತಗೊಂಡ", AddCredit, "ರವಿ", "", 2500, 0},
+		{"ಸುನಿಲ್ಗೆ 400 ಸಾಲ ಬರೆಯಿರಿ", AddCredit, "ಸುನಿಲ್", "", 400, 0},
+		{"Ravige 650 kotte", AddCredit, "ravi", "", 650, 0},
+		{"ரவிக்கு முன்னூறு ரூபாய் கடன் எழுதுங்க", AddCredit, "ரவி", "", 300, 0},
+		{"Meenakku 450 kadan ezhudunga", AddCredit, "meena", "", 450, 0},
+		{"செல்விக்கு 600 கடன் எழுதுங்க", AddCredit, "செல்வி", "", 600, 0},
+		{"ரவி 350 ரூபாய்க்கு சாமான் வாங்கினான்", AddCredit, "ரவி", "", 350, 0},
+		{"ರವಿ ಐನೂರು ಕೊಟ್ಟರು", Payment, "ರವಿ", "", 500, 0},
+		{"Ravi 2 saavira 500 kottru", Payment, "ravi", "", 2500, 0},
+		{"Ganesh 700 kottidaare", Payment, "Ganesh", "", 700, 0},
+		{"ಮೀನಾ ಮುನ್ನೂರು ಕೊಟ್ಟಿದ್ದಾರೆ", Payment, "ಮೀನಾ", "", 300, 0},
+		{"மீனா இருநூறு கொடுத்தாங்க", Payment, "மீனா", "", 200, 0},
+		{"Meena 750 koduthaan", Payment, "meena", "", 750, 0},
+		{"Selvi aayirathu ainooru koduthaar", Payment, "Selvi", "", 1500, 0},
+		{"ರವಿ ಎಷ್ಟು ಬಾಕಿ", Balance, "ರವಿ", "", 0, 0},
+		{"ರವಿಯ ಬಾಕಿ ಎಷ್ಟು", Balance, "ರವಿ", "", 0, 0},
+		{"Ravi eshtu baaki", Balance, "ravi", "", 0, 0},
+		{"மீனா எவ்வளவு பாக்கி", Balance, "மீனா", "", 0, 0},
+		{"Suresh evvalavu baaki", Balance, "Suresh", "", 0, 0},
+		{"ಸಕ್ಕರೆ 10 ಕಿಲೋ ಬಂದಿದೆ", StockIn, "", "Sakkare", 0, 10},
+		{"sakkare 10 kilo bandide", StockIn, "", "Sakkare", 0, 10},
+		{"அரிசி 5 கிலோ வந்துடுச்சு", StockIn, "", "Akki", 0, 5},
+		{"arisi 8 kilo vithuduchu", StockOut, "", "Akki", 0, 8},
+		{"அரிசி 2 கிலோ விற்றுடுச்சு", StockOut, "", "Akki", 0, 2},
+		{"ಸಕ್ಕರೆ ಎಷ್ಟು ಉಳಿದಿದೆ", Stock, "", "Sakkare", 0, 0},
+		{"akki eshtu ulidide", Stock, "", "Akki", 0, 0},
+		{"ಸಕ್ಕರೆ 20 ಕಿಲೋ ಆರ್ಡರ್ ಮಾಡಿ", Reorder, "", "Sakkare", 0, 20},
+		{"அரிசி 25 கிலோ ஆர்டர் பண்ணுங்க", Reorder, "", "Akki", 0, 25},
+		{"ಕೊನೆಯದು ಅಳಿಸಿ", Undo, "", "", 0, 0},
+		{"ತಪ್ಪಾಗಿದೆ", Undo, "", "", 0, 0},
+		{"tappaagide, alisi", Undo, "", "", 0, 0},
+		{"அதை அழிச்சிடுங்க", Undo, "", "", 0, 0},
+		{"தப்பா போச்சு", Undo, "", "", 0, 0},
+		{"adhu thappa pochu", Undo, "", "", 0, 0},
+	} {
+		in, _ := (Rules{}).Parse(context.Background(), c.text, "", southCtx)
+		if in.Type != c.intent || in.Customer != c.customer || in.Product != c.product || in.Amount != c.amount || in.Qty != c.qty {
+			t.Errorf("%q: got %s %q %q %d %v, want %s %q %q %d %v", c.text, in.Type, in.Customer, in.Product, in.Amount, in.Qty, c.intent, c.customer, c.product, c.amount, c.qty)
+		}
+	}
+}
+
+func TestSouthStemsNeedAnEnding(t *testing.T) {
+	for _, text := range []string{"Kotambari 200 rupees", "Salaam bhaiya", "Vandana ne 300 diye"} {
+		in, _ := (Rules{}).Parse(context.Background(), text, "hi", southCtx)
+		if in.Type == Payment && text == "Kotambari 200 rupees" || in.Type == AddCredit && text == "Salaam bhaiya" || in.Type == StockIn {
+			t.Errorf("%q read as %s", text, in.Type)
+		}
+	}
+	if !southPay.has(Canon("kottaru")) || southPay.has(Canon("kotambari")) || !southCredit.has(Canon("ಸಾಲದ")) || southCredit.has(Canon("salaam")) {
+		t.Error("a short stem must match only with a usual ending")
+	}
+}
