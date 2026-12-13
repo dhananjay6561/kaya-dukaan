@@ -97,6 +97,7 @@ const T = {
     qrAlt: "WhatsApp जोड़ने का QR कोड", qrTitle: "काया को किसी WhatsApp नंबर से जोड़िए", qrHow: "उस फ़ोन पर: WhatsApp → Settings → Linked devices → Link a device, फिर स्कैन कीजिए।",
     pairPh: "या नंबर से जोड़िए: 91XXXXXXXXXX", getCode: "कोड लीजिए", pairHow: "Linked devices → Link a device → Link with phone number instead, फिर यह कोड डालिए।",
     qrExpired: "जोड़ने का कोड पुराना हो गया।", qrFresh: "फ़ोन तैयार हो तो नया शुरू कीजिए।", newQR: "नया QR कोड दिखाइए",
+    waAdminOnly: "काया का WhatsApp अभी जुड़ा नहीं है।", waAdminOnlyText: "इसे काया के एडमिन जोड़ते हैं। यहाँ खाता चलता रहेगा।",
   },
   "en-IN": {
     lblCredit: "Credit written", lblPaid: "Payment", baaki: "due", reorderAt: "reorder at {n} or less", chipCredit: "credit", chipPaid: "paid", low: "low", out: "out", overdue: "14+ days", stockNote: "Say “atta is running out” and Kaya drafts the order. It goes out only after your “yes”.", ledgerNote: "Every entry keeps the words and the voice note it came from. Tap ▶ to hear it.", reminders: "Reminders", orders: "Orders", summaryBtn: "Today’s summary", orderDraft: "Order draft · waiting for your “yes”", tapCustomer: "tap a customer for their entries", unpaid: "{n} unpaid for 14+ days", clear: "clear", advance: "advance",
@@ -127,6 +128,7 @@ const T = {
     qrAlt: "WhatsApp link QR code", qrTitle: "Link Kaya to a WhatsApp number", qrHow: "On that phone: WhatsApp → Settings → Linked devices → Link a device, then scan.",
     pairPh: "Or link by number: 91XXXXXXXXXX", getCode: "Get code", pairHow: "Linked devices → Link a device → Link with phone number instead, then enter this code.",
     qrExpired: "The link code expired.", qrFresh: "Start a fresh one when the phone is ready.", newQR: "Show a new QR code",
+    waAdminOnly: "Kaya's WhatsApp is not linked right now.", waAdminOnlyText: "The Kaya admin links it. The khata here keeps working.",
   },
   "kn-IN": {
     lblCredit: "ಸಾಲ ಬರೆಯಲಾಗಿದೆ", lblPaid: "ಜಮಾ", baaki: "ಬಾಕಿ", reorderAt: "{n} ಅಥವಾ ಕಡಿಮೆ ಆದಾಗ ಮರು ಆರ್ಡರ್", chipCredit: "ಸಾಲ", chipPaid: "ಜಮಾ", low: "ಕಡಿಮೆ", out: "ಖಾಲಿ", overdue: "14+ ದಿನ", stockNote: "ಸ್ಟಾಕ್ ಖಾಲಿಯಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ, ಕಾಯಾ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುತ್ತಾಳೆ. ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯ ನಂತರವೇ ಹೋಗುತ್ತದೆ.", ledgerNote: "ಪ್ರತಿ ನಮೂದು ತನ್ನ ಧ್ವನಿಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತದೆ. ಕೇಳಲು ▶ ಒತ್ತಿ.", reminders: "ನೆನಪಿನ ಸಂದೇಶಗಳು", orders: "ಆರ್ಡರ್\u200cಗಳು", summaryBtn: "ಇಂದಿನ ಲೆಕ್ಕ", orderDraft: "ಆರ್ಡರ್ ಸಿದ್ಧ · ನಿಮ್ಮ ಒಪ್ಪಿಗೆಗಾಗಿ", tapCustomer: "ನಮೂದುಗಳಿಗಾಗಿ ಗ್ರಾಹಕರ ಮೇಲೆ ಒತ್ತಿ", unpaid: "{n} ಜನ 14+ ದಿನಗಳಿಂದ ಪಾವತಿಸಿಲ್ಲ", clear: "ಚುಕ್ತಾ", advance: "ಮುಂಗಡ",
@@ -158,6 +160,7 @@ const T = {
     pairPh: "ಅಥವಾ ನಂಬರ್\u200cನಿಂದ ಜೋಡಿಸಿ: 91XXXXXXXXXX", getCode: "ಕೋಡ್ ಪಡೆಯಿರಿ", pairHow: "Linked devices → Link a device → Link with phone number instead, ನಂತರ ಈ ಕೋಡ್ ಹಾಕಿ.",
     qrExpired: "ಜೋಡಣೆ ಕೋಡ್\u200cನ ಅವಧಿ ಮುಗಿದಿದೆ.", qrFresh: "ಫೋನ್ ಸಿದ್ಧವಾದಾಗ ಹೊಸದನ್ನು ಶುರು ಮಾಡಿ.", newQR: "ಹೊಸ QR ಕೋಡ್ ತೋರಿಸಿ",
     langNote: "ಕನ್ನಡ ಮಾತು Chrome ನಲ್ಲಿ ಕೆಲಸ ಮಾಡುತ್ತದೆ. ಕನ್ನಡದಲ್ಲಿ ಉತ್ತರಕ್ಕೆ GROQ_API_KEY ಬೇಕು; ಅದಿಲ್ಲದೆ ಕಾಯಾ ಹಿಂದಿಯಲ್ಲಿ ಉತ್ತರಿಸುತ್ತಾಳೆ.",
+    waAdminOnly: "ಕಾಯಾದ WhatsApp ಈಗ ಜೋಡಣೆ ಆಗಿಲ್ಲ.", waAdminOnlyText: "ಕಾಯಾ ಅಡ್ಮಿನ್ ಅದನ್ನು ಜೋಡಿಸುತ್ತಾರೆ. ಇಲ್ಲಿ ಖಾತೆ ಕೆಲಸ ಮಾಡುತ್ತಲೇ ಇರುತ್ತದೆ.",
   },
   "ta-IN": {
     lblCredit: "கடன் எழுதப்பட்டது", lblPaid: "வரவு", baaki: "பாக்கி", reorderAt: "{n} அல்லது குறைவானால் மீண்டும் ஆர்டர்", chipCredit: "கடன்", chipPaid: "வரவு", low: "குறைவு", out: "காலி", overdue: "14+ நாள்", stockNote: "சரக்கு தீர்கிறது என்று சொல்லுங்கள், காயா ஆர்டர் தயாரிப்பாள். உங்கள் சம்மதத்திற்குப் பிறகே அனுப்பப்படும்.", ledgerNote: "ஒவ்வொரு பதிவும் அதன் குரலைச் சேமிக்கிறது. கேட்க ▶ அழுத்தவும்.", reminders: "நினைவூட்டல்கள்", orders: "ஆர்டர்கள்", summaryBtn: "இன்றைய கணக்கு", orderDraft: "ஆர்டர் தயார் · உங்கள் சம்மதத்திற்காக", tapCustomer: "பதிவுகளுக்கு வாடிக்கையாளரை அழுத்தவும்", unpaid: "{n} பேர் 14+ நாட்களாக செலுத்தவில்லை", clear: "தீர்ந்தது", advance: "முன்பணம்",
@@ -189,10 +192,12 @@ const T = {
     pairPh: "அல்லது எண் மூலம் இணைக்கவும்: 91XXXXXXXXXX", getCode: "குறியீடு பெறு", pairHow: "Linked devices → Link a device → Link with phone number instead, பிறகு இந்தக் குறியீட்டை உள்ளிடவும்.",
     qrExpired: "இணைப்புக் குறியீடு காலாவதியானது.", qrFresh: "போன் தயாரானதும் புதியதைத் தொடங்குங்கள்.", newQR: "புதிய QR குறியீட்டைக் காட்டு",
     langNote: "தமிழ் பேச்சு Chrome-ல் வேலை செய்யும். தமிழில் பதிலுக்கு GROQ_API_KEY தேவை; அது இல்லையென்றால் காயா இந்தியில் பதில் சொல்வாள்.",
+    waAdminOnly: "காயாவின் WhatsApp இப்போது இணைக்கப்படவில்லை.", waAdminOnlyText: "காயா அட்மின் அதை இணைப்பார். இங்கே கணக்கு வேலை செய்துகொண்டே இருக்கும்.",
   },
 };
 const t = (k, n) => String((T[S.lang] || T["hi-IN"])[k] || T["en-IN"][k] || k).replace("{n}", n ?? "");
-const kindChip = (kind) => `<span class="chip ${kind}">${esc(kind === "credit" ? t("chipCredit") : t("chipPaid"))}</span>`;
+const kindOf = (kind) => (kind === "credit" ? "credit" : "payment");
+const kindChip = (kind) => `<span class="chip ${kindOf(kind)}">${esc(kind === "credit" ? t("chipCredit") : t("chipPaid"))}</span>`;
 
 function applyLang() {
   document.documentElement.lang = S.lang.slice(0, 2);
@@ -231,7 +236,7 @@ async function boot() {
   $("#shopSelect").value = String(S.shopId);
   await loadState(true);
   if (needsLink() && S.cfg.login !== "required") showTab("whatsapp");
-  listen();
+  live();
   bindMic();
   bindUI();
   await Promise.race([document.fonts ? document.fonts.ready : null, new Promise((r) => setTimeout(r, 1500))]);
@@ -301,6 +306,8 @@ function scheduleLoad() {
 // A caller is let go only once the newest load has landed, so it never goes on with old data.
 let loadSeq = 0;
 let newestLoad = null;
+let loadRetry = null;
+let loadWait = 1000;
 async function loadState(first) {
   let load = (newestLoad = fetchState(first));
   await load;
@@ -325,10 +332,17 @@ async function fetchState(first) {
       }
       return;
     }
-    toast(t("loadFail") + e.message);
+    if (loadWait === 1000) toast(t("loadFail") + e.message);
+    if (!e.status || e.status >= 500 || e.status === 408 || e.status === 429) {
+      clearTimeout(loadRetry);
+      loadRetry = setTimeout(scheduleLoad, loadWait);
+      loadWait = Math.min(loadWait * 2, 30000);
+    }
     return;
   }
   if (seq !== loadSeq || shopId !== S.shopId) return;
+  clearTimeout(loadRetry);
+  loadWait = 1000;
   const otherShop = !S.data || S.data.shop.id !== data.shop.id;
   S.data = data;
   render(first || otherShop);
@@ -356,34 +370,100 @@ function listen() {
   es.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.type === "hello") {
-      // Every (re)connection resyncs, so nothing that happened while we were away is missed,
-      // including when the very first connection had to be retried.
-      if (opened++ > 0 || streamBroke) resync();
-      streamBroke = false;
-      backoff = 1000;
-      return;
-    }
-    if (m.type === "shop") {
-      if (m.shop_id === S.shopId) scheduleLoad();
-      else if (!S.shops.some((s) => s.id === m.shop_id)) {
-        loadShops().then(() => {
-          if (!S.shops.some((s) => s.id === S.shopId)) return resync();
-          $("#shopSelect").value = String(S.shopId);
-        }, () => {});
-      }
-    }
-    if (m.type === "whatsapp") onWhatsApp(m.status);
+    onEvent(m);
+    if (shared) shared.postMessage({ event: m });
   };
 }
 
+// Over plain http a browser opens at most six connections to a host, so its tabs share one stream:
+// the tab holding the lock passes events on. Without locks, a hidden tab lets go of its stream.
+let shared = null;
+function live() {
+  if (!navigator.locks || !window.BroadcastChannel) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        if (es) es.close();
+        es = null;
+        clearTimeout(retryTimer);
+      } else if (!es) listen();
+    });
+    if (document.visibilityState !== "hidden") listen();
+    return;
+  }
+  const me = Math.random().toString(36).slice(2);
+  const channel = new BroadcastChannel("kd.events");
+  let leading = false;
+  // A tab that joins or comes into view asks the holder: an open stream says so, a broken one is retried at once.
+  channel.onmessage = ({ data }) => {
+    if (leading) {
+      if (!data.join) return;
+      if (es && es.readyState === EventSource.OPEN && opened > 0) channel.postMessage({ live: data.join });
+      else if (!es || es.readyState === EventSource.CLOSED) {
+        backoff = 1000;
+        listen();
+      }
+      return;
+    }
+    if (data.live === me && !opened) {
+      opened = 1;
+      streamBroke = false;
+    }
+    if (data.event) onEvent(data.event);
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!leading && document.visibilityState === "visible") channel.postMessage({ join: me });
+  });
+  const lead = () => {
+    leading = true;
+    shared = channel;
+    listen();
+    return new Promise(() => {});
+  };
+  navigator.locks.request("kd.events", { ifAvailable: true }, (lock) => {
+    if (lock) return lead();
+    streamBroke = true;
+    channel.postMessage({ join: me });
+    navigator.locks.request("kd.events", () => {
+      streamBroke = true;
+      return lead();
+    });
+  });
+}
+
+function onEvent(m) {
+  if (m.type === "hello") {
+    // Every (re)connection resyncs, so nothing that happened while we were away is missed,
+    // including when the very first connection had to be retried.
+    if (opened++ > 0 || streamBroke) resync();
+    streamBroke = false;
+    backoff = 1000;
+    return;
+  }
+  if (m.type === "shop") {
+    if (m.shop_id === S.shopId) scheduleLoad();
+    else if (!S.shops.some((s) => s.id === m.shop_id)) {
+      loadShops().then(() => {
+        if (!S.shops.some((s) => s.id === S.shopId)) return resync();
+        $("#shopSelect").value = String(S.shopId);
+      }, () => {});
+    }
+  }
+  if (m.type === "whatsapp") onWhatsApp(m.status);
+}
+
+// A phone code asked for under one QR session is dead once that session ends, even if it arrives later.
+let pairSeq = 0;
+let pairBusy = false;
+let repairBusy = false;
 function onWhatsApp(status) {
   if (!S.cfg.whatsapp) S.cfg.whatsapp = {};
   const was = S.cfg.whatsapp.status?.state;
   S.cfg.whatsapp.status = status;
-  if (was === "qr" && status.state !== "qr") S.pairCode = null;
-  if (status.state === "connected") {
+  if ((was === "qr" && status.state !== "qr") || status.state === "connected") {
     S.pairCode = null;
+    pairSeq++;
+  }
+  if (status.state === "connected") {
     if (was && was !== "connected") {
       toast(t("waLinkedToast") + status.phone);
       showTab("khata");
@@ -413,6 +493,7 @@ async function resync() {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && S.cfg) resync();
 });
+window.addEventListener("online", () => S.cfg && resync());
 
 /* ---------- render ---------- */
 
@@ -518,7 +599,7 @@ function renderLedger(list) {
     .map(
       (e) => `<li class="${e.undone_at ? "undone" : ""} ${S.flashEntry === e.id ? "flash" : ""}">
       <span class="who"><span class="nm">${esc(e.customer_name)}</span> ${kindChip(e.kind)} <span class="ts">${ago(e.created_at)}${e.source === "whatsapp" ? " · WhatsApp" : ""}${e.undone_at ? " · " + esc(t("undone")) : ""}</span></span>
-      <span class="amt ${e.kind}">${rs(e.amount)}</span>
+      <span class="amt ${kindOf(e.kind)}">${rs(e.amount)}</span>
       ${e.transcript ? `<span class="said">${e.audio_id ? `<button class="iconbtn" data-audio="${e.audio_id}" title="${esc(t("playOriginal"))}">${ICON.play}</button>` : ""}“${esc(e.transcript)}”</span>` : ""}
     </li>`
     )
@@ -644,7 +725,7 @@ function cardHTML(card) {
   switch (card.type) {
     case "entry":
       return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.kind === "credit" ? t("lblCredit") : t("lblPaid"))} · ${esc(d.customer)}</span>${kindChip(d.kind)}</div>
-        <div class="rc-row"><span class="amt ${d.kind}">${rs(d.amount)}</span><span>${esc(t("baaki"))} <b>${rs(d.balance)}</b></span></div>
+        <div class="rc-row"><span class="amt ${kindOf(d.kind)}">${rs(d.amount)}</span><span>${esc(t("baaki"))} <b>${rs(d.balance)}</b></span></div>
         ${d.items ? `<div class="said">${esc(d.items)}</div>` : ""}</div>`;
     case "balance":
       return `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.customer)}</span><span class="amt">${rs(d.balance)}</span></div>
@@ -656,9 +737,9 @@ function cardHTML(card) {
     case "dues":
       return d && d.length ? `<div class="rc"><ul>${d.slice(0, 6).map((c) => `<li><span>${esc(c.name)}</span><b>${rs(c.balance)}</b></li>`).join("")}</ul></div>` : "";
     case "order_confirm":
-      return `<div class="rc"><div class="lbl">${esc(t("orderDraft"))}</div><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)}</span><span class="muted">${esc(o.distributor)}</span></li>`).join("")}</ul></div>`;
+      return `<div class="rc"><div class="lbl">${esc(t("orderDraft"))}</div><ul>${d.map((o) => `<li><span>${esc(o.qty)} ${esc(o.unit)} ${esc(o.product)}</span><span class="muted">${esc(o.distributor)}</span></li>`).join("")}</ul></div>`;
     case "order_placed":
-      return `<div class="rc"><ul>${d.map((o) => `<li><span>${o.qty} ${esc(o.unit)} ${esc(o.product)} → ${esc(o.distributor)}</span><span class="chip ${o.sent ? "ok" : "warn"}">${esc(t(o.sent ? "sent" : "confirmed"))}</span></li>`).join("")}</ul></div>`;
+      return `<div class="rc"><ul>${d.map((o) => `<li><span>${esc(o.qty)} ${esc(o.unit)} ${esc(o.product)} → ${esc(o.distributor)}</span><span class="chip ${o.sent ? "ok" : "warn"}">${esc(t(o.sent ? "sent" : "confirmed"))}</span></li>`).join("")}</ul></div>`;
     case "reminders":
       return d && d.length ? `<div class="rc"><ul>${d.map((r) => `<li><span>${esc(r.customer)} · ${rs(r.amount)}</span><span class="chip ${r.status === "sent" ? "ok" : "warn"}">${esc(t(r.status === "sent" ? "sent" : "ready"))}</span></li>`).join("")}</ul></div>` : "";
     case "undo":
@@ -666,7 +747,7 @@ function cardHTML(card) {
     case "status":
       return d && d.length ? `<div class="rc"><ul>${d.map((a) => `<li><span style="${a.undone_at ? "text-decoration:line-through" : ""}">${esc(a.summary)}</span><span class="muted">${ago(a.created_at)}</span></li>`).join("")}</ul></div>` : "";
     case "stock":
-      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}${d.delta ? ` · ${d.delta > 0 ? "+" : ""}${d.delta} ${esc(d.unit)}` : ""}</span><span class="amt ${d.stock <= d.reorder_level ? "credit" : ""}">${d.stock} ${esc(d.unit)}</span></div><div class="said">${esc(t("reorderAt", d.reorder_level + " " + d.unit))}</div></div>` : "";
+      return d && d.product ? `<div class="rc"><div class="rc-row"><span class="lbl">${esc(d.product)}${d.delta ? ` · ${d.delta > 0 ? "+" : ""}${esc(d.delta)} ${esc(d.unit)}` : ""}</span><span class="amt ${d.stock <= d.reorder_level ? "credit" : ""}">${esc(d.stock)} ${esc(d.unit)}</span></div><div class="said">${esc(t("reorderAt", d.reorder_level + " " + d.unit))}</div></div>` : "";
     case "unclear":
       return d && d.heard ? `<div class="rc"><span class="lbl">${esc(t("heard"))}</span><div class="said">“${esc(d.heard)}”</div></div>` : "";
   }
@@ -683,6 +764,8 @@ function renderWhatsApp() {
     html = `<div class="wa-text"><p><b>${esc(t("waOff"))}</b></p><p>${esc(t("waOffText"))}</p><p class="muted">${t("waOnHow")}</p></div>`;
   } else if (st.state === "connected") {
     html = `<div class="wa-text"><p><span class="led"></span> <b>${esc(t("waLinkedTo"))}${esc(st.phone)}</b></p><p>${esc(t("waLinkedText"))}</p></div>`;
+  } else if (S.cfg.login === "required") {
+    html = `<div class="wa-text"><p><b>${esc(t("waAdminOnly"))}</b></p><p class="muted">${esc(t("waAdminOnlyText"))}</p></div>`;
   } else if (st.state === "qr" && st.qr) {
     html = `<div class="wa"><img alt="${esc(t("qrAlt"))}" src="/api/whatsapp/qr.png?t=${encodeURIComponent(st.qr.slice(-12))}"><div><p><b>${esc(t("qrTitle"))}</b></p><p class="muted">${esc(t("qrHow"))}</p>
       ${pair}</div></div>`;
@@ -766,6 +849,8 @@ if ("speechSynthesis" in window) speechSynthesis.getVoices();
 /* ---------- sending ---------- */
 
 function showTab(tab) {
+  const btn = document.querySelector(`#tabs [data-tab="${tab}"]`);
+  if (!btn || btn.hidden) return;
   S.tab = tab;
   document.querySelectorAll("#tabs [role=tab]").forEach((b) => {
     b.setAttribute("aria-selected", String(b.dataset.tab === tab));
@@ -1112,11 +1197,29 @@ function setLang(lang, save) {
   if (S.data) {
     render(false);
   }
-  if (save && S.shopId) {
-    api(`/api/shops/${S.shopId}/lang`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang }) })
-      .then(() => toast(t("switched")))
-      .catch((e) => toast(e.message));
+  if (save && S.shopId) saveLang({ shopId: S.shopId, lang });
+}
+
+// One save at a time, and the newest pick goes last, so the shop ends on the language on screen.
+let langWant = null;
+let langSaving = false;
+async function saveLang(want) {
+  langWant = want;
+  if (langSaving) return;
+  langSaving = true;
+  let sent = null;
+  let err = null;
+  while (sent !== langWant) {
+    sent = langWant;
+    try {
+      await api(`/api/shops/${sent.shopId}/lang`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: sent.lang }) });
+      err = null;
+    } catch (e) {
+      err = e;
+    }
   }
+  langSaving = false;
+  toast(err ? err.message : t("switched"));
 }
 
 function langNote() {
@@ -1163,7 +1266,7 @@ function bindUI() {
   orient();
   wide.addEventListener("change", orient);
   $("#tabs").addEventListener("keydown", (e) => {
-    const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
+    const tabs = [...document.querySelectorAll("#tabs [role=tab]:not([hidden])")];
     const i = tabs.indexOf(document.activeElement);
     const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
     if (to === undefined || i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -1225,11 +1328,19 @@ function bindUI() {
     }
     if (e.target.id !== "pairForm") return;
     e.preventDefault();
+    if (pairBusy) return;
+    pairBusy = true;
+    const seq = ++pairSeq;
     try {
       const res = await api("/api/whatsapp/pair-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: $("#pairPhone").value.replace(/\D/g, "") }) });
+      if (seq !== pairSeq) return;
       S.pairCode = res.code;
       renderWhatsApp();
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      if (seq === pairSeq) toast(err.message);
+    } finally {
+      pairBusy = false;
+    }
   });
   $("#devicesPop").addEventListener("click", async (e) => {
     if (e.target.closest("[data-close]")) {
@@ -1264,8 +1375,9 @@ function bindUI() {
       renderCustomers(S.data.customers, S.data.today);
       return;
     }
-    if (e.target.id === "waRepair") {
-      try { await api("/api/whatsapp/repair", { method: "POST" }); } catch (err) { toast(err.message); }
+    if (e.target.id === "waRepair" && !repairBusy) {
+      repairBusy = true;
+      try { await api("/api/whatsapp/repair", { method: "POST" }); } catch (err) { toast(err.message); } finally { repairBusy = false; }
     }
   });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") closePops(); });
