@@ -555,11 +555,18 @@ var (
 	ErrNotYours      = errors.New("someone else made the last change")
 )
 
-// UndoLast reverses the newest undoable action made within the window, with customer set only an
-// entry of that customer. With onlyBy set it reverses that member's newest one (for the owner, an
-// action written by nobody in particular counts as theirs), and ErrNotYours comes with someone
-// else's action when only theirs is left to undo.
-func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration, onlyBy, customer *int64) (*Action, error) {
+// UndoScope narrows what UndoLast may reverse. By is the member asking: only their own change (for
+// the owner, a change written by nobody in particular counts as theirs), and ErrNotYours comes
+// with someone else's when only theirs is left. Customer keeps to that customer's entries, and
+// Helpers to changes a helper wrote.
+type UndoScope struct {
+	By       *int64
+	Customer *int64
+	Helpers  bool
+}
+
+// UndoLast reverses the newest undoable action in scope made within the window.
+func (s *Store) UndoLast(ctx context.Context, shopID int64, window time.Duration, scope UndoScope) (*Action, error) {
 	var a Action
 	err := s.inShop(ctx, shopID, func(tx pgx.Tx) error {
 		var mine bool
@@ -571,7 +578,8 @@ FROM actions
 WHERE shop_id = $1 AND undone_at IS NULL AND ref_table IN ('entries', 'orders', 'stock_moves')
   AND created_at > now() - make_interval(secs => $2)
   AND ($4::bigint IS NULL OR ref_table = 'entries' AND ref_id IN (SELECT e.id FROM entries e WHERE e.shop_id = $1 AND e.customer_id = $4))
-ORDER BY mine DESC, id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds(), onlyBy, customer).
+  AND (NOT $5 OR member_id IN (SELECT m.id FROM shop_members m WHERE m.shop_id = $1 AND m.role = 'helper'))
+ORDER BY mine DESC, id DESC LIMIT 1 FOR UPDATE`, shopID, window.Seconds(), scope.By, scope.Customer, scope.Helpers).
 			Scan(&a.ID, &a.Kind, &a.Summary, &a.RefTable, &a.RefID, &a.CreatedAt, &a.MemberID, &mine)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNothingToUndo

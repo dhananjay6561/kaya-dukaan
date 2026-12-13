@@ -1483,11 +1483,14 @@ func (t *turn) undo(ctx context.Context) (*Reply, error) {
 		}
 		customer = &cust.ID
 	}
-	onlyBy := t.memberID()
-	if !t.member.IsHelper() && (customer != nil || nlu.MentionsHelper(t.text)) {
-		onlyBy = nil
+	scope := store.UndoScope{By: t.memberID(), Customer: customer}
+	if !t.member.IsHelper() && customer != nil {
+		scope.By = nil
 	}
-	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, onlyBy, customer)
+	if !t.member.IsHelper() && nlu.MentionsHelper(t.text) {
+		scope.By, scope.Helpers = nil, true
+	}
+	act, err := t.a.Store.UndoLast(ctx, t.shop.ID, undoWindow, scope)
 	if errors.Is(err, store.ErrNothingToUndo) {
 		return t.say(lNothingUndo).with("undo", nil), nil
 	}

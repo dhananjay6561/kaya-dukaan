@@ -248,20 +248,20 @@ func TestAHelperUndoesOnlyTheirOwnEntries(t *testing.T) {
 	}
 	write(&helper.ID, 10)
 	write(&owner.ID, 20)
-	a, err := st.UndoLast(ctx, shop.ID, time.Minute, &helper.ID, nil)
+	a, err := st.UndoLast(ctx, shop.ID, time.Minute, UndoScope{By: &helper.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a.MemberID == nil || *a.MemberID != helper.ID {
 		t.Fatalf("the helper undid %+v", a)
 	}
-	if _, err := st.UndoLast(ctx, shop.ID, time.Minute, &helper.ID, nil); !errors.Is(err, ErrNotYours) {
+	if _, err := st.UndoLast(ctx, shop.ID, time.Minute, UndoScope{By: &helper.ID}); !errors.Is(err, ErrNotYours) {
 		t.Fatalf("the helper's undo with only the owner's entry left: %v", err)
 	}
-	if a, err := st.UndoLast(ctx, shop.ID, time.Minute, nil, nil); err != nil || *a.MemberID != owner.ID {
+	if a, err := st.UndoLast(ctx, shop.ID, time.Minute, UndoScope{}); err != nil || *a.MemberID != owner.ID {
 		t.Fatalf("the owner's undo: %+v (err %v)", a, err)
 	}
-	if _, err := st.UndoLast(ctx, shop.ID, time.Minute, &helper.ID, nil); !errors.Is(err, ErrNothingToUndo) {
+	if _, err := st.UndoLast(ctx, shop.ID, time.Minute, UndoScope{By: &helper.ID}); !errors.Is(err, ErrNothingToUndo) {
 		t.Fatalf("nothing left: %v", err)
 	}
 }
