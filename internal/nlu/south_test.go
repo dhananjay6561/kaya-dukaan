@@ -186,3 +186,31 @@ func TestLLMSouthAmountMustMatchWhatWasSaid(t *testing.T) {
 		}
 	}
 }
+
+func TestSouthKeywordsAndHonorificsAreNoNames(t *testing.T) {
+	c := Context{
+		Customers: []Candidate{{ID: 1, Name: "Anil Rao", Aliases: []string{"anil"}}, {ID: 2, Name: "Lakshmi Bai", Aliases: []string{"lakshmi"}}},
+		Products:  []Candidate{{ID: 1, Name: "Arhar dal", Aliases: []string{"arhar"}}},
+	}
+	in, _ := (Rules{}).Parse(context.Background(), "ಜಾನ್ ಅಂಕಲ್ 300 ಕೊಟ್ಟರು", "", c)
+	if in.Type != Payment || in.Customer != "ಜಾನ್ ಅಂಕಲ್" {
+		t.Errorf("an uncle in Kannada is no Anil: %+v", in)
+	}
+	in, _ = (Rules{}).Parse(context.Background(), "ஜான் அங்கிள் 300 கொடுத்தார்", "", c)
+	if in.Type != Payment || in.Customer != "ஜான் அங்கிள்" {
+		t.Errorf("an uncle in Tamil is no Anil: %+v", in)
+	}
+	in, _ = (Rules{}).Parse(context.Background(), "5 ಮೂಟೆ ಆರ್ಡರ್ ಮಾಡಿ", "", c)
+	if in.Type != Reorder || in.Product != "" {
+		t.Errorf("the Kannada order word is no arhar: %+v", in)
+	}
+	in, _ = (Rules{}).Parse(context.Background(), "லட்சுமிக்கு 200 கடன் எழுதுங்க", "", c)
+	if in.Type != AddCredit || in.Customer != "லட்சுமி" || in.Amount != 200 {
+		t.Errorf("the Tamil ksh should find Lakshmi: %+v", in)
+	}
+	for _, w := range []string{"ಮೂಟೆ", "moote", "மூட்டை", "moottai"} {
+		if UnitOf(w) != "bori" {
+			t.Errorf("%s is a bori, got %q", w, UnitOf(w))
+		}
+	}
+}
