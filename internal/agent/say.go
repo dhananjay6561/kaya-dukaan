@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/dhananjay6561/kaya-dukaan/internal/limits"
 )
 
 // line is one reply in Hinglish (shown), Hindi in Devanagari (spoken) and English.
@@ -69,6 +71,8 @@ var (
 	lStockAdded     = line{"%s ki %d %s jod di. Ab %d %s hai.", "%s की %d %s जोड़ दी। अब %d %s है।", "Added %[2]d %[3]s of %[1]s. Now %[4]d %[5]s."}
 	lStockRemoved   = line{"%s ki %d %s ghata di. Ab %d %s stock mein hai.", "%s की %d %s घटा दी। अब %d %s स्टॉक में है।", "Took %[2]d %[3]s of %[1]s off. %[4]d %[5]s left."}
 	lStockNowLow    = line{"Ab kam hai. %s ko %d %s ka order bhejun?", "अब कम है। %s को %d %s का ऑर्डर भेजूँ?", "That's low now. Send %s an order for %d %s?"}
+	lAmountTooBig   = line{"Ek baar mein %s se zyada nahi likhti, isliye kuch nahi likha.", "एक बार में %s रुपये से ज़्यादा नहीं लिखती, इसलिए कुछ नहीं लिखा।", "I write at most %s at a time, so I saved nothing."}
+	lQtyTooBig      = line{"Ek baar mein %d se zyada nahi le sakti, isliye kuch nahi likha.", "एक बार में %d से ज़्यादा नहीं ले सकती, इसलिए कुछ नहीं लिखा।", "I take at most %d at a time, so I saved nothing."}
 	lAskQty         = line{"%s kitni %s?", "%s कितनी %s?", "How many %[2]s of %[1]s?"}
 	lTooLong        = line{"Message bahut lamba hai. Chhota karke boliye, jaise: 'Ramesh ne 200 udhaar liya'.", "मैसेज बहुत लंबा है। छोटा करके बोलिए।", "That message is too long. Please keep it short, like 'Ramesh took 200 on credit'."}
 	lVoiceTooLong   = line{"Voice note bahut lamba hai. Chhota karke bhejiye, ya likh kar.", "वॉइस नोट बहुत लंबा है। छोटा करके भेजिए, या लिखकर।", "That voice note is too long. Please send a shorter one, or type it."}
@@ -342,6 +346,10 @@ func localOptions(opts []string, lang string) []string {
 	}
 	return out
 }
+
+func amountTooBig() line { return lAmountTooBig.f(rupees(limits.Amount)) }
+
+func qtyTooBig() line { return lQtyTooBig.f(limits.Qty) }
 
 // rupees formats with Indian digit grouping: 125000 -> ₹1,25,000.
 func rupees(n int64) string {
