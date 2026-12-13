@@ -9,7 +9,7 @@ import (
 var honorifics = map[string]bool{}
 
 func init() {
-	for _, w := range strings.Fields("ji bhaiya bhaia bhaiyya bhai didi di aunty anty uncle sahab saab seth akka anna amma chacha chachi mausi madam sir babu bhabhi") {
+	for _, w := range strings.Fields("ji bhaiya bhaia bhaiyya bhai didi di aunty anty uncle sahab saab seth akka anna amma chacha chachi mausi madam sir babu bhabhi ಅಂಕಲ್ ಆಂಟಿ அங்கிள் ஆன்ட்டி") {
 		honorifics[Canon(w)] = true
 	}
 }
@@ -123,7 +123,7 @@ func matchPhrase(canon []string, bare [][]string, words []string) (float64, int,
 		start := -1
 		for j < len(words) && k < len(canon) {
 			w := Canon(words[j])
-			if similar(canon[k], w) || slices.ContainsFunc(bare[k], func(b string) bool { return similar(b, w) }) {
+			if (similar(canon[k], w) || slices.ContainsFunc(bare[k], func(b string) bool { return similar(b, w) })) && (!honorifics[canon[k]] || honorifics[w]) {
 				if start < 0 {
 					start = k
 				}
