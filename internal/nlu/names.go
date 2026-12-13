@@ -89,7 +89,7 @@ func FindNames(toks []string, cands []Candidate) []Match {
 	bare := make([][]string, len(toks))
 	for i, t := range toks {
 		canon[i] = Canon(t)
-		for _, b := range caseStems(t) {
+		for _, b := range caseStems(t, caseEndings) {
 			bare[i] = append(bare[i], Canon(b))
 		}
 	}
@@ -164,7 +164,7 @@ func SaidName(toks []string, m Match, first bool) string {
 		return slices.ContainsFunc(phrase, func(w string) bool { return similar(Canon(word), Canon(w)) })
 	}
 	if !said(last) {
-		for _, bare := range caseStems(last) {
+		for _, bare := range caseStems(last, caseEndings) {
 			if said(bare) {
 				words[len(words)-1] = bare
 				break
