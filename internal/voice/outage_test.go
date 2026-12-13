@@ -93,3 +93,31 @@ func TestACancelledReplyIsNotAnOutage(t *testing.T) {
 		}
 	}
 }
+
+func TestASpokenLineIsPaidForOnce(t *testing.T) {
+	o := DefaultOptions()
+	o.Warm = false
+	tts := NewElevenLabs("k", "v", o)
+	fake := &fakeEleven{}
+	tts.http = &http.Client{Transport: fake}
+	lines := []string{"ठीक है।", "आवाज़ साफ़ नहीं आई, एक बार फिर बोलिए।", "नमस्ते! बोलिए, क्या लिखना है?", "Theek hai, kuch nahi bheja."}
+	for range 3 {
+		for _, l := range lines {
+			if _, err := tts.Speak(context.Background(), l); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := tts.Speak(context.Background(), "  ठीक  है। "); err != nil {
+		t.Fatal(err)
+	}
+	if got := int(fake.calls.Load()); got != len(lines) {
+		t.Fatalf("%d fixed lines said 3 times each reached ElevenLabs %d times", len(lines), got)
+	}
+	o.Speed = 1.2
+	other := NewElevenLabs("k", "v", o)
+	other.http = tts.http
+	if _, err := other.Speak(context.Background(), lines[0]); err != nil || int(fake.calls.Load()) != len(lines)+1 {
+		t.Fatalf("a line in another voice setting came from the cache (%d calls, err %v)", fake.calls.Load(), err)
+	}
+}
