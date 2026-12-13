@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -71,7 +72,9 @@ type Agent struct {
 	// messages Kaya starts a shop, as in a demo.
 	SignupOnly bool
 	OnChange   func(shopID int64)
-	Log        *slog.Logger
+	// OnHelperEntry is told when a helper writes an entry, so the owner can hear of it. It must not block.
+	OnHelperEntry func(shopID int64)
+	Log           *slog.Logger
 }
 
 type Input struct {
@@ -789,8 +792,38 @@ type pendingOrder struct {
 
 var honorificRe = regexp.MustCompile(`(?i)\b(ji|bhaiya|bhai|didi|aunty|uncle|akka|anna|sahab|seth|bhabhi|chacha)\b`)
 
-// findCustomer matches what was said against the khata. call is how the owner refers to them.
+// findCustomer matches what was said against the khata. call is how the owner refers to them. A
+// name two khatas share in the owner's words ("Ramesh" for Ramesh Yadav and Ramesh Kumar) is
+// always asked about, even when the model picked one of them.
 func (t *turn) findCustomer(said string) (cust *store.Customer, call string, ties []nlu.Match, newName string) {
+	cust, call, ties, newName = t.matchCustomer(said)
+	if cust != nil {
+		if shared := t.sharedName(cust.ID); len(shared) > 1 {
+			return nil, "", shared, ""
+		}
+	}
+	return cust, call, ties, newName
+}
+
+// sharedName is every customer the owner's message names as well as it names id, in the same
+// words. It is empty when the message names id best, or does not name id at all.
+func (t *turn) sharedName(id int64) []nlu.Match {
+	matches := nlu.FindNames(nlu.Tokens(t.text), t.data.customerCands())
+	i := slices.IndexFunc(matches, func(m nlu.Match) bool { return m.ID == id })
+	if i < 0 {
+		return nil
+	}
+	mine := matches[i]
+	var ties []nlu.Match
+	for _, m := range matches {
+		if m.Start < mine.End && mine.Start < m.End && m.Score >= mine.Score {
+			ties = append(ties, m)
+		}
+	}
+	return ties
+}
+
+func (t *turn) matchCustomer(said string) (cust *store.Customer, call string, ties []nlu.Match, newName string) {
 	if known := strings.TrimSpace(t.intent.Known); known != "" {
 		for i := range t.data.customers {
 			if strings.EqualFold(t.data.customers[i].Name, known) {
@@ -987,6 +1020,9 @@ func (t *turn) saveEntry(ctx context.Context, customerID int64, call, kind strin
 	if err != nil {
 		return nil, err
 	}
+	if t.member.IsHelper() && t.a.OnHelperEntry != nil {
+		t.a.OnHelperEntry(t.shop.ID)
+	}
 	var r *Reply
 	switch {
 	case kind == "credit":
@@ -1175,7 +1211,7 @@ func (t *turn) stock(ctx context.Context) (*Reply, error) {
 	}
 	prod := t.findProduct(t.intent.Product)
 	if prod == nil {
-		return t.say(lWhichProduct).with("ask", nil), nil
+		return t.notStocked(t.intent.Product), nil
 	}
 	data := stockCard(prod, prod.Stock, 0)
 	name, left := same(prod.Name), amt(prod.Stock, prod.Unit, prod.Packs)
@@ -1197,6 +1233,15 @@ func (t *turn) stock(ctx context.Context) (*Reply, error) {
 		return t.say(lStockOutAsk.fl(name, same(o.Distributor), order)).with("order_confirm", []pendingOrder{o}, "Haan, bhej do", "Nahi"), nil
 	}
 	return t.say(lStockLowAsk.fl(name, left, same(o.Distributor), order)).with("order_confirm", []pendingOrder{o}, "Haan, bhej do", "Nahi"), nil
+}
+
+// notStocked answers a stock line about goods the shop does not keep, or asks which goods when
+// none were named.
+func (t *turn) notStocked(said string) *Reply {
+	if name := cleanName(said); name != "" {
+		return t.say(lNotStocked.f(name)).with("unknown", nil)
+	}
+	return t.say(lWhichProduct).with("ask", nil)
 }
 
 // stockCard is the dashboard card for a product's stock, with the amounts already said.
@@ -1240,7 +1285,7 @@ func (t *turn) moveStock(ctx context.Context) (*Reply, error) {
 	in := t.intent
 	prod := t.findProduct(in.Product)
 	if prod == nil {
-		return t.say(lWhichProduct).with("ask", nil), nil
+		return t.notStocked(in.Product), nil
 	}
 	if in.Qty <= 0 && in.QtyTooBig {
 		return t.say(qtyTooBig().join(lAskQty.f(prod.Name, prod.Unit))).with("ask", nil), nil

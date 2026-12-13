@@ -18,7 +18,7 @@ import (
 	"github.com/dhananjay6561/kaya-dukaan/internal/units"
 )
 
-var shopTables = []string{"actions", "audio", "customers", "distributors", "entries", "join_codes", "messages", "orders", "pack_changes", "pending", "products", "reminders", "sessions", "shop_locks", "shop_members", "stock_moves"}
+var shopTables = []string{"actions", "audio", "customers", "distributors", "entries", "join_codes", "messages", "orders", "pack_changes", "pending", "products", "push_tokens", "reminders", "sessions", "shop_locks", "shop_members", "stock_moves"}
 
 // fill makes a shop with a row in every shop table.
 func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
@@ -41,7 +41,10 @@ func fill(t *testing.T, st *Store, pool *pgxpool.Pool, phone string) int64 {
 	ok(err)
 	_, err = st.NewJoinCode(ctx, shop, &owner.ID, time.Minute)
 	ok(err)
-	_, err = st.CreateSession(ctx, shop, helper.ID, "session-"+phone, "app", "", time.Now().Add(time.Hour))
+	session, err := st.CreateSession(ctx, shop, helper.ID, "session-"+phone, "app", "", time.Now().Add(time.Hour))
+	ok(err)
+	_, err = pool.Exec(ctx, `INSERT INTO push_tokens (session_id, shop_id, member_id, token, platform) VALUES ($1, $2, $3, $4, 'android')`,
+		session, shop, helper.ID, "push-"+phone)
 	ok(err)
 	cust, err := st.CreateCustomer(ctx, shop, "Ramesh", []string{"ramesh"})
 	ok(err)

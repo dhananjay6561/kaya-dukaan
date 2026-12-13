@@ -203,6 +203,9 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		people = len(spans)
 	}
 
+	in2, out := stockMoved(canon)
+	moved := (in2 || out) && unitQty(toks)
+
 	switch {
 	case anyOf(canon, "galat", "galti", "hata", "hatao", "hata do", "undo", "mita", "mitao", "wrong", "remove last") || southUndoes(canon) ||
 		(c.Asking == "" && has(canon, "cancel")):
@@ -223,13 +226,13 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 	case anyOf(canon, "help", "madad", "kya kar sakti", "kya kar sakte", "what can you", "kaise use"):
 		in.Type, in.Confidence = Help, 0.9
 		return in
-	case named == nil && anyOf(canon, "aaj ka hisab", "aaj ka hisaab", "summary", "aaj kitna", "din ka", "report", "today", "aaj ki", "hisab sunao", "hisaab sunao", "hisab batao", "aaj ka"):
+	case named == nil && !moved && anyOf(canon, "aaj ka hisab", "aaj ka hisaab", "summary", "aaj kitna", "din ka", "report", "today", "aaj ki", "hisab sunao", "hisaab sunao", "hisab batao", "aaj ka"):
 		in.Type, in.Confidence = Summary, 0.9
 		return in
 	case anyOf(canon, "yaad", "remind", "reminder", "tagada", "tagaada"):
 		in.Type, in.Confidence = Remind, 0.85
 		return in
-	case named == nil && anyOf(canon, "kis kis", "kaun kaun", "sabse jyada", "sabse zyada", "who owes", "sab ka baki", "kitne log", "list", "kiska kitna", "sabka"):
+	case named == nil && anyOf(canon, "kis kis", "kaun kaun", "sabse jyada", "sabse zyada", "who owes", "who all", "who owe", "sab ka baki", "kitne log", "list", "kiska kitna", "sabka"):
 		in.Type, in.Confidence = Dues, 0.9
 		return in
 	}
@@ -242,9 +245,17 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 	}
 	southOrders := countIn(canon, southOrder) > 0
 	orderWords := anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "reorder", "bhej", "bhejo") || southOrders
+	if len(products) == 0 && named == nil && moved && !orderWords && countIn(canon, moneyMarks) == 0 {
+		if name, span := unknownProduct(toks, canon); name != "" {
+			in.Type, in.Confidence, in.Product = StockIn, 0.85, name
+			if out {
+				in.Type = StockOut
+			}
+			amountSaid(toks, span, &in)
+			return in
+		}
+	}
 	if len(products) > 0 && named == nil {
-		in2 := anyOf(canon, "aa gaya", "aa gayi", "aa gaye", "aa gai", "aa gae", "aa gyi", "aa gya", "aa gye", "aaya", "aayi", "aaye", "aai", "mil gaya", "mil gayi", "mil gai", "received", "arrived", "delivered", "aa chuka", "aa chuki", "jod do", "add karo", "came") || southIn.in(canon)
-		out := anyOf(canon, "bik gaya", "bik gayi", "bik gaye", "bik gai", "bik gae", "bik gyi", "bik gya", "bik gye", "bika", "biki", "beche", "becha", "bech diya", "sold", "kharab", "tut gaya", "toot gaya", "waste", "use ho gaya", "nikal gaya") || southOut.in(canon)
 		if (in2 || out) && !anyOf(canon, "order", "mangva", "mangwa", "bhej", "bhejo") && !southOrders {
 			in.Type, in.Confidence, in.Product = StockIn, 0.9, products[0].Name
 			if out {
@@ -265,6 +276,12 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 			in.Product = products[0].Name
 		}
 		return in
+	}
+	if !orderWords && named == nil && len(products) == 0 {
+		if name := askedStockOf(toks, canon); name != "" {
+			in.Type, in.Confidence, in.Product = Stock, 0.85, name
+			return in
+		}
 	}
 	if anyOf(canon, "order", "mangva", "mangwa", "manga", "mangao", "khatam", "khatm", "reorder", "stock", "kam ho", "kam hai", "khatam hone", "khatm hone", "khatm ho") || southOrders ||
 		(len(products) > 0 && anyOf(canon, "bhej", "bhejo")) ||
@@ -311,7 +328,7 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		kind = AddCredit
 	case countIn(canon, weakPay) > 0 || southPay.in(canon):
 		kind = Payment
-		if has(canon, "ko") && !has(canon, "se") || countIn(canon, dativeWords) > 0 || named != nil && dativeName(toks[named.End-1]) || named == nil && dativeName(toks[0]) {
+		if personKo(canon) && !has(canon, "se") || countIn(canon, dativeWords) > 0 || named != nil && dativeName(toks[named.End-1]) || named == nil && dativeName(toks[0]) {
 			kind = AddCredit
 		}
 		conf = 0.8
@@ -350,6 +367,112 @@ func (Rules) parse(ctx context.Context, text, langHint string, c Context) Intent
 		return in
 	}
 	return in
+}
+
+var (
+	dayWords = set("aaj kal parso narso subah sham shaam raat dopahar somvar mangalvar budhvar guruvar shukravar shanivar ravivar itvar monday tuesday wednesday thursday friday saturday sunday")
+	ordinals = set("st nd rd th")
+)
+
+// personKo reports a "ko" that says who was given something ("Raju ko 300 diye"), not when ("15
+// tarikh ko", "kal ko", "15th ko").
+func personKo(canon []string) bool {
+	for i, c := range canon {
+		if c != "ko" {
+			continue
+		}
+		if i == 0 {
+			return true
+		}
+		prev := canon[i-1]
+		if timeWords[prev] || dayWords[prev] || isNumStr(prev) || ordinals[prev] && i > 1 && isNumStr(canon[i-2]) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// stockMoved reports words that say goods came in ("aa gayi", "we got") or went out ("bik gaya",
+// "sold").
+func stockMoved(canon []string) (in2, out bool) {
+	in2 = anyOf(canon, "aa gaya", "aa gayi", "aa gaye", "aa gai", "aa gae", "aa gyi", "aa gya", "aa gye", "aaya", "aayi", "aaye", "aai", "mil gaya", "mil gayi", "mil gai", "received", "arrived", "delivered", "aa chuka", "aa chuki", "jod do", "add karo", "came", "we got", "i got", "got delivered")
+	out = anyOf(canon, "bik gaya", "bik gayi", "bik gaye", "bik gai", "bik gae", "bik gyi", "bik gya", "bik gye", "bika", "biki", "beche", "becha", "bech diya", "sold", "kharab", "tut gaya", "toot gaya", "waste", "use ho gaya", "nikal gaya")
+	return in2 || southIn.in(canon), out || southOut.in(canon)
+}
+
+// unitQty reports a number said with a unit, "5 bori" or "10 bags".
+func unitQty(toks []string) bool {
+	for _, n := range Numbers(toks) {
+		if n.End < len(toks) && isUnit(toks[n.End]) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	moneyMarks = set("udhar udhaar credit khata khate jama paid payment rupaye rupay rupees rupee rs paise")
+	notProduct = set("aa aya ayi aye ai gaya gayi gaye gai gae gya gyi gye mil bik bika biki bike beche becha bech diya sold got we i our received arrived delivered came today aaj kal abhi " +
+		"kitna kitni kitne bacha bachi bache pada padi pade rakha rakhi hai hain he how much many is are left stock of the a an in for dukan dukaan mein me aur and ka ki ke se ko ne ji bhai bhaiya please")
+	stockLeft = set("bacha bachi bache pada padi pade rakha rakhi")
+	endsGoods = map[string]bool{"is": true, "are": true, "left": true, "do": true, "does": true, "we": true, "have": true, "has": true, "for": true}
+)
+
+// unknownProduct is the goods a stock line names when they are not in the shop's list: "Maida" in
+// "maida ki 5 bori aa gayi" or "maggi ke kitne packet bache hain", with where it was said.
+func unknownProduct(toks, canon []string) (string, Match) {
+	start := -1
+	for i, t := range toks {
+		c := canon[i]
+		skip := isNumStr(t) || numberWords[c] != 0 || isUnit(t) || notProduct[c] || fillerWords[c]
+		switch {
+		case !skip && start < 0:
+			start = i
+		case skip && start >= 0:
+			return productName(toks, start, i)
+		}
+		if start >= 0 && i-start == 2 {
+			return productName(toks, start, i+1)
+		}
+	}
+	if start >= 0 {
+		return productName(toks, start, len(toks))
+	}
+	return "", Match{}
+}
+
+func productName(toks []string, start, end int) (string, Match) {
+	return cleanField(titleCase(strings.Join(toks[start:end], " ")), 40), Match{Start: start, End: end}
+}
+
+// askedStockOf is the goods a stock question names when they are not in the shop's list: "kitne
+// dibbe surf bache hain", "how much maida is left?". A Hindi question needs a unit, since "Kavita
+// ka kitna bacha hai" is about a customer; an English one names the goods before "is left".
+func askedStockOf(toks, canon []string) string {
+	for i, w := range toks {
+		if (w == "much" || w == "many") && i > 0 && toks[i-1] == "how" && slices.Contains(toks, "left") {
+			var name []string
+			for j := i + 1; j < len(toks); j++ {
+				if endsGoods[toks[j]] {
+					break
+				}
+				if isUnit(toks[j]) || toks[j] == "of" || toks[j] == "the" {
+					continue
+				}
+				name = append(name, toks[j])
+			}
+			if len(name) == 0 || len(name) > 3 {
+				return ""
+			}
+			return cleanField(titleCase(strings.Join(name, " ")), 40)
+		}
+	}
+	if anyOf(canon, "kitna", "kitni", "kitne") && countIn(canon, stockLeft) > 0 && slices.ContainsFunc(toks, isUnit) {
+		name, _ := unknownProduct(toks, canon)
+		return name
+	}
+	return ""
 }
 
 // orderChange reads a new quantity given in answer to "<distributor> ko 5 bori bhejun?": "sirf 2 bori",

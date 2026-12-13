@@ -102,3 +102,23 @@ func TestAHelperCodeNeverGoesToTranslation(t *testing.T) {
 		t.Fatalf("the code was saved: %q (err %v)", msgs[0].Text, err)
 	}
 }
+
+func TestOnlyAHelpersEntryTellsTheOwner(t *testing.T) {
+	r := newRig(t)
+	var told []int64
+	r.a.OnHelperEntry = func(shopID int64) { told = append(told, shopID) }
+	h := r.helper("919800000012")
+	r.as(h, "Sharma ji ka kitna baaki hai?")
+	if rep := r.say("Sharma ji ne 200 udhaar liya"); !rep.Saved {
+		t.Fatalf("the owner's entry was not saved: %q", rep.Text)
+	}
+	if len(told) != 0 {
+		t.Fatalf("told the owner of a question or their own entry: %v", told)
+	}
+	if rep := r.as(h, "Sharma ji ne 200 udhaar liya"); !rep.Saved {
+		t.Fatalf("the helper's entry was not saved: %q", rep.Text)
+	}
+	if len(told) != 1 || told[0] != r.shop {
+		t.Fatalf("told %v, want the shop once", told)
+	}
+}

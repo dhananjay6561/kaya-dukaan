@@ -33,7 +33,7 @@ const (
 )
 
 var fractions = map[string]float64{"dedh": 1.5, "derh": 1.5, "dhai": 2.5, "adhai": 2.5, "dhaai": 2.5}
-var fractionAdds = map[string]float64{"sava": 0.25, "sawa": 0.25, "sade": 0.5, "sadhe": 0.5, "saade": 0.5, "saadhe": 0.5, "paune": -0.25}
+var fractionAdds = map[string]float64{"sava": 0.25, "sawa": 0.25, "sade": 0.5, "sadhe": 0.5, "saade": 0.5, "saadhe": 0.5, "sarhe": 0.5, "paune": -0.25}
 
 // southNumbers are Kannada and Tamil number words, in their script and typed in roman. A hundred or
 // a thousand said with its count ("ಇನ್ನೂರು", "ஐநூறு", "ரெண்டாயிரம்") is one word.
@@ -246,7 +246,8 @@ func Numbers(toks []string) []Number {
 					base, frac = frac, 0
 				}
 				if base == 0 {
-					base = 1
+					// "sava sau" is 125, "paune hazaar" 750.
+					base, fracAdd = 1+fracAdd, 0
 				}
 				if mul >= 1000 {
 					unclear = unclear || lastBig != 0 && mul >= lastBig

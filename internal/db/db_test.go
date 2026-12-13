@@ -54,8 +54,8 @@ func TestMigrateTwice(t *testing.T) {
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)
 	}
-	if n := policies(t, pool); n != 34 {
-		t.Fatalf("%d shop policies, want 34", n)
+	if n := policies(t, pool); n != 36 {
+		t.Fatalf("%d shop policies, want 36", n)
 	}
 	if after := policyIDs(t, pool); !slices.Equal(before, after) {
 		t.Fatalf("a second migrate made the policies again: %v, then %v", before, after)
@@ -68,8 +68,8 @@ func TestMigrateTwice(t *testing.T) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if n := policies(t, pool); n != 34 {
-		t.Fatalf("after a drift, %d shop policies, want 34", n)
+	if n := policies(t, pool); n != 36 {
+		t.Fatalf("after a drift, %d shop policies, want 36", n)
 	}
 	var qual string
 	if err := pool.QueryRow(ctx, `SELECT qual FROM pg_policies WHERE tablename = 'customers' AND policyname = 'shop_isolation'`).Scan(&qual); err != nil || qual == "true" {
@@ -118,8 +118,8 @@ SELECT min(shop_id), max(shop_id) FROM c`).Scan(&a, &b); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n := policies(t, pool); n != 34 {
-		t.Fatalf("%d shop policies, want 34", n)
+	if n := policies(t, pool); n != 36 {
+		t.Fatalf("%d shop policies, want 36", n)
 	}
 	st := store.New(pool)
 	for _, shop := range []int64{a, b} {

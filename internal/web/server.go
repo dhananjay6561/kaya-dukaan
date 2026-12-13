@@ -128,6 +128,7 @@ func (s *Server) Routes() http.Handler {
 	s.adminRoutes(mux)
 	s.signupRoutes(mux)
 	s.authRoutes(mux)
+	s.pushRoutes(mux)
 	mux.HandleFunc("GET /healthz", s.healthz)
 	return logRequests(s.Log, mux)
 }
